@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Limit local embedding and re-ranking models to at most four threads and
+  stop idle model threads from spinning. ONNX Runtime previously sized its
+  pool to every core, so on a busy 24-core Mac each query embedding used
+  2.4 to 3 cores and the daemon showed 170 to 376 percent CPU. A query
+  embedding now uses about 0.6 of a core and finishes about four times
+  faster. `RECALL_ONNX_THREADS` overrides the thread count.
+
 ## 2.0.20 - 2026-10-29
 
 - Treat a small retrieval evidence sample as a warning rather than a failure.
