@@ -4,15 +4,16 @@
  * Without explicit options, ONNX Runtime sizes its intra-op pool to every
  * core and lets idle workers spin while waiting for work. A single embedding
  * of one query then occupied 2.4 to 3 cores on a busy 24-core Mac Studio and
- * took 530 to 690 ms; four non-spinning threads took about 140 ms and 0.6 of a
- * core. The daemon embeds on every hook query, so the default made Recall
- * one of the busiest processes on the machine.
+ * took 530 to 690 ms. One non-spinning thread took about 215 ms and used the
+ * least CPU per embedding (about 190 ms, against 254 ms with four threads), so
+ * Recall stays a light background process. The daemon embeds on every hook
+ * query, so the default made Recall one of the busiest processes on the machine.
  *
- * RECALL_ONNX_THREADS overrides the thread count (1 to the core count).
+ * RECALL_ONNX_THREADS raises the thread count (1 to the core count).
  */
 import { availableParallelism } from "node:os";
 
-export const DEFAULT_MAX_ONNX_THREADS = 4;
+export const DEFAULT_ONNX_THREADS = 1;
 
 export interface OnnxSessionOptions {
   intraOpNumThreads: number;
@@ -35,7 +36,7 @@ export function onnxIntraOpThreads(
     const requested = Number.parseInt(raw, 10);
     if (requested >= 1) return Math.min(requested, available);
   }
-  return Math.max(1, Math.min(DEFAULT_MAX_ONNX_THREADS, Math.floor(available / 2)));
+  return Math.min(DEFAULT_ONNX_THREADS, available);
 }
 
 export function onnxSessionOptions(

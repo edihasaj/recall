@@ -2,22 +2,17 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
-  DEFAULT_MAX_ONNX_THREADS,
+  DEFAULT_ONNX_THREADS,
   onnxIntraOpThreads,
   onnxSessionOptions,
 } from "../src/embeddings/onnx-session.js";
 
 describe("ONNX session options", () => {
-  it("caps the thread pool on many-core machines", () => {
-    expect(onnxIntraOpThreads({}, 24)).toBe(DEFAULT_MAX_ONNX_THREADS);
-    expect(onnxIntraOpThreads({}, 128)).toBe(DEFAULT_MAX_ONNX_THREADS);
-  });
-
-  it("uses half the cores on small machines and never zero", () => {
-    expect(onnxIntraOpThreads({}, 4)).toBe(2);
-    expect(onnxIntraOpThreads({}, 2)).toBe(1);
-    expect(onnxIntraOpThreads({}, 1)).toBe(1);
-    expect(onnxIntraOpThreads({}, 0)).toBe(1);
+  it("uses one thread by default on any machine", () => {
+    expect(DEFAULT_ONNX_THREADS).toBe(1);
+    for (const cores of [0, 1, 2, 4, 24, 128]) {
+      expect(onnxIntraOpThreads({}, cores)).toBe(1);
+    }
   });
 
   it("honours RECALL_ONNX_THREADS within the core count", () => {
@@ -28,7 +23,7 @@ describe("ONNX session options", () => {
 
   it("ignores invalid overrides", () => {
     for (const value of ["0", "-2", "abc", "2.5", ""]) {
-      expect(onnxIntraOpThreads({ RECALL_ONNX_THREADS: value }, 24)).toBe(DEFAULT_MAX_ONNX_THREADS);
+      expect(onnxIntraOpThreads({ RECALL_ONNX_THREADS: value }, 24)).toBe(DEFAULT_ONNX_THREADS);
     }
   });
 
