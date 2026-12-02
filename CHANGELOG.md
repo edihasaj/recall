@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-## 2.0.21 - 2026-12-02
+## 2.0.22 - 2026-12-02
 
 - Run local embedding and re-ranking models on one thread and stop idle model
   threads from spinning. ONNX Runtime previously sized its pool to every core,
@@ -11,6 +11,10 @@
   core, about 0.4 of a core on average during back-to-back queries, and
   finishes in about 215 ms instead of 530 to 690 ms. `RECALL_ONNX_THREADS`
   raises the thread count.
+- Update the bundled image library sharp to 0.35.6. A fresh install selected
+  this patch release, and the release check stops when the published
+  dependencies differ from the lock.
+- 2.0.21 was tagged but never published; this release contains its changes.
 
 ## 2.0.20 - 2026-10-29
 
