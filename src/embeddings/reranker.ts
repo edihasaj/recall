@@ -28,6 +28,7 @@ import {
   type PreTrainedTokenizer,
 } from "@huggingface/transformers";
 import { getEmbeddingCacheRoot } from "./cache.js";
+import { onnxSessionOptions, type OnnxSessionOptions } from "./onnx-session.js";
 import { configureTransformersCache } from "./transformers-cache.js";
 import { tokenizeRerankPairs } from "./tokenize-pairs.js";
 
@@ -55,7 +56,10 @@ async function loadReranker(model: string): Promise<Reranker> {
   configureTransformersCache();
   // A local directory loads in place; a hub id is cached under the shared
   // embedding cache root in a "rerank" subdir.
-  const options: { dtype: "q8"; cache_dir?: string } = { dtype: "q8" };
+  const options: { dtype: "q8"; cache_dir?: string; session_options: OnnxSessionOptions } = {
+    dtype: "q8",
+    session_options: onnxSessionOptions(),
+  };
   if (!isAbsolute(model)) {
     const cacheDir = join(getEmbeddingCacheRoot(), "rerank", ...model.split("/"));
     mkdirSync(cacheDir, { recursive: true });
