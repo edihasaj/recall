@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 2.0.23 - 2026-12-04
+
 - Codex and Claude Code can reach Recall through the daemon instead of starting
   one `mcp.js` per chat. On the Mac Studio, 16 copies used about 1 GB.
   `recall setup --mcp-transport http` registers `http://127.0.0.1:7890/mcp`,
