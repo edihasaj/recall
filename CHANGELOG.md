@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## 2.0.24 - 2026-12-04
+
+- Ships 2.0.23's shared HTTP MCP transport with a macOS app. The 2.0.23 macOS
+  build failed three times on wall-clock deadline backstops in
+  `test/cloud-query-enrichment.test.ts` (749-1,043 ms against 300 ms) on loaded
+  hosted Macs, so 2.0.23 has only its npm package and Windows assets. The
+  backstops now allow 1,200 ms on CI; each deadline is still proven by the
+  returned `pending`, `timeout` or `unavailable` status.
+
 ## 2.0.23 - 2026-12-04
 
 - Codex and Claude Code can reach Recall through the daemon instead of starting
