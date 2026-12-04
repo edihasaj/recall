@@ -141,3 +141,25 @@ describe("Codex multi-home resolution", () => {
     expect(readFileSync(join(shared, "config.toml"), "utf-8")).toContain("codex_hooks");
   });
 });
+
+describe("GateFox desktop-engine homes", () => {
+  it("includes every GateFox generation's engine home without CODEX_HOME", () => {
+    const home = makeHome();
+    makeCodexHome(home, ".codex");
+    const generations = join(home, "Library", "Application Support", "Subscription Gateway", "state", "desktop-generations");
+    const engine = makeCodexHome(generations, join("shared-v1-abc", "desktop-engine"));
+    const forwarded = makeCodexHome(generations, join("shared-v1-def-forward-2.5.0", "desktop-engine"));
+    mkdirSync(join(generations, "shared-v1-empty", "desktop-engine"), { recursive: true });
+    makeCodexHome(generations, join("not-a-generation", "desktop-engine"));
+
+    expect(resolveCodexHomes({ home, env: {} })).toEqual([join(home, ".codex"), engine, forwarded]);
+  });
+
+  it("leaves an explicit RECALL_CODEX_HOMES list alone", () => {
+    const home = makeHome();
+    const only = makeCodexHome(home, ".codex");
+    makeCodexHome(join(home, "Library", "Application Support", "GateFox", "state", "desktop-generations"), join("shared-v1-abc", "desktop-engine"));
+
+    expect(resolveCodexHomes({ home, env: { RECALL_CODEX_HOMES: only } })).toEqual([only]);
+  });
+});

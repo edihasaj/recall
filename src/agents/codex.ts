@@ -90,11 +90,41 @@ function looksLikeCodexHome(dir: string): boolean {
  * Resolution order:
  *  1. `RECALL_CODEX_HOMES` — explicit `:`/`,` separated override, used verbatim.
  *  2. `CODEX_HOME` if set, else `~/.codex`, plus auto-discovered `~/.codex-*`
- *     siblings that look like real Codex homes.
+ *     siblings that look like real Codex homes, plus GateFox's desktop-engine
+ *     homes (see gatefoxEngineHomes). Before, those were found only when
+ *     `CODEX_HOME` happened to point at one, so setup run over SSH left GateFox
+ *     chats on the old MCP registration.
  *
  * Results are deduped by realpath so profiles that symlink `config.toml` back
  * to a shared home are only written once.
  */
+/** Application Support folders where GateFox (formerly Subscription Gateway) keeps the Codex homes its chats run in. */
+const GATEFOX_STATE_DIRS = ["Subscription Gateway", "GateFox"];
+
+/**
+ * The Codex homes GateFox runs desktop chats in: `<state>/desktop-generations/<generation>/desktop-engine`. Each is a
+ * snapshot of the app's settings taken when that generation was created, so a Codex app chat routed through GateFox
+ * reads its MCP servers there, not from `~/.codex`. Only homes with a `config.toml` count.
+ */
+export function gatefoxEngineHomes(home: string): string[] {
+  const found: string[] = [];
+  for (const name of GATEFOX_STATE_DIRS) {
+    const generations = join(home, "Library", "Application Support", name, "state", "desktop-generations");
+    let entries: string[];
+    try {
+      entries = readdirSync(generations);
+    } catch {
+      continue;
+    }
+    for (const entry of entries) {
+      if (!entry.startsWith("shared-v1-")) continue;
+      const engine = join(generations, entry, "desktop-engine");
+      if (existsSync(join(engine, "config.toml"))) found.push(engine);
+    }
+  }
+  return found.sort();
+}
+
 export function resolveCodexHomes(options: { home?: string; env?: NodeJS.ProcessEnv } = {}): string[] {
   const env = options.env ?? process.env;
   const home = options.home ?? resolveUserHomeDir();
@@ -131,7 +161,7 @@ export function resolveCodexHomes(options: { home?: string; env?: NodeJS.Process
 
   discovered.sort();
   const defaultHome = join(home, ".codex");
-  return dedupeByRealPath([primary, ...(looksLikeCodexHome(defaultHome) ? [defaultHome] : []), ...discovered]);
+  return dedupeByRealPath([primary, ...(looksLikeCodexHome(defaultHome) ? [defaultHome] : []), ...discovered, ...gatefoxEngineHomes(home)]);
 }
 
 export interface CodexHookTarget {
