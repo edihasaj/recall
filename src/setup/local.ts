@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -56,7 +56,14 @@ export interface AgentSetupResult {
   rules_path?: string | null;
 }
 
+/** How Codex and Claude Code reach Recall: one `mcp.js` process per chat, or the daemon's shared HTTP endpoint. */
+export type McpTransport = "stdio" | "http";
+
 export interface RecallSetupOptions {
+  /** Omitted: keep the transport each agent already uses (stdio for a new registration). */
+  mcpTransport?: McpTransport;
+  /** Daemon port for the HTTP transport. Default RECALL_PORT or 7890. */
+  daemonPort?: number;
   agent?: AgentName[];
   appPath?: string;
   cwd?: string;
@@ -188,6 +195,8 @@ export function runRecallSetup(opts: RecallSetupOptions = {}): RecallSetupResult
       uninstallHooks,
       promptInjection: opts.promptInjection,
       claudeMd: claudeMdEnabled,
+      mcpTransport: opts.mcpTransport,
+      mcpUrl: recallMcpUrl(opts.daemonPort),
     }),
   );
 
@@ -215,6 +224,8 @@ function setupAgent(
     uninstallHooks: boolean;
     promptInjection?: boolean;
     claudeMd?: boolean;
+    mcpTransport?: McpTransport;
+    mcpUrl: string;
   },
 ): AgentSetupResult {
   const detected = detectAgent(agent);
@@ -307,6 +318,8 @@ function configureMcp(
     paths: ReturnType<typeof resolveRuntimePaths>;
     runner: CommandRunner;
     scope: SetupScope;
+    mcpTransport?: McpTransport;
+    mcpUrl: string;
   },
 ): SetupStepResult {
   // Copilot / opencode / Cursor / Windsurf register MCP by merging an entry
@@ -341,18 +354,23 @@ function configureMcp(
     if (options.dryRun) {
       return ok(describeCodexTargets("would configure global Codex MCP server", targets));
     }
+    const transports = new Set<McpTransport>();
     for (const target of targets) {
       // `codex mcp add` writes to $CODEX_HOME/config.toml, so each profile needs
       // its own invocation — the CLI has no multi-home mode.
       const env = { ...process.env, CODEX_HOME: target.home };
+      const transport = options.mcpTransport ?? registeredCodexTransport(target.configPath) ?? "stdio";
+      transports.add(transport);
       tryRun(options.runner, "codex", ["mcp", "remove", "recall"], { env });
       options.runner(
         "codex",
-        ["mcp", "add", "recall", "--", options.paths.runtimeNodePath, options.paths.runtimeMcpPath],
+        transport === "http"
+          ? ["mcp", "add", "recall", "--url", options.mcpUrl]
+          : ["mcp", "add", "recall", "--", options.paths.runtimeNodePath, options.paths.runtimeMcpPath],
         { env },
       );
     }
-    return ok(describeCodexTargets("configured global Codex MCP server", targets));
+    return ok(describeCodexTargets(`configured global Codex MCP server (${[...transports].join(", ")})`, targets));
   }
 
   if (!hasCommand("claude")) return skipped("claude not found on PATH");
@@ -360,9 +378,14 @@ function configureMcp(
   if (options.dryRun) {
     return ok(`would configure ${claudeScope} Claude MCP server`);
   }
+  const transport = options.mcpTransport
+    ?? (claudeScope === "user" ? registeredClaudeTransport() : undefined)
+    ?? "stdio";
   tryRun(options.runner, "claude", ["mcp", "remove", "recall", "-s", claudeScope]);
-  options.runner("claude", ["mcp", "add", "-s", claudeScope, "recall", options.paths.runtimeNodePath, options.paths.runtimeMcpPath]);
-  return ok(`configured ${claudeScope} Claude MCP server`);
+  options.runner("claude", transport === "http"
+    ? ["mcp", "add", "--transport", "http", "-s", claudeScope, "recall", options.mcpUrl]
+    : ["mcp", "add", "-s", claudeScope, "recall", options.paths.runtimeNodePath, options.paths.runtimeMcpPath]);
+  return ok(`configured ${claudeScope} Claude MCP server (${transport})`);
 }
 
 function configureHooks(
@@ -501,4 +524,34 @@ function ok(message: string): SetupStepResult {
 
 function skipped(message: string): SetupStepResult {
   return { enabled: false, ok: false, message };
+}
+
+export function recallMcpUrl(port?: number): string {
+  const resolved = port ?? Number.parseInt(process.env.RECALL_PORT ?? "7890", 10);
+  return `http://127.0.0.1:${resolved}/mcp`;
+}
+
+/** The transport of an existing `[mcp_servers.recall]` block, so a re-run keeps the user's choice. */
+export function registeredCodexTransport(configPath: string): McpTransport | undefined {
+  let raw: string;
+  try { raw = readFileSync(configPath, "utf8"); } catch { return undefined; }
+  const start = raw.search(/^\[mcp_servers\.recall\]\s*$/m);
+  if (start < 0) return undefined;
+  const rest = raw.slice(start).split(/\r?\n/).slice(1);
+  const end = rest.findIndex((line) => /^\s*\[/.test(line));
+  const block = (end < 0 ? rest : rest.slice(0, end)).join("\n");
+  if (/^\s*url\s*=/m.test(block)) return "http";
+  if (/^\s*command\s*=/m.test(block)) return "stdio";
+  return undefined;
+}
+
+/** The transport of the user-scope Claude Code `recall` server, read from ~/.claude.json. */
+export function registeredClaudeTransport(homeDir = resolveUserHomeDir()): McpTransport | undefined {
+  try {
+    const parsed = JSON.parse(readFileSync(join(homeDir, ".claude.json"), "utf8")) as { mcpServers?: Record<string, { type?: string; url?: string; command?: string }> };
+    const entry = parsed.mcpServers?.recall;
+    if (!entry) return undefined;
+    if (entry.type === "http" || (entry.url && !entry.command)) return "http";
+    return "stdio";
+  } catch { return undefined; }
 }

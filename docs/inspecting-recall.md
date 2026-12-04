@@ -305,6 +305,25 @@ open "$(ls -t ~/Library/Logs/DiagnosticReports/Recall* | head -n 1)"
 
 ## Inspect MCP Wiring
 
+Recall reaches Codex and Claude Code over one of two MCP transports:
+
+| Transport | Registration | Processes |
+| --- | --- | --- |
+| `stdio` (default for new setups) | `Runtime/bin/node Runtime/dist/mcp.js` | one `mcp.js` per loaded chat and sub-agent |
+| `http` | `http://127.0.0.1:7890/mcp` on the daemon | none; every chat is a session on the running daemon |
+
+Switch with `recall setup --mcp-transport http` (or `stdio`); `--daemon-port`
+follows `RECALL_PORT`. A later `recall setup` or `recall doctor --fix` without
+the flag keeps whichever transport each agent already uses. The HTTP transport
+needs the daemon running, which Recall.app keeps alive; while it is down,
+chats have no Recall tools until it returns.
+
+Over HTTP each chat gets its own MCP session at `initialize`, so activity keeps
+the client's name (`mcp:codex-mcp-client`, `mcp:claude-code`) as with stdio.
+A session unused for 24 hours is closed, and at most 256 stay open (the least
+recently used closes first). A client whose session closed gets HTTP 404 and
+starts a new one. The endpoint accepts loopback requests only.
+
 Codex:
 
 ```bash
