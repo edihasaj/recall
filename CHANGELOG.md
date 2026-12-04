@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+## 2.0.23 - 2026-12-04
+
+- Codex and Claude Code can reach Recall through the daemon instead of starting
+  one `mcp.js` per chat. On the Mac Studio, 16 copies used about 1 GB.
+  `recall setup --mcp-transport http` registers `http://127.0.0.1:7890/mcp`,
+  and re-running setup or `recall doctor --fix` keeps the chosen transport.
+  The daemon's `/mcp` endpoint now keeps a session per chat, so activity stays
+  tagged with the client's name: the stateless endpoint built a new server for
+  every request and recorded every call as plain `mcp`. Sessions close after
+  24 hours unused and are capped at 256. stdio remains the default. See
+  `docs/inspecting-recall.md`.
+
 ## 2.0.22 - 2026-12-02
 
 - Run local embedding and re-ranking models on one thread and stop idle model
