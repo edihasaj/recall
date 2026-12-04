@@ -2,9 +2,11 @@
 
 ## Unreleased
 
+## 2.0.25 - 2026-12-04
+
 - `recall setup` now also wires the Codex homes GateFox runs desktop chats in
   (`desktop-generations/*/desktop-engine` under GateFox's Application Support
-  folder). Before, it found them only when `CODEX_HOME` happened to point at
+  folder, in `state` or `.state`). Before, it found them only when `CODEX_HOME` happened to point at
   one, so `recall setup --mcp-transport http` run over SSH left Codex app chats
   on the MacBooks starting one `mcp.js` per chat.
 
