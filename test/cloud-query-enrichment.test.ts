@@ -10,6 +10,13 @@ import { resetQueryDedupeWorkerForTests, setQueryDedupeWorkerFactoryForTests } f
 import { makeService } from "./helpers/cloud-fakes.js";
 import type { CompiledContext, CompileRequest } from "../src/compiler/context.js";
 
+/**
+ * Each `status` assertion already proves the call returned before the slow cloud
+ * or dedupe work. The wall-clock ceiling is a backstop: 300 ms locally, 4x on a
+ * shared CI runner, where a loaded hosted Mac measured 1,043 ms.
+ */
+const DEADLINE_CEILING_MS = process.env.CI ? 1_200 : 300;
+
 const cleanups: string[] = [];
 const originalHome = process.env.HOME;
 const originalDataDir = process.env.RECALL_DATA_DIR;
@@ -263,7 +270,7 @@ describe("optional cloud query enrichment", () => {
     const started = Date.now();
     const hungHeaders = await withCloudQueryEnrichment(db, request(), async () => local());
     expect(hungHeaders.cloud_enrichment?.status).toBe("pending");
-    expect(Date.now() - started).toBeLessThanOrEqual(300);
+    expect(Date.now() - started).toBeLessThanOrEqual(DEADLINE_CEILING_MS);
 
     resetCloudQueryEnrichmentForTests();
     let oversizedCancelled = false;
@@ -288,6 +295,7 @@ describe("optional cloud query enrichment", () => {
     expect(aborted).toBe(true);
   });
 
+  // Waits 3.1 s for the body abort; setup on a loaded CI Mac used the rest of the default 5 s.
   it("aborts a hanging body and discards a response after query consent is revoked", async () => {
     const { db, env } = await configured();
     let cancelled = false;
@@ -307,7 +315,7 @@ describe("optional cloud query enrichment", () => {
       return original;
     });
     expect(revoked).toBe(original);
-  });
+  }, 15_000);
 
   it("limits concurrent requests and returns local context after the 150ms cloud grace window", async () => {
     const { db } = await configured();
@@ -320,7 +328,7 @@ describe("optional cloud query enrichment", () => {
     const started = Date.now();
     const firstResult = await first;
     expect(firstResult.cloud_enrichment?.status).toBe("pending");
-    expect(Date.now() - started).toBeLessThanOrEqual(300);
+    expect(Date.now() - started).toBeLessThanOrEqual(DEADLINE_CEILING_MS);
     finish(new Response(JSON.stringify({ enrichmentVersion: 1, memories: [] })));
   });
 
@@ -332,7 +340,7 @@ describe("optional cloud query enrichment", () => {
     const delayedStarted = Date.now();
     const delayed = await withCloudQueryEnrichment(db, request(), async () => local());
     expect(delayed.cloud_enrichment?.status).toBe("pending");
-    expect(Date.now() - delayedStarted).toBeLessThanOrEqual(300);
+    expect(Date.now() - delayedStarted).toBeLessThanOrEqual(DEADLINE_CEILING_MS);
 
     resetCloudQueryEnrichmentForTests();
     vi.mocked(fetch).mockResolvedValueOnce(new Response(JSON.stringify({ enrichmentVersion: 1, memories: [cloudRecord()] })));
@@ -345,14 +353,14 @@ describe("optional cloud query enrichment", () => {
     const hung = await withCloudQueryEnrichment(db, request(), async () => local());
     expect(hung.text).toBe(local().text);
     expect(hung.cloud_enrichment?.status).toBe("timeout");
-    expect(Date.now() - hungStarted).toBeLessThanOrEqual(300);
+    expect(Date.now() - hungStarted).toBeLessThanOrEqual(DEADLINE_CEILING_MS);
 
     resetCloudQueryEnrichmentForTests();
     vi.mocked(fetch).mockResolvedValueOnce(new Response(JSON.stringify({ enrichmentVersion: 1, memories: [cloudRecord()] })));
     const busyStarted = Date.now();
     const busy = await withCloudQueryEnrichment(db, request(), async () => local());
     expect(busy.cloud_enrichment?.status).toBe("unavailable");
-    expect(Date.now() - busyStarted).toBeLessThanOrEqual(300);
+    expect(Date.now() - busyStarted).toBeLessThanOrEqual(DEADLINE_CEILING_MS);
     expect(spawnedWorkers).toBe(1);
   });
 
@@ -367,6 +375,6 @@ describe("optional cloud query enrichment", () => {
 
     expect(result.text).not.toContain("Large local row 3999");
     expect(["ok", "timeout"]).toContain(result.cloud_enrichment?.status);
-    expect(Date.now() - started).toBeLessThanOrEqual(300);
+    expect(Date.now() - started).toBeLessThanOrEqual(DEADLINE_CEILING_MS);
   });
 });
