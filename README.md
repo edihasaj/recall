@@ -226,7 +226,7 @@ and so on. `recall setup` wires **every** profile it finds, not just `~/.codex`:
   `sessions/`). Backup-suffixed directories are skipped.
 - On a Mac with GateFox, the Codex homes its desktop chats run in:
   `~/Library/Application Support/Subscription Gateway/state/desktop-generations/*/desktop-engine`
-  (and the same under `GateFox`), each with a `config.toml`.
+  (and the same under `GateFox`, whose state folder may be `.state`), each with a `config.toml`.
 - Set `RECALL_CODEX_HOMES` to a `:`/`,` separated list to override discovery.
 - Profiles that share a symlinked `config.toml` are written once, and the
   symlink is followed rather than replaced — so a shared-config layout stays

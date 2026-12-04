@@ -150,9 +150,11 @@ describe("GateFox desktop-engine homes", () => {
     const engine = makeCodexHome(generations, join("shared-v1-abc", "desktop-engine"));
     const forwarded = makeCodexHome(generations, join("shared-v1-def-forward-2.5.0", "desktop-engine"));
     mkdirSync(join(generations, "shared-v1-empty", "desktop-engine"), { recursive: true });
-    makeCodexHome(generations, join("not-a-generation", "desktop-engine"));
+    mkdirSync(join(generations, "no-engine"), { recursive: true });
+    const hidden = join(home, "Library", "Application Support", "GateFox", ".state", "desktop-generations");
+    const bare = makeCodexHome(hidden, join("f348a0f6", "desktop-engine"));
 
-    expect(resolveCodexHomes({ home, env: {} })).toEqual([join(home, ".codex"), engine, forwarded]);
+    expect(resolveCodexHomes({ home, env: {} })).toEqual([join(home, ".codex"), bare, engine, forwarded]);
   });
 
   it("leaves an explicit RECALL_CODEX_HOMES list alone", () => {

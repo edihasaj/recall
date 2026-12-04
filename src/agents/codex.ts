@@ -100,26 +100,31 @@ function looksLikeCodexHome(dir: string): boolean {
  */
 /** Application Support folders where GateFox (formerly Subscription Gateway) keeps the Codex homes its chats run in. */
 const GATEFOX_STATE_DIRS = ["Subscription Gateway", "GateFox"];
+/** GateFox's state folder inside its Application Support folder: `state` on older installs, `.state` on newer ones. */
+const GATEFOX_STATE_NAMES = ["state", ".state"];
 
 /**
- * The Codex homes GateFox runs desktop chats in: `<state>/desktop-generations/<generation>/desktop-engine`. Each is a
+ * The Codex homes GateFox runs desktop chats in: `<state>/desktop-generations/<generation>/desktop-engine`, where
+ * `<state>` is `state` or `.state` under GateFox's Application Support folder. Each is a
  * snapshot of the app's settings taken when that generation was created, so a Codex app chat routed through GateFox
  * reads its MCP servers there, not from `~/.codex`. Only homes with a `config.toml` count.
  */
 export function gatefoxEngineHomes(home: string): string[] {
   const found: string[] = [];
   for (const name of GATEFOX_STATE_DIRS) {
-    const generations = join(home, "Library", "Application Support", name, "state", "desktop-generations");
-    let entries: string[];
-    try {
-      entries = readdirSync(generations);
-    } catch {
-      continue;
-    }
-    for (const entry of entries) {
-      if (!entry.startsWith("shared-v1-")) continue;
-      const engine = join(generations, entry, "desktop-engine");
-      if (existsSync(join(engine, "config.toml"))) found.push(engine);
+    for (const stateName of GATEFOX_STATE_NAMES) {
+      const generations = join(home, "Library", "Application Support", name, stateName, "desktop-generations");
+      let entries: string[];
+      try {
+        entries = readdirSync(generations);
+      } catch {
+        continue;
+      }
+      // Shared generations are `shared-v1-<revision>`; per-connection ones are the bare revision.
+      for (const entry of entries) {
+        const engine = join(generations, entry, "desktop-engine");
+        if (existsSync(join(engine, "config.toml"))) found.push(engine);
+      }
     }
   }
   return found.sort();
