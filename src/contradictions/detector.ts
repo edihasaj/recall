@@ -18,6 +18,7 @@ import { queryMemories, demoteMemory, getMemory } from "../models/memory.js";
 import { recordAudit } from "../audit/trail.js";
 import type { Contradiction, MemoryItem } from "../types.js";
 import { matchTokens, textMatchScore } from "../text/match.js";
+import { polarityFlips } from "./polarity.js";
 
 // --- Detect contradictions ---
 
@@ -55,52 +56,8 @@ export function detectContradictions(
       const contradiction = checkContradiction(a, b);
       if (contradiction) {
         seen.add(pairKey);
-
-        // Check if already recorded
-        const existing = db
-          .select()
-          .from(contradictions)
-          .where(
-            and(
-              eq(contradictions.memory_a_id, a.id),
-              eq(contradictions.memory_b_id, b.id),
-            ),
-          )
-          .get();
-
-        if (!existing) {
-          const id = randomUUID();
-          const now = new Date().toISOString();
-
-          db.insert(contradictions)
-            .values({
-              id,
-              memory_a_id: a.id,
-              memory_b_id: b.id,
-              contradiction_type: contradiction.type,
-              severity: contradiction.severity,
-              description: contradiction.description,
-              resolved: false,
-              detected_at: now,
-            })
-            .run();
-
-          recordAudit(db, a.id, "contradiction_detected", "system", contradiction.description);
-          recordAudit(db, b.id, "contradiction_detected", "system", contradiction.description);
-
-          found.push({
-            id,
-            memory_a_id: a.id,
-            memory_b_id: b.id,
-            contradiction_type: contradiction.type,
-            severity: contradiction.severity,
-            description: contradiction.description,
-            resolved: false,
-            resolution: null,
-            detected_at: now,
-            resolved_at: null,
-          });
-        }
+        const recorded = recordContradiction(db, a.id, b.id, contradiction);
+        if (recorded) found.push(recorded);
       }
     }
   }
@@ -135,6 +92,60 @@ export function detectContradictions(
   return found;
 }
 
+/**
+ * Persist a detected contradiction once per ordered pair and audit both sides.
+ * Returns null when the pair is already recorded.
+ */
+export function recordContradiction(
+  db: RecallDb,
+  memoryAId: string,
+  memoryBId: string,
+  contradiction: ContradictionMatch,
+): Contradiction | null {
+  const existing = db
+    .select()
+    .from(contradictions)
+    .where(
+      and(
+        eq(contradictions.memory_a_id, memoryAId),
+        eq(contradictions.memory_b_id, memoryBId),
+      ),
+    )
+    .get();
+  if (existing) return null;
+
+  const id = randomUUID();
+  const now = new Date().toISOString();
+  db.insert(contradictions)
+    .values({
+      id,
+      memory_a_id: memoryAId,
+      memory_b_id: memoryBId,
+      contradiction_type: contradiction.type,
+      severity: contradiction.severity,
+      description: contradiction.description,
+      resolved: false,
+      detected_at: now,
+    })
+    .run();
+
+  recordAudit(db, memoryAId, "contradiction_detected", "system", contradiction.description);
+  recordAudit(db, memoryBId, "contradiction_detected", "system", contradiction.description);
+
+  return {
+    id,
+    memory_a_id: memoryAId,
+    memory_b_id: memoryBId,
+    contradiction_type: contradiction.type,
+    severity: contradiction.severity,
+    description: contradiction.description,
+    resolved: false,
+    resolution: null,
+    detected_at: now,
+    resolved_at: null,
+  };
+}
+
 // --- Check two memories for contradiction ---
 
 export interface ContradictionMatch {
@@ -153,6 +164,19 @@ export function checkContradiction(
   // 1. Direct negation: "always X" vs "never X"
   const negation = checkDirectNegation(a, b);
   if (negation) return negation;
+
+  // 1b. Identifier flip: one memory endorses a specific host, account, path,
+  // or tool that the other explicitly excludes ("keep edi-aios as default" vs
+  // "if it is anything else (e.g. edi-aios), switch it back"). Limited to
+  // identifier-shaped terms so ordinary words do not create noise.
+  const flip = polarityFlips(a.text, b.text).find((entry) => entry.identifier);
+  if (flip) {
+    return {
+      type: "direct_negation",
+      severity: "high",
+      description: `"${a.text}" and "${b.text}" disagree about ${flip.term}`,
+    };
+  }
 
   // 2. Conflicting rules: "use A" vs "use B"
   const conflict = checkConflictingRules(a, b);

@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+- `recall correct` and other explicit captures keep the whole statement. The
+  rule extractor kept only the text after `always`, `never` or `must`, so
+  "On macbook-work, edi-aios stays the default gh account; never switch the
+  active gh account" was stored as "never switch the active gh account". A
+  meaningful clause before the modal is now kept, and an explicit one-line
+  capture is stored in the caller's own words.
+- Deduplication no longer merges a rule into a similar memory it contradicts.
+  A new rule making edi-aios the default on macbook-work was folded into an
+  older rule that said to switch away from edi-aios, counted as a repeat, and
+  promoted the old text to active. A capture that endorses a host, account,
+  path or tool the match excludes (or the reverse) now becomes its own
+  candidate with an unresolved contradiction.
+  The same guard covers LLM-extracted rules and review feedback.
+- `recall correct` reports a capture blocked by a previously rejected memory
+  instead of printing "No correction pattern detected".
+
 ## 2.0.25 - 2026-12-04
 
 - `recall setup` now also wires the Codex homes GateFox runs desktop chats in
