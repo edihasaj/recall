@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 2.0.26 - 2026-12-05
+
 - `recall correct` and other explicit captures keep the whole statement. The
   rule extractor kept only the text after `always`, `never` or `must`, so
   "On macbook-work, edi-aios stays the default gh account; never switch the
