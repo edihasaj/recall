@@ -948,7 +948,7 @@ program
   .option("-s, --session <id>", "Session ID", "cli")
   .action(async (text: string, opts) => {
     const db = initDb();
-    const { ids, pendingTaskId } = await processCorrection(db, text, {
+    const { ids, pendingTaskId, blockedByRejectedExemplar } = await processCorrection(db, text, {
       sessionId: opts.session,
       repo: opts.repo,
       path: opts.path,
@@ -962,10 +962,23 @@ program
       event_type: "correction",
       memory_ids: ids,
       request: { text },
-      result: { created: ids, pending_task_id: pendingTaskId ?? null },
+      result: {
+        created: ids,
+        pending_task_id: pendingTaskId ?? null,
+        blocked_by_rejected_exemplar: blockedByRejectedExemplar ?? 0,
+      },
     });
 
     if (ids.length === 0) {
+      if (blockedByRejectedExemplar) {
+        console.log(
+          `Not captured: this closely matches ${blockedByRejectedExemplar} memory/memories you previously rejected.`,
+        );
+        console.log(
+          'Re-word it away from the rejected phrasing, or review them with `recall list --status rejected`.',
+        );
+        return;
+      }
       if (pendingTaskId) {
         console.log(`Enqueued for LLM extraction (task ${pendingTaskId.slice(0, 16)}).`);
         console.log("The candidate memory will appear once the dispatcher processes the prompt.");

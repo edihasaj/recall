@@ -16,6 +16,8 @@ import {
 } from "../models/memory.js";
 import { recordAuditWithSnapshot } from "../audit/trail.js";
 import { applySupersession } from "../contradictions/supersession.js";
+import { recordContradiction } from "../contradictions/detector.js";
+import { mergeConflict } from "../capture/merge-guard.js";
 import { queueMemoryEmbeddingSync } from "../embeddings/embeddings.js";
 import type { CaptureContext, EvidenceEntry, MaintenanceTask, MemoryType } from "../types.js";
 import type { RecentToolCall } from "../agents/types.js";
@@ -500,7 +502,10 @@ export function applyExtractRulesFromPrompt(
 
     const note = rule.affects ?? payload.affects ?? null;
     const duplicate = findSimilar(db, repo, rule);
-    if (duplicate) {
+    // Similar is not the same: a rule that contradicts its match is a new
+    // memory, and the contradiction is flagged rather than reinforced.
+    const conflict = duplicate ? mergeConflict(duplicate, rule.text) : null;
+    if (duplicate && !conflict) {
       const before = getMemory(db, duplicate.id);
       if (note && !before?.note) setMemoryNote(db, duplicate.id, note);
       appendEvidence(db, duplicate.id, evidence);
@@ -559,6 +564,9 @@ export function applyExtractRulesFromPrompt(
       note,
     });
     createdIds.push(id);
+    if (duplicate && conflict?.contradiction) {
+      recordContradiction(db, duplicate.id, id, conflict.contradiction);
+    }
     applySupersession(db, id);
 
     const after = getMemory(db, id);

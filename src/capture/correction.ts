@@ -23,6 +23,8 @@ import { inferScope } from "./scope.js";
 import type { RecentToolCall } from "../agents/types.js";
 import { recordAuditWithSnapshot } from "../audit/trail.js";
 import { applySupersession } from "../contradictions/supersession.js";
+import { recordContradiction } from "../contradictions/detector.js";
+import { mergeConflict } from "./merge-guard.js";
 import { qualityReasons } from "../maintenance/cleanup.js";
 import { normalizeDedupeText } from "../models/dedupe.js";
 import { redactSensitiveText } from "../security/redaction.js";
@@ -227,9 +229,16 @@ export function detectCorrections(text: string): CorrectionMatch[] {
     // Explicit rule: "always do X" / "never do Y"
     const ruleMatch = segment.match(EXPLICIT_RULE);
     if (ruleMatch) {
+      // Keep what precedes the modal when it carries meaning. "On macbook-work,
+      // edi-aios stays the default; never switch accounts" reduced to "never
+      // switch accounts" loses the host and the rule it belongs to.
+      const prefix = segment.slice(0, ruleMatch.index ?? 0);
+      const text = hasMeaningfulRulePrefix(prefix)
+        ? stripTrailingPunctuation(segment)
+        : `${ruleMatch[1]} ${ruleMatch[2].trim()}`;
       matches.push({
         type: "rule",
-        text: `${ruleMatch[1]} ${ruleMatch[2].trim()}`,
+        text,
         confidence: 0.5,
       });
       continue;
@@ -290,6 +299,14 @@ export interface CorrectionContext {
   force_semantic_capture?: boolean;
   /** The capturing agent's note of what the correction affects; see memories.note. */
   affects?: string;
+}
+
+// Leading words that add nothing to a rule: "please always ...", "and never ...".
+const FILLER_PREFIX_RE =
+  /^(?:\s|[,:;-]|\b(?:please|pls|ok(?:ay)?|so|and|also|but|then|just|you|we|i|remember(?:\s+that)?|note(?:\s+that)?|from now on)\b)*$/i;
+
+function hasMeaningfulRulePrefix(prefix: string): boolean {
+  return !FILLER_PREFIX_RE.test(prefix);
 }
 
 function stripTrailingPunctuation(text: string): string {
@@ -443,6 +460,18 @@ export async function processCorrection(
       confidence: 0.35,
       original: text,
     });
+  } else if (
+    ctx.force_semantic_capture
+    && corrections.length === 1
+    && corrections[0].type !== "review_pattern"
+    && isSingleStatement(text)
+  ) {
+    // The caller chose these exact words as the rule. The regex extractor
+    // rewrites or trims them ("don't use X, use Y" -> "Do not use X. Use Y
+    // instead.") and can drop qualifying clauses, so an explicit capture of
+    // one statement keeps the whole statement and only borrows the type and
+    // confidence the extractor inferred.
+    corrections[0] = { ...corrections[0], text: ensureSentence(text.trim()), original: text };
   }
   if (corrections.length === 0) return { ids: [] };
   const profile = getRepoQualityProfile(db, ctx.repo);
@@ -482,7 +511,12 @@ export async function processCorrection(
       profile.dedup_similarity_threshold,
     );
 
-    if (duplicate) {
+    // A similar memory is only a duplicate when the capture restates it. A
+    // capture that contradicts it becomes its own memory, and real
+    // contradictions are flagged for review.
+    const conflict = duplicate ? mergeConflict(duplicate, correction.text) : null;
+
+    if (duplicate && !conflict) {
       const before = getMemory(db, duplicate.id);
       appendEvidence(db, duplicate.id, evidence);
       restoreAutoInject(db, duplicate.id);
@@ -553,6 +587,9 @@ export async function processCorrection(
     };
 
     const id = createMemory(db, input);
+    if (duplicate && conflict?.contradiction) {
+      recordContradiction(db, duplicate.id, id, conflict.contradiction);
+    }
     applySupersession(db, id);
     // Phase E1: enqueue an LLM verify pass. No-op when no provider credentials
     // are configured — the task accumulates and surfaces via SessionStart for
@@ -569,6 +606,11 @@ export async function processCorrection(
   }
 
   return { ids, blockedByRejectedExemplar };
+}
+
+function isSingleStatement(text: string): boolean {
+  const trimmed = text.trim();
+  return trimmed.length <= 500 && !/\r?\n/.test(trimmed);
 }
 
 function stablePromptId(sessionId: string, repo: string | undefined, text: string): string {
@@ -646,7 +688,7 @@ export async function processReviewFeedback(
         profile.dedup_similarity_threshold,
       );
 
-      if (duplicate) {
+      if (duplicate && !mergeConflict(duplicate, correction.text)) {
         appendEvidence(db, duplicate.id, evidence);
         const updated = getMemory(db, duplicate.id);
         if (
