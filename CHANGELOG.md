@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- The daemon no longer stops answering for about a minute after each cleanup
+  run. 2.0.26 analysed both texts of every memory pair during the background
+  contradiction scan, and that analysis was quadratic in text length, so on a
+  store with 1,400 candidates the scan held the event loop for up to a minute.
+  Codex then reported `MCP client for recall timed out after 30 seconds`. Each
+  text is now analysed once and cached, which brings the scan on that store
+  from about 55 seconds to under one second with identical results.
+
 ## 2.0.26 - 2026-12-05
 
 - `recall correct` and other explicit captures keep the whole statement. The

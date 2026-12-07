@@ -43,28 +43,53 @@ export function isIdentifierToken(token: string): boolean {
   return /[-_./~\d]/.test(token) && /[a-z]/i.test(token);
 }
 
-function clauseStart(prefix: string): number {
-  let start = 0;
-  for (const boundary of prefix.matchAll(CLAUSE_BOUNDARY)) {
-    start = (boundary.index ?? 0) + boundary[0].length;
+// Contradiction detection compares every pair of memories, so the same text
+// is analysed once per partner. Cache results by text; the bound keeps memory
+// flat when the store churns.
+const POLARITY_CACHE_LIMIT = 4096;
+const polarityCache = new Map<string, ReadonlyMap<string, TermPolarity>>();
+
+/** End offsets of every clause boundary, in ascending order. */
+function clauseBoundaryEnds(text: string): number[] {
+  const ends: number[] = [];
+  for (const boundary of text.matchAll(CLAUSE_BOUNDARY)) {
+    ends.push((boundary.index ?? 0) + boundary[0].length);
   }
-  return start;
+  return ends;
 }
 
-/** Polarity of every non-generic term in a statement. */
-export function termPolarities(text: string): Map<string, TermPolarity> {
+function computeTermPolarities(text: string): Map<string, TermPolarity> {
   const normalized = normalizeAbbreviations(text);
+  const boundaryEnds = clauseBoundaryEnds(normalized);
   const polarities = new Map<string, TermPolarity>();
+  // Tokens arrive in ascending order, so the current clause start only moves
+  // forward: one pass over the boundaries instead of a rescan per token.
+  let nextBoundary = 0;
+  let clauseStart = 0;
   for (const match of normalized.matchAll(IDENTIFIER_TOKEN)) {
+    const index = match.index ?? 0;
+    while (nextBoundary < boundaryEnds.length && boundaryEnds[nextBoundary] <= index) {
+      clauseStart = boundaryEnds[nextBoundary];
+      nextBoundary += 1;
+    }
     const token = match[0].toLowerCase();
     if (token.length < 3 || GENERIC_WORDS.has(token)) continue;
-    const prefix = normalized.slice(0, match.index ?? 0);
-    const clause = prefix.slice(clauseStart(prefix));
+    const clause = normalized.slice(clauseStart, index);
     const polarity: TermPolarity = EXCLUSION_MARKER.test(clause) ? "excluded" : "endorsed";
     const previous = polarities.get(token);
     polarities.set(token, previous && previous !== polarity ? "mixed" : polarity);
   }
   return polarities;
+}
+
+/** Polarity of every non-generic term in a statement. */
+export function termPolarities(text: string): ReadonlyMap<string, TermPolarity> {
+  const cached = polarityCache.get(text);
+  if (cached) return cached;
+  const computed = computeTermPolarities(text);
+  if (polarityCache.size >= POLARITY_CACHE_LIMIT) polarityCache.clear();
+  polarityCache.set(text, computed);
+  return computed;
 }
 
 export interface PolarityFlip {
