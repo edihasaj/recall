@@ -159,5 +159,7 @@ it("cancels one-shot lookups at the short wait instead of keeping CLI hooks aliv
   const start = performance.now();
   expect((await run(db)).cloud_enrichment?.status).toBe("timeout");
   expect(signal?.aborted).toBe(true);
-  expect(performance.now() - start).toBeLessThan(300);
+  // The grace wait is 150 ms and the request timeout is 3 s. Assert well below
+  // the timeout so a loaded machine cannot fail it; 300 ms did under gate load.
+  expect(performance.now() - start).toBeLessThan(1_500);
 });
