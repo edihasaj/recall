@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 2.0.27 - 2026-12-08
+
 - The daemon no longer stops answering for about a minute after each cleanup
   run. 2.0.26 analysed both texts of every memory pair during the background
   contradiction scan, and that analysis was quadratic in text length, so on a
@@ -26,6 +28,11 @@
   `~/.claude.json`. Profiles kept old stdio registrations, so every chat in them
   started its own `mcp.js`; on one Mac that was 27 processes using 3.5 GB while
   the default profile shared the daemon over HTTP.
+- The source is reorganized into smaller modules: the CLI, daemon, MCP tools,
+  agent hooks, maintenance, capture, retrieval and shared types now live in
+  one file per concern instead of files of up to 2,900 lines. Commands, MCP
+  tools, daemon routes and exports are unchanged; snapshots of each were
+  compared before and after.
 
 ## 2.0.26 - 2026-12-05
 
