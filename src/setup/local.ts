@@ -8,6 +8,7 @@ import {
   uninstallClaudeCodeHooks,
   uninstallClaudeCodeMemoryOverride,
 } from "../agents/claude-code.js";
+import { resolveClaudeProfileConfigDirs } from "../agents/claude-profiles.js";
 import { installCodexHooks, resolveCodexHookTargets, uninstallCodexHooks } from "../agents/codex.js";
 import { isHooklessAgent, listAgentNames, resolveAdapter } from "../agents/index.js";
 import type { AgentName } from "../agents/types.js";
@@ -375,17 +376,32 @@ function configureMcp(
 
   if (!hasCommand("claude")) return skipped("claude not found on PATH");
   const claudeScope = options.scope === "project" ? "project" : "user";
+  // Named profiles (CLAUDE_CONFIG_DIR homes) keep their own .claude.json, so a
+  // user-scope registration has to be repeated in each of them.
+  const profileDirs = claudeScope === "user" ? resolveClaudeProfileConfigDirs() : [];
+  const profileNote = profileDirs.length ? ` and ${profileDirs.length} named profile(s)` : "";
   if (options.dryRun) {
-    return ok(`would configure ${claudeScope} Claude MCP server`);
+    return ok(`would configure ${claudeScope} Claude MCP server${profileNote}`);
   }
+  const addArgs = (transport: McpTransport, scope: string) => transport === "http"
+    ? ["mcp", "add", "--transport", "http", "-s", scope, "recall", options.mcpUrl]
+    : ["mcp", "add", "-s", scope, "recall", options.paths.runtimeNodePath, options.paths.runtimeMcpPath];
   const transport = options.mcpTransport
     ?? (claudeScope === "user" ? registeredClaudeTransport() : undefined)
     ?? "stdio";
-  tryRun(options.runner, "claude", ["mcp", "remove", "recall", "-s", claudeScope]);
-  options.runner("claude", transport === "http"
-    ? ["mcp", "add", "--transport", "http", "-s", claudeScope, "recall", options.mcpUrl]
-    : ["mcp", "add", "-s", claudeScope, "recall", options.paths.runtimeNodePath, options.paths.runtimeMcpPath]);
-  return ok(`configured ${claudeScope} Claude MCP server (${transport})`);
+  // Target ~/.claude.json even when setup runs inside a profile session.
+  const { CLAUDE_CONFIG_DIR: _inherited, ...defaultEnv } = process.env;
+  tryRun(options.runner, "claude", ["mcp", "remove", "recall", "-s", claudeScope], { env: defaultEnv });
+  options.runner("claude", addArgs(transport, claudeScope), { env: defaultEnv });
+  const transports = new Set<McpTransport>([transport]);
+  for (const configDir of profileDirs) {
+    const env = { ...process.env, CLAUDE_CONFIG_DIR: configDir };
+    const profileTransport = options.mcpTransport ?? registeredClaudeTransport(configDir) ?? "stdio";
+    transports.add(profileTransport);
+    tryRun(options.runner, "claude", ["mcp", "remove", "recall", "-s", "user"], { env });
+    options.runner("claude", addArgs(profileTransport, "user"), { env });
+  }
+  return ok(`configured ${claudeScope} Claude MCP server${profileNote} (${[...transports].join(", ")})`);
 }
 
 function configureHooks(

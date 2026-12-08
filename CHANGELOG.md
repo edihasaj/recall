@@ -21,6 +21,11 @@
   `/signal`, `/eval/start`, `/eval/increment`, `/correct` or `/review` gets a
   body without its required fields. These requests used to fail inside the
   handler with a 500, which also reached Sentry as a false error.
+- `recall setup` now registers the Recall MCP server in named Claude Code
+  profiles (`~/.claude-*` homes used through `CLAUDE_CONFIG_DIR`), not only in
+  `~/.claude.json`. Profiles kept old stdio registrations, so every chat in them
+  started its own `mcp.js`; on one Mac that was 27 processes using 3.5 GB while
+  the default profile shared the daemon over HTTP.
 
 ## 2.0.26 - 2026-12-05
 

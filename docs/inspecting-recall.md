@@ -332,7 +332,14 @@ Recall reaches Codex and Claude Code over one of two MCP transports:
 
 Switch with `recall setup --mcp-transport http` (or `stdio`); `--daemon-port`
 follows `RECALL_PORT`. A later `recall setup` or `recall doctor --fix` without
-the flag keeps whichever transport each agent already uses. The HTTP transport
+the flag keeps whichever transport each agent already uses.
+
+Named Claude Code profiles, such as `~/.claude-primary` selected through
+`CLAUDE_CONFIG_DIR`, keep their own `.claude.json`. Setup registers Recall in
+each `~/.claude-*` directory that holds one, skipping backup-suffixed names,
+with the same rule: the requested transport, else the profile's current one.
+Set `RECALL_CLAUDE_CONFIG_DIRS` to a `:`/`,` separated list to override
+discovery. Sessions already running keep their old `mcp.js` until they restart. The HTTP transport
 needs the daemon running, which Recall.app keeps alive; while it is down,
 chats have no Recall tools until it returns.
 
