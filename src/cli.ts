@@ -5,7 +5,7 @@ import { Command } from "commander";
 import { registerHarness2Commands } from "./cli/harness2.js";
 import { registerCloudQueryCommands } from "./cli/cloud-query.js";
 import { resolve } from "node:path";
-import { writeFileSync, readFileSync, existsSync, realpathSync } from "node:fs";
+import { writeFileSync, readFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { initDb, getDbPath, resetDb } from "./db/client.js";
 import { runUmpServer } from "./ump/serve.js";
@@ -16,7 +16,6 @@ import {
   confirmMemory,
   rejectMemory,
   queryMemories,
-  recordFeedback,
 } from "./models/memory.js";
 import { scanAndStore } from "./scanner/repo.js";
 import { compileContext, compileContextHybrid } from "./compiler/context.js";
@@ -44,7 +43,7 @@ import {
   verifyEmbeddings,
 } from "./embeddings/embeddings.js";
 import { recordSignal, getSignalStats } from "./feedback/implicit.js";
-import { inferScope, analyzeScopePatterns } from "./capture/scope.js";
+import { inferScope } from "./capture/scope.js";
 import { createPolicy, listPolicies, togglePolicy, deletePolicy, evaluatePolicy, requestApproval, resolveApproval, listPendingApprovals } from "./policy/engine.js";
 import { computeHealthScore, computeAllHealthScores, formatHealthReport } from "./health/scoring.js";
 import { detectContradictions, resolveContradiction, autoResolveContradictions, listContradictions } from "./contradictions/detector.js";
@@ -59,7 +58,7 @@ import { runReliabilityProbe } from "./reliability/probe.js";
 import { createActivityEvent, listActivityEvents, listActivitySessions } from "./models/activity.js";
 import { runLocalSetup } from "./setup/local.js";
 import { runRecallSetup } from "./setup/local.js";
-import type { SyncConfig, EmbeddingConfig } from "./types.js";
+import type { SyncConfig } from "./types.js";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { listHistorySnippets } from "./history/snippets.js";
@@ -2000,7 +1999,7 @@ daemonCmd
   .option("--node-path <path>", "Node executable path override")
   .option("--daemon-script <path>", "Daemon script path override")
   .action((opts) => {
-    const status = installService({
+    installService({
       label: opts.label,
       port: parseInt(opts.port, 10),
       dataDir: opts.dataDir,
@@ -2015,7 +2014,7 @@ daemonCmd
   .description("Start the installed service")
   .option("--label <label>", "Service label", defaultLabel)
   .action((opts) => {
-    const status = startService(opts.label);
+    startService(opts.label);
     console.log(getServiceInfo(opts.label));
   });
 
@@ -2024,7 +2023,7 @@ daemonCmd
   .description("Stop the service")
   .option("--label <label>", "Service label", defaultLabel)
   .action((opts) => {
-    const status = stopService(opts.label);
+    stopService(opts.label);
     console.log(getServiceInfo(opts.label));
   });
 
@@ -2034,7 +2033,7 @@ daemonCmd
   .option("--label <label>", "Service label", defaultLabel)
   .action((opts) => {
     stopService(opts.label);
-    const status = startService(opts.label);
+    startService(opts.label);
     console.log(getServiceInfo(opts.label));
   });
 
@@ -2051,7 +2050,7 @@ daemonCmd
   .description("Remove the service")
   .option("--label <label>", "Service label", defaultLabel)
   .action((opts) => {
-    const status = uninstallService(opts.label);
+    uninstallService(opts.label);
     console.log(getServiceInfo(opts.label));
   });
 

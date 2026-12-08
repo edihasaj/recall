@@ -2,7 +2,7 @@ import { listActivityEvents, createActivityEvent } from "../models/activity.js";
 import { initDb } from "../db/client.js";
 import { inferRepoSlugFromPath } from "../repo/discovery.js";
 import type { RecallDb } from "../db/client.js";
-import type { ActivitySource, ActivityTransport, CompilerConfig } from "../types.js";
+import type { ActivitySource, CompilerConfig } from "../types.js";
 import { tagActivitySource } from "../types.js";
 import type { RecentToolCall } from "../agents/types.js";
 import { recordHookCall } from "../hooks/calls.js";

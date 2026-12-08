@@ -107,7 +107,7 @@ export function upsertMemoryVecRow(
 export function removeMemoryVecRow(
   db: RecallDb,
   memoryId: string,
-  config?: EmbeddingConfig,
+  _config?: EmbeddingConfig,
 ) {
   if (!hasMemoryVecIndex(db)) return;
   ensureSqliteVecLoaded(db);

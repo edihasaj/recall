@@ -143,8 +143,6 @@ export function computeMetrics(
     },
   );
 
-  const totalTests = totals.test_passes + totals.test_failures;
-
   // Get average confidence of injected memories from feedback events
   const feedbackRows = db.select().from(feedbackEvents).all();
   const injectedFeedback = feedbackRows.filter((f) => f.injected);

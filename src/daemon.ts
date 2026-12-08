@@ -14,7 +14,7 @@ import {
   createMemory,
 } from "./models/memory.js";
 import { scanAndStore } from "./scanner/repo.js";
-import { computeMetrics, formatMetricsReport, startEvalSession, endEvalSession, incrementEvalCounter } from "./eval/harness.js";
+import { computeMetrics, startEvalSession, endEvalSession, incrementEvalCounter } from "./eval/harness.js";
 import { recordSignal, getSignalStats } from "./feedback/implicit.js";
 import { createPolicy, listPolicies, evaluatePolicy, requestApproval, resolveApproval, listPendingApprovals } from "./policy/engine.js";
 import { computeHealthScore, computeAllHealthScores } from "./health/scoring.js";

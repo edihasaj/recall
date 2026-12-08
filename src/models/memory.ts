@@ -23,8 +23,6 @@ import {
   type FeedbackOutcome,
 } from "../types.js";
 
-type MemoryRow = typeof memories.$inferSelect;
-
 // --- Create ---
 
 export interface CreateMemoryInput {
@@ -272,7 +270,7 @@ export function promoteMemory(
 export function demoteMemory(
   db: RecallDb,
   id: string,
-  reason: string,
+  _reason: string,
 ): boolean {
   const mem = getMemory(db, id);
   if (!mem) return false;

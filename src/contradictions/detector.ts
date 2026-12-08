@@ -10,7 +10,7 @@
  * Automatically demotes the weaker side of detected contradictions.
  */
 
-import { eq, and, ne, inArray, sql } from "drizzle-orm";
+import { eq, and, inArray, sql } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import type { RecallDb } from "../db/client.js";
 import { contradictions, memories } from "../db/schema.js";

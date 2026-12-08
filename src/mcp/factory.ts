@@ -8,13 +8,11 @@ import {
   getMemory,
   confirmMemory,
   rejectMemory,
-  recordFeedback,
-  listMemories,
   demoteGlobalMemory, reactivateMemory
 } from "../models/memory.js";
 import { recordAudit } from "../audit/trail.js";
 import { compileContext, compileContextHybrid } from "../compiler/context.js";
-import { processCorrection, processReviewFeedback } from "../capture/correction.js";
+import { processReviewFeedback } from "../capture/correction.js";
 import { scanAndStore } from "../scanner/repo.js";
 import { computeMetrics, formatMetricsReport } from "../eval/harness.js";
 import {
@@ -27,7 +25,7 @@ import { recordSignal, getSignalStats } from "../feedback/implicit.js";
 import { inferScope } from "../capture/scope.js";
 import { evaluatePolicy, listPendingApprovals, resolveApproval } from "../policy/engine.js";
 import { computeHealthScore, computeAllHealthScores, formatHealthReport } from "../health/scoring.js";
-import { detectContradictions, resolveContradiction, autoResolveContradictions } from "../contradictions/detector.js";
+import { detectContradictions, autoResolveContradictions } from "../contradictions/detector.js";
 import { pruneMemories, formatPruneReport } from "../pruning/pruner.js";
 import { getAuditTrail, getRecentAudit, formatAuditTrail, rollbackMemory } from "../audit/trail.js";
 import { getRepoQualityProfile } from "../repo/quality.js";

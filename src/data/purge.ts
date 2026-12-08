@@ -15,7 +15,7 @@ import {
 } from "../agents/claude-code.js";
 import { uninstallCodexHooks } from "../agents/codex.js";
 import { isHooklessAgent, listAgentNames, resolveAdapter } from "../agents/index.js";
-import type { AgentName, InstallResult } from "../agents/types.js";
+import type { InstallResult } from "../agents/types.js";
 import {
   deleteApiKey,
   hasKeychainApiKey,

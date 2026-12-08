@@ -14,7 +14,6 @@ import {
   type RetrievalEvalFile as RetrievalEvalFileType,
 } from "../types.js";
 
-type EvalRunName = "baseline" | "hybrid";
 type RetrievalEvalProvider = EmbeddingConfig["provider"] | "current";
 
 interface RetrievalRunResult {
