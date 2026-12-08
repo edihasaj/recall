@@ -16,6 +16,11 @@ import {
 
 const DEFAULT_LABEL = "com.recall.daemon";
 
+// Without ProcessType, launchd applies light CPU and I/O limits. Agents wait on
+// the daemon's MCP and HTTP answers, so on a busy Mac a throttled daemon got
+// about 1% of a core and tool calls timed out. Interactive removes the limits.
+const DAEMON_PROCESS_TYPE = "Interactive";
+
 export interface LaunchdOptions {
   label?: string;
   port?: number;
@@ -85,7 +90,7 @@ export function startLaunchAgent(label?: string): LaunchdStatus {
   if (!exists(cfg.plistPath)) {
     throw new Error(`LaunchAgent not installed: ${cfg.plistPath}`);
   }
-  persistAppAssociation(cfg);
+  migrateInstalledPlist(cfg);
   // Static plist metadata needs a later reload. Starting a loaded-but-stopped
   // job still needs a non-killing kickstart, though.
   execFileSync("launchctl", ["enable", `${domainTarget()}/${cfg.label}`], stdioOpts());
@@ -253,6 +258,8 @@ ${environmentXml}
   <true/>
   <key>KeepAlive</key>
   <true/>
+  <key>ProcessType</key>
+  <string>${DAEMON_PROCESS_TYPE}</string>
   <key>WorkingDirectory</key>
   <string>${escapeXml(process.cwd())}</string>
   <key>StandardOutPath</key>
@@ -274,22 +281,43 @@ function renderAssociatedBundleIdentifiers(cfg: ReturnType<typeof resolveConfig>
 `;
 }
 
-function persistAppAssociation(cfg: ReturnType<typeof resolveConfig>): void {
+function migrateInstalledPlist(cfg: ReturnType<typeof resolveConfig>): void {
   withLaunchAgentWriteLock(cfg.plistPath, () => {
     // Read after acquiring the lock: another CLI invocation might just have
-    // added an association that a stale config snapshot would overwrite.
+    // migrated the plist, and a stale config snapshot would overwrite that.
     const installed = readInstalledConfig(cfg.plistPath);
-    if (!installed?.nodePath || !installed.daemonScript) return;
-    const identity = findRecallAppIdentity(installed.nodePath, installed.daemonScript);
-    if (!identity) return;
-
-    const identifiers = associatedBundleIdentifiers(installed.associatedBundleIdentifiers);
-    if (sameIdentifiers(identifiers, installed.associatedBundleIdentifiers)) return;
-    const value = `<array>${identifiers.map((identifier) => `<string>${escapeXml(identifier)}</string>`).join("")}</array>`;
-    const operation = installed.hasAssociatedBundleIdentifiers ? "-replace" : "-insert";
-    execFileSync("plutil", [operation, "AssociatedBundleIdentifiers", "-xml", value, cfg.plistPath], stdioOpts());
-    chmodSync(cfg.plistPath, 0o600);
+    if (!installed) return;
+    persistAppAssociation(cfg.plistPath, installed);
+    persistProcessType(cfg.plistPath, installed);
   });
+}
+
+function persistAppAssociation(
+  plistPath: string,
+  installed: NonNullable<ReturnType<typeof readInstalledConfig>>,
+): void {
+  if (!installed.nodePath || !installed.daemonScript) return;
+  const identity = findRecallAppIdentity(installed.nodePath, installed.daemonScript);
+  if (!identity) return;
+
+  const identifiers = associatedBundleIdentifiers(installed.associatedBundleIdentifiers);
+  if (sameIdentifiers(identifiers, installed.associatedBundleIdentifiers)) return;
+  const value = `<array>${identifiers.map((identifier) => `<string>${escapeXml(identifier)}</string>`).join("")}</array>`;
+  const operation = installed.hasAssociatedBundleIdentifiers ? "-replace" : "-insert";
+  execFileSync("plutil", [operation, "AssociatedBundleIdentifiers", "-xml", value, plistPath], stdioOpts());
+  chmodSync(plistPath, 0o600);
+}
+
+// Plists written before the template set ProcessType keep launchd's throttled
+// default until something adds the key. An explicit value is the owner's
+// choice and stays as it is.
+function persistProcessType(
+  plistPath: string,
+  installed: NonNullable<ReturnType<typeof readInstalledConfig>>,
+): void {
+  if (installed.processType !== undefined) return;
+  execFileSync("plutil", ["-insert", "ProcessType", "-string", DAEMON_PROCESS_TYPE, plistPath], stdioOpts());
+  chmodSync(plistPath, 0o600);
 }
 
 function domainTarget(): string {
@@ -346,6 +374,7 @@ function readInstalledConfig(plistPath: string): {
       stderrPath?: string;
       associatedBundleIdentifiers: unknown;
       hasAssociatedBundleIdentifiers: boolean;
+      processType?: unknown;
 } | null {
   if (!exists(plistPath)) return null;
 
@@ -375,6 +404,7 @@ function readInstalledConfig(plistPath: string): {
       stderrPath: parsed?.StandardErrorPath,
       associatedBundleIdentifiers: identity.associatedBundleIdentifiers,
       hasAssociatedBundleIdentifiers: identity.hasAssociatedBundleIdentifiers,
+      processType: parsed?.ProcessType,
     };
   } catch {
     return null;

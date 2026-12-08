@@ -8,8 +8,8 @@ import { eq, inArray } from "drizzle-orm";
 import type { RecallDb } from "../db/client.js";
 import { getLoadablePath } from "../vector/native-extension.js";
 import { memories, memoryEmbeddings } from "../db/schema.js";
-import { CONFIDENCE, type EmbeddingConfig, type EvidenceEntry, type MemoryItem } from "../types.js";
-import { formatBytes, getDirectorySize, getEmbeddingCachePath } from "./cache.js";
+import { CONFIDENCE, type EmbeddingConfig, type MemoryItem } from "../types.js";
+import { formatBytes, getDirectorySizeCached, getEmbeddingCachePath } from "./cache.js";
 import { resolveProvider } from "./providers/index.js";
 import type { EmbeddingPurpose } from "./providers/types.js";
 import {
@@ -124,7 +124,7 @@ export function getEmbeddingModelInfo(
     provider: config.provider,
     model: metadata.model,
   });
-  const sizeBytes = getDirectorySize(cachePath);
+  const sizeBytes = getDirectorySizeCached(cachePath);
 
   return {
     provider: config.provider,
