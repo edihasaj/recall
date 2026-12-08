@@ -17,6 +17,10 @@
 - `/health` no longer walks the embedding model folder on every request. The
   desktop app polls it, and each walk kept the daemon's only thread busy. The
   folder size is now cached for a minute.
+- The daemon answers 400 with the missing field names when `/feedback`,
+  `/signal`, `/eval/start`, `/eval/increment`, `/correct` or `/review` gets a
+  body without its required fields. These requests used to fail inside the
+  handler with a 500, which also reached Sentry as a false error.
 
 ## 2.0.26 - 2026-12-05
 

@@ -1,4 +1,4 @@
-import { type RouteContext, send, parseBody, safeIngestMemory } from "./context.js";
+import { type RouteContext, send, parseBody, safeIngestMemory, rejectMissingFields } from "./context.js";
 import {
   confirmMemory,
   rejectMemory,
@@ -58,6 +58,7 @@ export async function handleMemoriesRoutes(ctx: RouteContext): Promise<boolean> 
   // Record feedback
   if (path === "/feedback" && method === "POST") {
     const body = await parseBody(req);
+    if (rejectMissingFields(res, body, ["memory_id", "session_id", "outcome"])) return true;
     const { feedback_id: id } = signalOutcomeFallback(db, {
       memory_id: body.memory_id,
       session_id: body.session_id,
@@ -144,6 +145,7 @@ export async function handleMemoriesRoutes(ctx: RouteContext): Promise<boolean> 
   // Record implicit signal
   if (path === "/signal" && method === "POST") {
     const body = await parseBody(req);
+    if (rejectMissingFields(res, body, ["memory_id", "signal_type"])) return true;
     const id = recordSignal(
       db,
       body.memory_id,

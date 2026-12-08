@@ -23,6 +23,23 @@ export function send(res: ServerResponse, status: number, data: any): true {
 
 export const parseBody = parseJsonBody;
 
+// Answers 400 when the body lacks a required non-empty string field and
+// returns true so the route can stop. Without it the handler throws on the
+// missing value, the client gets a 500 and Sentry records a false error.
+export function rejectMissingFields(
+  res: ServerResponse,
+  body: Record<string, unknown>,
+  fields: readonly string[],
+): boolean {
+  const missing = fields.filter((field) => {
+    const value = body[field];
+    return typeof value !== "string" || value.trim() === "";
+  });
+  if (missing.length === 0) return false;
+  send(res, 400, { error: `missing required field(s): ${missing.join(", ")}` });
+  return true;
+}
+
 export function resolveRepo(body: Record<string, any>): string | undefined {
   return body.repo ?? process.env.RECALL_REPO_OVERRIDE?.trim() ??
     inferRepoSlugFromPath(body.repo_path) ?? undefined;

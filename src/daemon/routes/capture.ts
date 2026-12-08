@@ -1,4 +1,4 @@
-import { type RouteContext, send, parseBody, resolveRepo, safeIngestMemory } from "./context.js";
+import { type RouteContext, send, parseBody, resolveRepo, safeIngestMemory, rejectMissingFields } from "./context.js";
 import { compileContext, compileContextHybrid } from "../../compiler/context.js";
 import { processCorrection, processReviewFeedback } from "../../capture/correction.js";
 import { ensureRepoBootstrapped } from "../../repo/discovery.js";
@@ -150,6 +150,7 @@ export async function handleCaptureRoutes(ctx: RouteContext): Promise<boolean> {
   // Report correction
   if (path === "/correct" && method === "POST") {
     const body = await parseBody(req);
+    if (rejectMissingFields(res, body, ["text"])) return true;
     const repo = resolveRepo(body);
     const { ids, pendingTaskId } = await processCorrection(db, body.text, {
       sessionId: body.session_id ?? "hook",
@@ -181,6 +182,7 @@ export async function handleCaptureRoutes(ctx: RouteContext): Promise<boolean> {
   // Report review feedback
   if (path === "/review" && method === "POST") {
     const body = await parseBody(req);
+    if (rejectMissingFields(res, body, ["feedback"])) return true;
     const repo = resolveRepo(body);
     const ids = await processReviewFeedback(db, body.feedback, {
       sessionId: body.session_id ?? "hook-review",

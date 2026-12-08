@@ -1,4 +1,4 @@
-import { type RouteContext, send, parseBody } from "./context.js";
+import { type RouteContext, send, parseBody, rejectMissingFields } from "./context.js";
 import { computeMetrics, startEvalSession, endEvalSession, incrementEvalCounter } from "../../eval/harness.js";
 import { getRepoQualityProfile } from "../../repo/quality.js";
 import { listActivityEvents, listActivitySessions } from "../../models/activity.js";
@@ -19,6 +19,7 @@ export async function handleInsightsRoutes(ctx: RouteContext): Promise<boolean> 
   // Eval session start
   if (path === "/eval/start" && method === "POST") {
     const body = await parseBody(req);
+    if (rejectMissingFields(res, body, ["repo"])) return true;
     const id = startEvalSession(db, body.repo);
     return send(res, 200, { session_id: id });
   }
@@ -33,6 +34,7 @@ export async function handleInsightsRoutes(ctx: RouteContext): Promise<boolean> 
   // Eval counter increment
   if (path === "/eval/increment" && method === "POST") {
     const body = await parseBody(req);
+    if (rejectMissingFields(res, body, ["session_id", "field"])) return true;
     incrementEvalCounter(db, body.session_id, body.field, body.amount ?? 1);
     return send(res, 200, { success: true });
   }
