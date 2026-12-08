@@ -7,7 +7,7 @@ import {
   captureUmpTemporalRecord,
   queryUmpTemporalRecords,
   toUmpTemporalDraft,
-} from "../src/temporal/ump-v2.js";
+} from "../benchmark/temporal/ump-v2.js";
 
 let number = 0;
 const owner = "did:key:z6MkharnessOwner";

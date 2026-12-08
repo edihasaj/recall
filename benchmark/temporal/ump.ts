@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { validateDraft, type MemoryDraft } from "@universalmemoryprotocol/core";
-import { initStandaloneDb, type RecallDb } from "../db/client.js";
-import { redactSensitiveText } from "../security/redaction.js";
+import { initStandaloneDb, type RecallDb } from "../../src/db/client.js";
+import { redactSensitiveText } from "../../src/security/redaction.js";
 import {
   captureTemporalSource,
   type PredicatePolicy,
@@ -13,7 +13,7 @@ import {
   normalizeTemporalTimestamp,
   type CaptureFactProposal,
 } from "./intake-contract.js";
-import { appendTemporalFact, queryTemporalFacts, type TemporalFact, type TemporalQueryResult } from "./store.js";
+import { appendTemporalFact, queryTemporalFacts, type TemporalFact, type TemporalQueryResult } from "../../src/temporal/store.js";
 
 const PROFILE = "recall.temporal.v1";
 const UNSUPPORTED_FIELDS = [
