@@ -5,11 +5,14 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { initStandaloneDb } from "../src/db/client.js";
 import { getMemory, createMemory } from "../src/models/memory.js";
 import { bumpSyncVersion, pullMemories, pushMemories } from "../src/sync/client.js";
+import type { SyncConfig } from "../src/types.js";
 
-const config = {
+const config: SyncConfig = {
   remote_url: "https://sync.example.com",
   api_key: "test-key",
   team_id: "team-1",
+  auto_sync: false,
+  sync_interval_seconds: 300,
 };
 
 let sequence = 0;

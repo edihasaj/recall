@@ -814,7 +814,7 @@ describe("compiler", () => {
       source: "user_correction",
       confidence: 0.9,
     });
-    promoteMemory(db, id, "manual_confirm");
+    promoteMemory(db, id, "explicit_confirm");
 
     const result = compileContext(db, { repo: "r" });
     expect(result.memories_included.filter((mid) => mid === id)).toHaveLength(1);

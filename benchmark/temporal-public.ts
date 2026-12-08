@@ -180,7 +180,7 @@ export function createModelSemaphore(max = 6) {
   };
 }
 
-async function request(kind: CallKind, user: string, provider: Provider, answerer: PublicAnswerer | undefined, limit: ReturnType<typeof createModelSemaphore>): Promise<Call> {
+async function request(kind: CallKind, user: string, _provider: Provider, answerer: PublicAnswerer | undefined, limit: ReturnType<typeof createModelSemaphore>): Promise<Call> {
   const prompt_sha256 = hash(`${SYSTEM}\n${user}`);
   try {
     const result = await limit(() => answerer ? answerer({ kind, system: SYSTEM, user }) : callQwenLocal({ system: SYSTEM, user, reasoning_effort: "none" }));

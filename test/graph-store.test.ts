@@ -19,7 +19,7 @@ import {
 } from "../src/graph/store.js";
 import { ingestMemoryHeuristic } from "../src/graph/ingest.js";
 
-installMockEmbeddingProvider();
+installMockEmbeddingProvider(() => [1, 0, 0]);
 
 let counter = 0;
 function freshDb(): RecallDb {
@@ -60,7 +60,7 @@ describe("graph store", () => {
       type: "rule",
       text: "use react",
       scope: "global",
-      source: "manual",
+      source: "repo_scan",
     });
     const ent = upsertEntity(db, { kind: "library", name: "react", repo: null });
     linkMemoryToEntity(db, { memory_id: memId, entity_id: ent.id, source: "heuristic" });
@@ -148,7 +148,7 @@ describe("graph ingest", () => {
       text: "We replaced `jsonwebtoken` with `jose` in `src/auth/middleware.ts`.",
       scope: "repo",
       repo: "recall",
-      source: "correction",
+      source: "user_correction",
     });
     const summary = ingestMemoryHeuristic(db, {
       id: memId,
@@ -167,7 +167,7 @@ describe("graph ingest", () => {
       type: "rule",
       text: "Use `react`.",
       scope: "global",
-      source: "manual",
+      source: "repo_scan",
     });
     ingestMemoryHeuristic(db, { id: memId, text: "Use `react`.", repo: null });
     const e1 = countEntities(db);

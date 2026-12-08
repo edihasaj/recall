@@ -41,7 +41,7 @@
     "homebrew:cask": "node scripts/render-homebrew-cask.mjs",
     "db:generate": "drizzle-kit generate",
     "db:push": "drizzle-kit migrate",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.test.json",
     "test": "vitest run --maxWorkers=4",
     "test:watch": "vitest",
     "bench:seed": "tsx benchmark/seed.ts",

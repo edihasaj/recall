@@ -267,7 +267,7 @@ describe("review feedback maturity gate", () => {
     expect(ids1.length).toBeGreaterThan(0);
 
     // Same correction as review — in growing, needs >= 2 sessions for review promotion
-    const ids2 = await processReviewFeedback(db, "review said always use strict mode", {
+    await processReviewFeedback(db, "review said always use strict mode", {
       sessionId: "s2",
       repo: "test/repo",
       reviewer: "alice",

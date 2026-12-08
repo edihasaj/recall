@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { mkdtempSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { and, eq } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { initStandaloneDb } from "../src/db/client.js";
 import { historySnippets, memories, memoryMaintenanceTasks } from "../src/db/schema.js";
 import { createMemory } from "../src/models/memory.js";

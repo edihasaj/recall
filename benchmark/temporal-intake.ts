@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { initStandaloneDb, type RecallDb } from "../src/db/client.js";
 import { appendTemporalFact, queryTemporalFacts, type TemporalQueryResult } from "../src/temporal/store.js";
-import { INTAKE_VERSION, INTAKE_WORLDS, type IntakeFact, type IntakeQuestion, type IntakeSource, type IntakeWorld } from "./temporal-intake-fixtures.js";
+import { INTAKE_VERSION, INTAKE_WORLDS, type IntakeQuestion, type IntakeSource, type IntakeWorld } from "./temporal-intake-fixtures.js";
 import { callQwenLocal, type LocalModelAnswer } from "./temporal-model.js";
 import { withEmbeddingsDisabled } from "./temporal.js";
 

@@ -14,7 +14,7 @@ import {
 import { createPolicy, listPolicies, togglePolicy, deletePolicy, evaluatePolicy, matchesAutoApprove, requestApproval, resolveApproval, listPendingApprovals } from "../src/policy/engine.js";
 import { computeHealthScore, computeAllHealthScores, formatHealthReport } from "../src/health/scoring.js";
 import { countContradictionCandidates, detectContradictions, resolveContradiction, autoResolveContradictions, listContradictions } from "../src/contradictions/detector.js";
-import { pruneMemories, formatPruneReport } from "../src/pruning/pruner.js";
+import { pruneMemories, formatPruneReport, type PruneResult } from "../src/pruning/pruner.js";
 import { recordAudit, getAuditTrail, getRecentAudit, formatAuditTrail, diffSnapshots, rollbackMemory, recordAuditWithSnapshot } from "../src/audit/trail.js";
 import { recordSignal } from "../src/feedback/implicit.js";
 import { eq } from "drizzle-orm";
@@ -503,9 +503,12 @@ describe("pruning", () => {
   });
 
   it("formats prune report", () => {
-    const result = {
+    const result: PruneResult = {
       unconfirmed_archived: [],
+      unconfirmed_skipped_loop_inactive: [],
+      candidate_age_archived: [],
       stale_archived: ["abc"],
+      stale_skipped_loop_inactive: [],
       rejected_pruned: [],
       transient_pruned: [],
       unhealthy_demoted: [],
@@ -562,7 +565,7 @@ describe("audit trail", () => {
     const db = freshDb();
     const memId = makeMemory(db);
     const mem = getMemory(db, memId)!;
-    const auditId = recordAuditWithSnapshot(db, memId, "updated", "actor", "test", null, mem);
+    const auditId = recordAuditWithSnapshot(db, memId, "edited", "actor", "test", null, mem);
 
     const trail = getAuditTrail(db, memId);
     const entry = trail.find((e) => e.id === auditId)!;
@@ -578,7 +581,7 @@ describe("audit trail", () => {
 
     // Record audit with snapshot before change
     const auditId = recordAuditWithSnapshot(
-      db, memId, "updated", "actor", "change",
+      db, memId, "edited", "actor", "change",
       originalMem, { ...originalMem, text: "changed text" },
     );
 

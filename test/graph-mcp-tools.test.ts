@@ -8,12 +8,12 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 import { initStandaloneDb, type RecallDb } from "../src/db/client.js";
 import { handleRecallMcpHttpRequest } from "../src/mcp/http.js";
 import { createMemory } from "../src/models/memory.js";
-import { syncMemoryFtsIndex } from "../src/vector/sqlite-fts.js";
+import { rebuildMemoryFtsIndex } from "../src/vector/sqlite-fts.js";
 import { ingestMemoryHeuristic } from "../src/graph/ingest.js";
 import { listEntities } from "../src/graph/store.js";
 import { installMockEmbeddingProvider } from "./helpers/mock-embedding-provider.js";
 
-installMockEmbeddingProvider();
+installMockEmbeddingProvider(() => [1, 0, 0]);
 
 let openServer: Server | null = null;
 let client: Client | null = null;
@@ -67,7 +67,7 @@ function seed(db: RecallDb, text: string, repo = "demo"): string {
     text,
     scope: "repo",
     repo,
-    source: "manual",
+    source: "repo_scan",
     confidence: 0.8,
   });
   ingestMemoryHeuristic(db, { id, text, repo });
@@ -103,7 +103,7 @@ describe("MCP graph tools", () => {
 
   it("entity_list returns ingested entities and respects search/kind filters", async () => {
     seed(db, "Use `react` and `react-dom` plus `npm` install.");
-    syncMemoryFtsIndex(db);
+    rebuildMemoryFtsIndex(db);
     const c = await startMcpForDb(db);
 
     const all = parseToolJson(await c.callTool({ name: "entity_list", arguments: {} }));
@@ -128,7 +128,7 @@ describe("MCP graph tools", () => {
   it("graph_query expands via shared entities (1 hop)", async () => {
     seed(db, "Use `jose` in `src/auth/middleware.ts` for token verification.");
     const idB = seed(db, "Rotate signing keys for `jose` weekly.");
-    syncMemoryFtsIndex(db);
+    rebuildMemoryFtsIndex(db);
     const c = await startMcpForDb(db);
 
     const payload = parseToolJson(
@@ -147,7 +147,7 @@ describe("MCP graph tools", () => {
   it("graph_query with hops=0 returns only seed hits", async () => {
     seed(db, "Use `jose` in `src/auth/middleware.ts`.");
     const idB = seed(db, "Rotate keys for `jose` weekly.");
-    syncMemoryFtsIndex(db);
+    rebuildMemoryFtsIndex(db);
     const c = await startMcpForDb(db);
 
     const payload = parseToolJson(
@@ -161,7 +161,7 @@ describe("MCP graph tools", () => {
 
   it("graph_neighbors walks one hop and includes memory ids", async () => {
     seed(db, "We replaced `jsonwebtoken` with `jose`.");
-    syncMemoryFtsIndex(db);
+    rebuildMemoryFtsIndex(db);
     const ents = listEntities(db, { search: "jose" });
     const joseEnt = ents.find((e) => e.name === "jose");
     expect(joseEnt).toBeDefined();
@@ -195,7 +195,7 @@ describe("MCP graph tools", () => {
     // Two distinct relation types from the same source: `uses` and `replaces`.
     seed(db, "We replaced `jsonwebtoken` with `jose`.");
     seed(db, "The handler in `src/auth/middleware.ts` uses `jose` for token verification.");
-    syncMemoryFtsIndex(db);
+    rebuildMemoryFtsIndex(db);
     const joseEnt = listEntities(db, { search: "jose" }).find((e) => e.name === "jose")!;
     const c = await startMcpForDb(db);
 
