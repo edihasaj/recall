@@ -144,7 +144,8 @@ next reload. The app updater's stop and restart is such a reload. A
 `ProcessType` already present in the plist is left as it is.
 
 `launchctl print` shows the class in effect. The throttled default reads
-`spawn type = daemon`:
+`spawn type = daemon (3)`; an unthrottled daemon reads
+`spawn type = interactive (4)`:
 
 ```bash
 launchctl print "gui/$(id -u)/com.recall.daemon" | grep "spawn type"
