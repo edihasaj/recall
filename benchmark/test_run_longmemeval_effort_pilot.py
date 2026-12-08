@@ -261,8 +261,8 @@ class Settings(unittest.TestCase):
         self.assertTrue(self.bad("candidate", lambda r: r.update(answer_call=call("high", tokens=4096))))
 
     def test_requested_effort_marker_is_allowed_only_when_it_matches_the_arm(self):
-        marked = lambda arm, value: lambda r: r["answer_call"]["request_config"].update(
-            requested_reasoning_effort=value
+        marked = lambda arm, value: (
+            lambda r: r["answer_call"]["request_config"].update(requested_reasoning_effort=value)
         )
         self.assertEqual(self.bad("control", marked("control", "adaptive")), [])
         self.assertEqual(self.bad("candidate", marked("candidate", "high")), [])
@@ -503,8 +503,8 @@ class Supervisor(unittest.TestCase):
 
     def test_live_stops_when_candidate_silently_runs_low(self):
         calls = []
-        tweak = (
-            lambda n, rows: rows[0]["answer_call"]["request_config"].update(reasoning_effort="low") if n == 2 else None
+        tweak = lambda n, rows: (
+            rows[0]["answer_call"]["request_config"].update(reasoning_effort="low") if n == 2 else None
         )
         self.assertEqual(self.env.run(live=True, runner=fake_runner(calls, lambda *a: True, tweak=tweak)), 6)
         self.assertEqual(len(calls), 2)

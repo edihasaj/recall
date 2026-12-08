@@ -279,9 +279,7 @@ class Rows(unittest.TestCase):
         self.assertTrue(any("exceeds 4000" in p for p in self.problems(over_cap)))
 
     def test_diagnostics_are_required_and_exact(self):
-        d = lambda **kw: (
-            lambda r: (r["statements_diagnostics"].update(**kw), r["evidence"]["statements"].update(**kw))
-        )
+        d = lambda **kw: lambda r: (r["statements_diagnostics"].update(**kw), r["evidence"]["statements"].update(**kw))
         self.bad(lambda r: r.pop("statements_diagnostics"))
         self.bad(lambda r: r["evidence"].pop("statements"))
         self.bad(lambda r: r["evidence"]["statements"].update(max_chars=1))  # the two copies must each be right
