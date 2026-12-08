@@ -171,7 +171,7 @@ describe("phase 4 Codex adapter", () => {
       input_summary: "pnpm test",
       exit_code: 0,
     });
-  }, 10_000);
+  });
 
   it("records completion-use value from Codex stopped notifications", async () => {
     const tempDir = mkdtempSync(join(tmpdir(), "recall-codex-phase4-db-"));

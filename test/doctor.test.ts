@@ -26,6 +26,10 @@ describe("doctor report", () => {
       },
       agents: [],
       upgrade: { available: false, reasons: [] },
+      systemd: null,
+      cleanup: null,
+      dispatcher: null,
+      app_registrations: { supported: false, installed_registered: false, stray_paths: [] },
     });
 
     expect(text).toContain("# Recall Doctor");
@@ -66,6 +70,10 @@ describe("doctor report", () => {
           "claude-code: MCP configured but lifecycle hooks missing — memory injection depends on the model calling query",
         ],
       },
+      systemd: null,
+      cleanup: null,
+      dispatcher: null,
+      app_registrations: { supported: false, installed_registered: false, stray_paths: [] },
     });
     expect(text).toMatch(/claude-code\s+mcp:ok hooks:MISSING/);
     expect(text).toMatch(/codex\s+mcp:ok hooks:configured/);
@@ -96,6 +104,10 @@ describe("doctor report", () => {
         available: true,
         reasons: ["codex: legacy notify bridge detected — upgrade to hooks.json"],
       },
+      systemd: null,
+      cleanup: null,
+      dispatcher: null,
+      app_registrations: { supported: false, installed_registered: false, stray_paths: [] },
     });
     expect(text).toContain("(legacy notify bridge)");
     expect(text).toContain("legacy notify bridge");

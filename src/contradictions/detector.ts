@@ -10,7 +10,7 @@
  * Automatically demotes the weaker side of detected contradictions.
  */
 
-import { eq, and, ne, inArray, sql } from "drizzle-orm";
+import { eq, and, inArray, sql } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import type { RecallDb } from "../db/client.js";
 import { contradictions, memories } from "../db/schema.js";
@@ -18,7 +18,7 @@ import { queryMemories, demoteMemory, getMemory } from "../models/memory.js";
 import { recordAudit } from "../audit/trail.js";
 import type { Contradiction, MemoryItem } from "../types.js";
 import { matchTokens, textMatchScore } from "../text/match.js";
-import { polarityFlips } from "./polarity.js";
+import { hasOpposingStance, identifierFlip, subjectOverlap, textFeatures } from "./features.js";
 
 // --- Detect contradictions ---
 
@@ -44,18 +44,14 @@ export function detectContradictions(
   );
 
   const found: Contradiction[] = [];
-  const seen = new Set<string>();
 
+  // `i < j` visits each unordered pair exactly once.
   for (let i = 0; i < mems.length; i++) {
     for (let j = i + 1; j < mems.length; j++) {
       const a = mems[i];
       const b = mems[j];
-      const pairKey = [a.id, b.id].sort().join(":");
-      if (seen.has(pairKey)) continue;
-
       const contradiction = checkContradiction(a, b);
       if (contradiction) {
-        seen.add(pairKey);
         const recorded = recordContradiction(db, a.id, b.id, contradiction);
         if (recorded) found.push(recorded);
       }
@@ -161,20 +157,28 @@ export function checkContradiction(
   // Only compare memories with overlapping scope
   if (!scopesOverlap(a, b)) return null;
 
-  // 1. Direct negation: "always X" vs "never X"
-  const negation = checkDirectNegation(a, b);
-  if (negation) return negation;
+  const featuresA = textFeatures(a.text);
+  const featuresB = textFeatures(b.text);
+
+  // 1. Direct negation: "always X" vs "never X" about the same subject.
+  if (hasOpposingStance(featuresA, featuresB) && subjectOverlap(featuresA, featuresB) > 0.5) {
+    return {
+      type: "direct_negation",
+      severity: "high",
+      description: `"${a.text}" contradicts "${b.text}"`,
+    };
+  }
 
   // 1b. Identifier flip: one memory endorses a specific host, account, path,
   // or tool that the other explicitly excludes ("keep edi-aios as default" vs
   // "if it is anything else (e.g. edi-aios), switch it back"). Limited to
   // identifier-shaped terms so ordinary words do not create noise.
-  const flip = polarityFlips(a.text, b.text).find((entry) => entry.identifier);
-  if (flip) {
+  const flippedTerm = identifierFlip(featuresA, featuresB);
+  if (flippedTerm) {
     return {
       type: "direct_negation",
       severity: "high",
-      description: `"${a.text}" and "${b.text}" disagree about ${flip.term}`,
+      description: `"${a.text}" and "${b.text}" disagree about ${flippedTerm}`,
     };
   }
 
@@ -194,44 +198,6 @@ export function checkContradiction(
   return null;
 }
 
-// --- Direct negation detection ---
-
-const NEGATION_PAIRS = [
-  [/\balways\b/i, /\bnever\b/i],
-  [/\bdo\b/i, /\bdo not\b|don't\b/i],
-  [/\buse\b/i, /\bdo not use\b|don't use\b|never use\b/i],
-  [/\brequired\b/i, /\bforbidden\b|prohibited\b/i],
-  [/\benable\b/i, /\bdisable\b/i],
-];
-
-function checkDirectNegation(
-  a: MemoryItem,
-  b: MemoryItem,
-): ContradictionMatch | null {
-  // Extract the "subject" — the part after always/never/use/etc.
-  for (const [pos, neg] of NEGATION_PAIRS) {
-    const aPos = pos.test(a.text) && !neg.test(a.text);
-    const aNeg = neg.test(a.text) && !pos.test(a.text);
-    const bPos = pos.test(b.text) && !neg.test(b.text);
-    const bNeg = neg.test(b.text) && !pos.test(b.text);
-
-    if ((aPos && bNeg) || (aNeg && bPos)) {
-      // Check if they're about the same subject
-      const subjectA = extractSubject(a.text);
-      const subjectB = extractSubject(b.text);
-      if (subjectA && subjectB && wordOverlap(subjectA, subjectB) > 0.5) {
-        return {
-          type: "direct_negation",
-          severity: "high",
-          description: `"${a.text}" contradicts "${b.text}"`,
-        };
-      }
-    }
-  }
-
-  return null;
-}
-
 // --- Conflicting rules detection ---
 
 function checkConflictingRules(
@@ -246,8 +212,8 @@ function checkConflictingRules(
   // `\buse X` match also captures the forbidden side of "never use em dashes;
   // use commas", articles, placeholders, and punctuation. Those generated
   // large clusters of same-direction rules mislabeled as contradictions.
-  const useA = extractAffirmativeUseDirective(a.text);
-  const useB = extractAffirmativeUseDirective(b.text);
+  const useA = textFeatures(a.text).useDirective;
+  const useB = textFeatures(b.text).useDirective;
 
   if (useA && useB) {
     const toolA = useA.choice;
@@ -390,33 +356,4 @@ function scopesOverlap(a: MemoryItem, b: MemoryItem): boolean {
   }
 
   return false;
-}
-
-function extractSubject(text: string): string {
-  // Strip the "always/never/use/don't" prefix to get the subject
-  return text
-    .replace(/\b(always|never|must|do not|don't|use|do|run|call|import)\b/gi, "")
-    .trim()
-    .toLowerCase();
-}
-
-function extractAffirmativeUseDirective(
-  text: string,
-): { choice: string; context: string } | null {
-  const match = text.trim().match(
-    /^(?:always\s+|prefer\s+)?use\s+([a-z0-9][\w.+-]*)\s+(?:for|when|on|as)\s+(.+)$/i,
-  );
-  if (!match) return null;
-  const choice = match[1].toLowerCase();
-  if (["a", "an", "the", "this", "that", "it"].includes(choice)) return null;
-  return { choice, context: match[2].trim().toLowerCase() };
-}
-
-function wordOverlap(a: string, b: string): number {
-  const wordsA = new Set(a.toLowerCase().split(/\s+/).filter((w) => w.length > 2));
-  const wordsB = new Set(b.toLowerCase().split(/\s+/).filter((w) => w.length > 2));
-  if (wordsA.size === 0 || wordsB.size === 0) return 0;
-  const intersection = [...wordsA].filter((w) => wordsB.has(w));
-  const union = new Set([...wordsA, ...wordsB]);
-  return intersection.length / union.size;
 }

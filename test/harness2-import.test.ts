@@ -59,7 +59,7 @@ process.once("message", (message) => {
     env: { ...process.env, RECALL_EMBEDDINGS_DISABLED: "true" },
   });
   let stderr = "";
-  child.stderr.on("data", (chunk) => { stderr += String(chunk); });
+  child.stderr!.on("data", (chunk) => { stderr += String(chunk); });
   let resolveReady!: () => void;
   let rejectReady!: (error: Error) => void;
   let resolveResult!: (result: { created: boolean; status: string }) => void;

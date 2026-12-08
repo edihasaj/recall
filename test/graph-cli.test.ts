@@ -6,7 +6,7 @@ import { spawnSync } from "node:child_process";
 import { initStandaloneDb } from "../src/db/client.js";
 import { createMemory } from "../src/models/memory.js";
 import { ingestMemoryHeuristic } from "../src/graph/ingest.js";
-import { syncMemoryFtsIndex } from "../src/vector/sqlite-fts.js";
+import { rebuildMemoryFtsIndex } from "../src/vector/sqlite-fts.js";
 
 const tsxEntry = resolve(process.cwd(), "node_modules/tsx/dist/cli.mjs");
 const cliEntry = resolve(process.cwd(), "src/cli.ts");
@@ -36,7 +36,7 @@ beforeAll(() => {
     text: "Use `jose` in `src/auth/middleware.ts` for token verification.",
     scope: "repo",
     repo: "edihasaj/recall-cli-test",
-    source: "manual",
+    source: "repo_scan",
     confidence: 0.8,
   });
   const id2 = createMemory(db, {
@@ -44,7 +44,7 @@ beforeAll(() => {
     text: "Rotate signing keys for `jose` weekly.",
     scope: "repo",
     repo: "edihasaj/recall-cli-test",
-    source: "manual",
+    source: "repo_scan",
     confidence: 0.8,
   });
   ingestMemoryHeuristic(db, {
@@ -57,7 +57,7 @@ beforeAll(() => {
     text: "Rotate signing keys for `jose` weekly.",
     repo: "edihasaj/recall-cli-test",
   });
-  syncMemoryFtsIndex(db);
+  rebuildMemoryFtsIndex(db);
 });
 
 describe("recall graph CLI", () => {

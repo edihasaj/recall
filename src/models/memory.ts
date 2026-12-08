@@ -1,11 +1,8 @@
-import { eq, and, gte, inArray, like, sql } from "drizzle-orm";
-import { randomUUID } from "node:crypto";
+import { eq, and, sql } from "drizzle-orm";
 import { hasNonDurableProvenance, isUmpSourceRecord } from "../capture/provenance.js";
 import type { RecallDb } from "../db/client.js";
-import { memories, feedbackEvents } from "../db/schema.js";
+import { memories } from "../db/schema.js";
 import { memoryDedupeKey } from "./dedupe.js";
-import { normalizeNote } from "./retrieval-text.js";
-import { rowToMemory } from "./memory-row.js";
 import { recordAudit } from "../audit/trail.js";
 import { queueMemoryEmbeddingSync } from "../embeddings/embeddings.js";
 import { safeIngestMemoryById } from "../graph/ingest.js";
@@ -13,206 +10,16 @@ import {
   CONFIDENCE,
   PROMOTION,
   type MemoryItem,
-  type MemoryQuery,
-  type MemoryStatus,
-  type MemoryType,
-  type MemoryScope,
-  type MemorySource,
   type EvidenceEntry,
   type CaptureContext,
-  type FeedbackOutcome,
 } from "../types.js";
-
-type MemoryRow = typeof memories.$inferSelect;
-
-// --- Create ---
-
-export interface CreateMemoryInput {
-  type: MemoryType;
-  text: string;
-  scope: MemoryScope;
-  path_scope?: string | null;
-  repo?: string | null;
-  source: MemorySource;
-  confidence?: number;
-  evidence?: EvidenceEntry[];
-  capture_context?: CaptureContext | null;
-  supersedes?: string | null;
-  dedupe?: boolean;
-  /** Whether this row can enter automatic instruction compilation. */
-  auto_inject?: boolean;
-  /** What this memory affects; see memories.note. */
-  note?: string | null;
-}
-
-export function statusFromConfidence(confidence: number): MemoryStatus {
-  if (confidence < CONFIDENCE.TRANSIENT_MAX) return "transient";
-  if (confidence < CONFIDENCE.CANDIDATE_MAX) return "candidate";
-  return "active";
-}
-
-export function createMemory(db: RecallDb, input: CreateMemoryInput): string {
-  const now = new Date().toISOString();
-  const id = randomUUID();
-  const confidence = input.confidence ?? 0.35; // default: low candidate
-  const status = statusFromConfidence(confidence);
-  let scope = input.scope;
-  let repo = input.repo ?? null;
-  let pathScope = input.path_scope ?? null;
-  if (scope === "path" && !pathScope) scope = repo ? "repo" : "global";
-  if (scope === "repo" && !repo) scope = "global";
-  if (scope === "global") {
-    repo = null;
-    pathScope = null;
-  }
-  const dedupeKey = input.dedupe === false
-    ? null
-    : memoryDedupeKey({
-        type: input.type,
-        scope,
-        repo,
-        path_scope: pathScope,
-        text: input.text,
-      });
-
-  const note = normalizeNote(input.note);
-  if (dedupeKey) {
-    const existing = db.select().from(memories)
-      .where(and(eq(memories.dedupe_key, dedupeKey), sql`${memories.status} != 'rejected'`))
-      .get();
-    if (existing) {
-      // A repeat capture can carry the note the first one lacked.
-      if (note && !existing.note) setMemoryNote(db, existing.id, note);
-      return existing.id;
-    }
-  }
-
-  // onConflictDoNothing closes the TOCTOU window between the pre-check SELECT
-  // and this INSERT: when two writers race (e.g. concurrent Claude + Codex
-  // session-start scans bootstrapping the same repo), both pass the SELECT
-  // above, then one INSERT wins and the other previously threw
-  // "UNIQUE constraint failed: memories.dedupe_key", crashing the whole hook.
-  const result = db.insert(memories)
-    .values({
-      id,
-      type: input.type,
-      text: input.text,
-      scope,
-      path_scope: pathScope,
-      repo,
-      status,
-      confidence,
-      source: input.source,
-      evidence: (input.evidence ?? []) as any,
-      capture_context: input.capture_context ? input.capture_context as any : null,
-      note,
-      supersedes: input.supersedes ?? null,
-      dedupe_key: dedupeKey,
-      created_at: now,
-      updated_at: now,
-      last_validated_at: null,
-      last_injected_at: null,
-      injection_count: 0,
-      override_count: 0,
-      repetition_count: 0,
-      auto_inject: input.auto_inject ?? true,
-    })
-    .onConflictDoNothing({ target: memories.dedupe_key })
-    .run();
-
-  if (dedupeKey && result.changes === 0) {
-    // Lost the race (or a stale rejected row still holds the key): return the
-    // existing memory's id rather than the uninserted one, and don't queue an
-    // embedding for a row that was never written.
-    const winner = db.select().from(memories)
-      .where(eq(memories.dedupe_key, dedupeKey))
-      .get();
-    if (winner) return winner.id;
-  }
-
-  queueMemoryEmbeddingSync(db, id);
-  return id;
-}
-
-/**
- * Set or replace what a memory affects, then refresh its keyword index row and
- * embedding, both of which cover the note. Returns false for an unknown id.
- */
-export function setMemoryNote(db: RecallDb, id: string, note: string | null): boolean {
-  const result = db.update(memories)
-    .set({ note: normalizeNote(note), updated_at: new Date().toISOString() })
-    .where(eq(memories.id, id))
-    .run();
-  if (result.changes === 0) return false;
-  queueMemoryEmbeddingSync(db, id); // also refreshes the keyword index
-  return true;
-}
-
-// --- Read ---
-
-export function getMemory(
-  db: RecallDb,
-  id: string,
-): MemoryItem | undefined {
-  const row = db.select().from(memories).where(eq(memories.id, id)).get();
-  if (!row) return undefined;
-  return rowToMemory(row);
-}
-
-export function queryMemories(
-  db: RecallDb,
-  query: MemoryQuery,
-): MemoryItem[] {
-  const conditions = [];
-
-  if (query.repo) conditions.push(eq(memories.repo, query.repo));
-  if (query.status) conditions.push(eq(memories.status, query.status));
-  if (query.type) conditions.push(eq(memories.type, query.type));
-  if (query.scope) conditions.push(eq(memories.scope, query.scope));
-  if (query.min_confidence != null)
-    conditions.push(gte(memories.confidence, query.min_confidence));
-  if (query.path) conditions.push(like(memories.path_scope, `%${query.path}%`));
-  if (query.auto_inject != null) conditions.push(eq(memories.auto_inject, query.auto_inject));
-
-  let statement = db.select().from(memories).$dynamic();
-  if (conditions.length > 0) {
-    statement = statement.where(and(...conditions));
-  }
-  if (query.offset != null) {
-    statement = statement.offset(query.offset);
-  }
-  if (query.limit != null) {
-    statement = statement.limit(query.limit);
-  }
-
-  const rows = statement.all();
-
-  return rows.map(rowToMemory);
-}
-
-export function listMemories(
-  db: RecallDb,
-  repo?: string,
-  options: Pick<MemoryQuery, "limit" | "offset"> = {},
-): MemoryItem[] {
-  return queryMemories(db, {
-    repo,
-    limit: options.limit,
-    offset: options.offset,
-  });
-}
-
-export function listRepos(db: RecallDb): string[] {
-  return [...new Set(
-    db.select({ repo: memories.repo }).from(memories)
-      .where(sql`${memories.status} != 'rejected'`)
-      .all()
-      .map((row) => row.repo)
-      .filter((repo): repo is string => Boolean(repo)),
-  )].sort();
-}
-
-// --- State transitions ---
+import { statusFromConfidence } from "./memory-create.js";
+import { getMemory } from "./memory-query.js";
+export { statusFromConfidence, createMemory, setMemoryNote } from "./memory-create.js";
+export type { CreateMemoryInput } from "./memory-create.js";
+export { getMemory, queryMemories, listMemories, listRepos } from "./memory-query.js";
+export { recordFeedback, getMemoryFeedback, getMemoryFeedbackSummaries, FEEDBACK_MATURITY, feedbackWeightedScore } from "./memory-feedback.js";
+export type { FeedbackSummary } from "./memory-feedback.js";
 
 export function promoteMemory(
   db: RecallDb,
@@ -272,7 +79,7 @@ export function promoteMemory(
 export function demoteMemory(
   db: RecallDb,
   id: string,
-  reason: string,
+  _reason: string,
 ): boolean {
   const mem = getMemory(db, id);
   if (!mem) return false;
@@ -508,156 +315,8 @@ export function countDistinctCorrectionSessions(mem: MemoryItem): number {
   return sessions.size;
 }
 
-// --- Feedback ---
 
-export function recordFeedback(
-  db: RecallDb,
-  memoryId: string,
-  sessionId: string,
-  injected: boolean,
-  outcome: FeedbackOutcome,
-): string {
-  const id = randomUUID();
-  const now = new Date().toISOString();
 
-  db.insert(feedbackEvents)
-    .values({
-      id,
-      memory_id: memoryId,
-      session_id: sessionId,
-      injected,
-      outcome,
-      timestamp: now,
-    })
-    .run();
-
-  const mem = getMemory(db, memoryId);
-  if (!mem || mem.status === "rejected" || hasNonDurableProvenance(mem)) return id;
-
-  const delta = outcome === "followed"
-    ? 0.05
-    : outcome === "overridden"
-      ? -0.15
-      : outcome === "ignored"
-        ? -0.02
-        : -0.25;
-  const nextConfidence = Math.max(0, Math.min(1, mem.confidence + delta));
-  const nextStatus = statusFromConfidence(nextConfidence);
-
-  // Update injection tracking
-  if (injected) {
-    db.update(memories)
-      .set({
-        confidence: nextConfidence,
-        status: nextStatus === "transient" ? "candidate" : nextStatus,
-        updated_at: now,
-        last_injected_at: now,
-        injection_count: sql`injection_count + 1`,
-        ...(outcome === "overridden" || outcome === "contradicted"
-          ? { override_count: sql`override_count + 1` }
-          : {}),
-      })
-      .where(eq(memories.id, memoryId))
-      .run();
-  } else {
-    db.update(memories)
-      .set({
-        confidence: nextConfidence,
-        status: nextStatus === "transient" ? "candidate" : nextStatus,
-        updated_at: now,
-      })
-      .where(eq(memories.id, memoryId))
-      .run();
-  }
-
-  return id;
-}
-
-export function getMemoryFeedback(
-  db: RecallDb,
-  memoryId: string,
-) {
-  return db
-    .select()
-    .from(feedbackEvents)
-    .where(eq(feedbackEvents.memory_id, memoryId))
-    .all();
-}
-
-export interface FeedbackSummary {
-  followed: number;
-  overridden: number;
-  contradicted: number;
-  ignored: number;
-  resolved: number;
-}
-
-/**
- * Aggregate feedback outcomes for a batch of memories in a single query.
- * `resolved` excludes `ignored` because the post-Phase-2.3 detector only
- * writes meaningful outcomes.
- */
-export function getMemoryFeedbackSummaries(
-  db: RecallDb,
-  memoryIds: readonly string[],
-): Map<string, FeedbackSummary> {
-  const empty = (): FeedbackSummary => ({
-    followed: 0,
-    overridden: 0,
-    contradicted: 0,
-    ignored: 0,
-    resolved: 0,
-  });
-  const result = new Map<string, FeedbackSummary>();
-  if (memoryIds.length === 0) return result;
-  for (const id of memoryIds) result.set(id, empty());
-
-  const rows = db.select({
-    memory_id: feedbackEvents.memory_id,
-    outcome: feedbackEvents.outcome,
-    count: sql<number>`count(*)`.as("count"),
-  })
-    .from(feedbackEvents)
-    .where(inArray(feedbackEvents.memory_id, [...memoryIds]))
-    .groupBy(feedbackEvents.memory_id, feedbackEvents.outcome)
-    .all();
-
-  for (const row of rows) {
-    const entry = result.get(row.memory_id) ?? empty();
-    if (row.outcome === "followed") entry.followed += row.count;
-    else if (row.outcome === "overridden") entry.overridden += row.count;
-    else if (row.outcome === "contradicted") entry.contradicted += row.count;
-    else if (row.outcome === "ignored") entry.ignored += row.count;
-    if (row.outcome !== "ignored") entry.resolved += row.count;
-    result.set(row.memory_id, entry);
-  }
-  return result;
-}
-
-/**
- * Smoothed feedback-driven score in [0, 1]. Cold-start memories return their
- * confidence directly; as resolved samples accumulate, the score blends in
- * the empirical followed rate (Bayesian beta(1,1) prior, weight ramps to 1
- * at FEEDBACK_MATURITY resolved samples).
- */
-export const FEEDBACK_MATURITY = 5;
-export function feedbackWeightedScore(
-  confidence: number,
-  summary: FeedbackSummary,
-): number {
-  const total = summary.resolved;
-  const maturity = Math.min(total, FEEDBACK_MATURITY) / FEEDBACK_MATURITY;
-  if (maturity === 0) return confidence;
-  // Penalize contradictions harder than overrides.
-  const positive = summary.followed;
-  const negative = summary.overridden + 2 * summary.contradicted;
-  const numerator = Math.max(0, positive - negative + 1);
-  const denominator = Math.max(1, total + 2);
-  const empirical = Math.min(1, numerator / denominator);
-  return (1 - maturity) * confidence + maturity * empirical;
-}
-
-// --- Helpers ---
 
 function hasEquivalentEvidence(
   existing: EvidenceEntry[],

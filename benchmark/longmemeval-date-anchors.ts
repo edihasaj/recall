@@ -1,4 +1,4 @@
-import { normalizeTemporalTimestamp } from "../src/temporal/intake-contract.js";
+import { normalizeTemporalTimestamp } from "./temporal/intake-contract.js";
 
 // Offline calendar helper for source-relative English date words.
 //

@@ -12,7 +12,7 @@ import {
 import { listEntities } from "../src/graph/store.js";
 import { installMockEmbeddingProvider } from "./helpers/mock-embedding-provider.js";
 
-installMockEmbeddingProvider();
+installMockEmbeddingProvider(() => [1, 0, 0]);
 
 let counter = 0;
 function freshCtx(): { db: RecallDb; dir: string } {
@@ -26,7 +26,7 @@ describe("reconcileGraph", () => {
     const { db } = freshCtx();
     createMemory(db, {
       type: "rule", text: "Use `jose` for auth.", scope: "repo", repo: "demo",
-      source: "manual", confidence: 0.9, // active
+      source: "repo_scan", confidence: 0.9, // active
     });
     createMemory(db, {
       type: "rule", text: "Use `zod` for validation.", scope: "repo", repo: "demo",
@@ -46,7 +46,7 @@ describe("reconcileGraphIfStale", () => {
     const { db, dir } = freshCtx();
     createMemory(db, {
       type: "rule", text: "Use `jose` for auth.", scope: "repo", repo: "demo",
-      source: "manual", confidence: 0.9,
+      source: "repo_scan", confidence: 0.9,
     });
 
     const first = reconcileGraphIfStale(db, dir);

@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
-import { answerPrompt, sha256, type Case, type Call, type ModelCall } from "../benchmark/longmemeval-qa-support.js";
+import { answerPrompt, sha256, type Case, type Call } from "../benchmark/longmemeval-qa-support.js";
 import { buildContextReplayInput, CONTEXT_REPLAY_CAP, sanitizeContext } from "../benchmark/longmemeval-context-replay-input.js";
 import { CONTEXT_REPLAY_MODEL_CONFIG, parseContextReplayArgs, runContextReplay, summarizeContextReplay } from "../benchmark/longmemeval-context-replay.js";
 

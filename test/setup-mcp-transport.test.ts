@@ -25,15 +25,33 @@ function fixture(codexConfig: string, claudeJson?: unknown) {
 }
 
 function withEnv<T>(home: string, bin: string, run: () => T): T {
-  const saved = { HOME: process.env.HOME, PATH: process.env.PATH, CODEX_HOME: process.env.CODEX_HOME, RECALL_CODEX_HOMES: process.env.RECALL_CODEX_HOMES };
+  const saved = {
+    HOME: process.env.HOME, PATH: process.env.PATH, CODEX_HOME: process.env.CODEX_HOME,
+    RECALL_CODEX_HOMES: process.env.RECALL_CODEX_HOMES, CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR,
+    RECALL_CLAUDE_CONFIG_DIRS: process.env.RECALL_CLAUDE_CONFIG_DIRS,
+  };
   process.env.HOME = home; process.env.PATH = `${bin}:/usr/bin:/bin`;
   delete process.env.CODEX_HOME; delete process.env.RECALL_CODEX_HOMES;
+  delete process.env.CLAUDE_CONFIG_DIR; delete process.env.RECALL_CLAUDE_CONFIG_DIRS;
   try { return run(); } finally {
     for (const [key, value] of Object.entries(saved)) { if (value === undefined) delete process.env[key]; else process.env[key] = value; }
   }
 }
 
 const adds = (calls: { command: string; args: string[] }[]) => calls.filter((call) => call.args[1] === "add");
+
+type Call = { command: string; args: string[]; configDir?: string };
+
+function profile(home: string, name: string, recall?: unknown) {
+  const dir = join(home, name);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, ".claude.json"), JSON.stringify(recall ? { mcpServers: { recall } } : {}));
+  return dir;
+}
+
+function claudeAdds(calls: Call[]) {
+  return calls.filter((call) => call.command === "claude" && call.args[1] === "add");
+}
 
 describe("Recall MCP transport in setup", () => {
   it("registers the daemon's shared HTTP endpoint with --mcp-transport http", () => {
@@ -60,6 +78,45 @@ describe("Recall MCP transport in setup", () => {
     const calls: { command: string; args: string[] }[] = [];
     withEnv(f.home, f.bin, () => runRecallSetup({ appPath: f.appPath, mcpOnly: true, runner: (command, args) => { calls.push({ command, args }); } }));
     expect(adds(calls).every((call) => call.args.at(-1) === join(f.runtime, "dist", "mcp.js"))).toBe(true);
+  });
+
+  it("registers named Claude profiles through their own CLAUDE_CONFIG_DIR", () => {
+    const f = fixture('model = "x"\n');
+    const primary = profile(f.home, ".claude-primary", { type: "stdio", command: "/x/node", args: ["/x/mcp.js"] });
+    const secondary = profile(f.home, ".claude-secondary");
+    profile(f.home, ".claude-primary.bak", { type: "stdio", command: "/x/node" });
+    mkdirSync(join(f.home, ".claude-empty"), { recursive: true });
+    const calls: Call[] = [];
+    withEnv(f.home, f.bin, () => runRecallSetup({ appPath: f.appPath, mcpOnly: true, mcpTransport: "http", daemonPort: 7899,
+      runner: (command, args, options) => { calls.push({ command, args, configDir: options?.env?.CLAUDE_CONFIG_DIR }); } }));
+    const http = ["mcp", "add", "--transport", "http", "-s", "user", "recall", "http://127.0.0.1:7899/mcp"];
+    expect(claudeAdds(calls)).toEqual([
+      { command: "claude", args: http, configDir: undefined },
+      { command: "claude", args: http, configDir: primary },
+      { command: "claude", args: http, configDir: secondary },
+    ]);
+  });
+
+  it("keeps each profile's own transport when no transport is requested", () => {
+    const f = fixture('model = "x"\n', { mcpServers: { recall: { type: "http", url: "http://127.0.0.1:7890/mcp" } } });
+    const stdioProfile = profile(f.home, ".claude-tertiary", { type: "stdio", command: "/x/node", args: ["/x/mcp.js"] });
+    const calls: Call[] = [];
+    withEnv(f.home, f.bin, () => runRecallSetup({ appPath: f.appPath, mcpOnly: true,
+      runner: (command, args, options) => { calls.push({ command, args, configDir: options?.env?.CLAUDE_CONFIG_DIR }); } }));
+    const [native, tertiary] = claudeAdds(calls);
+    expect(native).toMatchObject({ configDir: undefined, args: expect.arrayContaining(["--transport", "http"]) });
+    expect(tertiary).toMatchObject({ configDir: stdioProfile, args: expect.arrayContaining([join(f.runtime, "dist", "mcp.js")]) });
+  });
+
+  it("registers ~/.claude.json even when setup inherits a profile's CLAUDE_CONFIG_DIR", () => {
+    const f = fixture('model = "x"\n');
+    const calls: Call[] = [];
+    withEnv(f.home, f.bin, () => {
+      process.env.CLAUDE_CONFIG_DIR = join(f.home, ".claude-primary");
+      runRecallSetup({ appPath: f.appPath, mcpOnly: true, mcpTransport: "http",
+        runner: (command, args, options) => { calls.push({ command, args, configDir: options?.env?.CLAUDE_CONFIG_DIR }); } });
+    });
+    expect(claudeAdds(calls).map((call) => call.configDir)).toEqual([undefined]);
   });
 
   it("reads the registered transport only from the recall block", () => {

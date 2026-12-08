@@ -4,12 +4,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { initStandaloneDb, type RecallDb } from "../src/db/client.js";
 import { createMemory } from "../src/models/memory.js";
-import { syncMemoryFtsIndex } from "../src/vector/sqlite-fts.js";
+import { rebuildMemoryFtsIndex } from "../src/vector/sqlite-fts.js";
 import { installMockEmbeddingProvider } from "./helpers/mock-embedding-provider.js";
 import { ingestMemoryHeuristic } from "../src/graph/ingest.js";
 import { graphQuery } from "../src/graph/retrieval.js";
 
-installMockEmbeddingProvider();
+installMockEmbeddingProvider(() => [1, 0, 0]);
 
 let counter = 0;
 function freshDb(): RecallDb {
@@ -24,7 +24,7 @@ function addMemory(db: RecallDb, text: string, repo = "demo"): string {
     text,
     scope: "repo",
     repo,
-    source: "manual",
+    source: "repo_scan",
     confidence: 0.8,
   });
   ingestMemoryHeuristic(db, { id, text, repo });
@@ -39,7 +39,7 @@ describe("graph retrieval", () => {
 
   it("returns hybrid seeds even without graph hops", async () => {
     const id = addMemory(db, "Always use `react` for the frontend.");
-    syncMemoryFtsIndex(db);
+    rebuildMemoryFtsIndex(db);
     const r = await graphQuery(db, "react frontend", null, { hops: 0 });
     expect(r.hits.length).toBeGreaterThan(0);
     expect(r.hits[0].memory.id).toBe(id);
@@ -52,7 +52,7 @@ describe("graph retrieval", () => {
     // Both memories share the `jose` entity; query for "auth" should pull B in via graph.
     addMemory(db, "Use `jose` in `src/auth/middleware.ts` for token verification.");
     const idB = addMemory(db, "Rotate signing keys for `jose` weekly.");
-    syncMemoryFtsIndex(db);
+    rebuildMemoryFtsIndex(db);
 
     const r = await graphQuery(db, "auth", null, { hops: 1, limit: 10 });
     const hitIds = r.hits.map((h) => h.memory.id);
@@ -65,7 +65,7 @@ describe("graph retrieval", () => {
   it("hop=0 does not pull in graph-expanded memories", async () => {
     addMemory(db, "Use `jose` in `src/auth/middleware.ts`.");
     const idB = addMemory(db, "Rotate keys for `jose` weekly.");
-    syncMemoryFtsIndex(db);
+    rebuildMemoryFtsIndex(db);
     const r = await graphQuery(db, "auth", null, { hops: 0, limit: 10 });
     expect(r.hits.find((h) => h.memory.id === idB)).toBeUndefined();
   });
@@ -73,7 +73,7 @@ describe("graph retrieval", () => {
   it("respects relation type filter", async () => {
     addMemory(db, "We replaced `jsonwebtoken` with `jose`.");
     const idC = addMemory(db, "Tests cover `jsonwebtoken` migration.");
-    syncMemoryFtsIndex(db);
+    rebuildMemoryFtsIndex(db);
     // The replaces edge connects jose <-> jsonwebtoken. If we filter to only
     // 'uses' edges, the graph walk won't traverse the replaces edge, but
     // memories that already mention jsonwebtoken directly are still
@@ -89,7 +89,7 @@ describe("graph retrieval", () => {
   });
 
   it("returns empty hits gracefully when no memories match", async () => {
-    syncMemoryFtsIndex(db);
+    rebuildMemoryFtsIndex(db);
     const r = await graphQuery(db, "nothing here", null, { hops: 2 });
     expect(r.hits).toEqual([]);
     expect(r.seed_count).toBe(0);

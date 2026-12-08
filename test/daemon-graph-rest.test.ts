@@ -99,7 +99,14 @@ async function get(path: string): Promise<{ status: number; json: any }> {
 describe("daemon /graph REST routes (live HTTP)", () => {
   it("GET /doctor exposes the local report for tray clients", async () => {
     const r = await fetch(`${baseUrl}/doctor`);
-    const report = await r.json();
+    const report = await r.json() as {
+      version: string;
+      db_path: string;
+      agents: unknown[];
+      upgrade: { available: boolean };
+      app_registrations?: unknown;
+      cleanup?: unknown;
+    };
     expect(r.status).toBe(200);
     expect(r.headers.get("cache-control")).toBe("no-store");
     expect(typeof report.version).toBe("string");

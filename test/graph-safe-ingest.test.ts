@@ -8,7 +8,7 @@ import { safeIngestMemoryById } from "../src/graph/ingest.js";
 import { listEntitiesForMemory } from "../src/graph/store.js";
 import { installMockEmbeddingProvider } from "./helpers/mock-embedding-provider.js";
 
-installMockEmbeddingProvider();
+installMockEmbeddingProvider(() => [1, 0, 0]);
 
 let counter = 0;
 function freshDb(): RecallDb {
@@ -33,7 +33,7 @@ describe("safeIngestMemoryById", () => {
       text: "Use `jose` in `src/auth/middleware.ts`.",
       scope: "repo",
       repo: "demo",
-      source: "manual",
+      source: "repo_scan",
       confidence: 0.9, // active
     });
     const summary = safeIngestMemoryById(db, id);
@@ -81,7 +81,7 @@ describe("safeIngestMemoryById", () => {
       type: "rule",
       text: "Use `react`.",
       scope: "global",
-      source: "manual",
+      source: "repo_scan",
     });
     // Close the underlying sqlite handle to force every subsequent statement
     // to throw, simulating a "graph extraction blew up" failure inside the

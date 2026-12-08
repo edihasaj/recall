@@ -133,6 +133,24 @@ identity migration, and macOS may require initial approval at that point.
 Recall.app also reuses a healthy daemon without invoking the CLI; opening the
 app alone is therefore not a migration command.
 
+## Scheduling priority
+
+The LaunchAgent sets `ProcessType` to `Interactive`. Without that key, launchd
+applies light CPU and I/O limits. On a heavily loaded Mac the daemon then gets
+too little CPU to answer MCP calls, and agents report startup timeouts.
+`daemon start` adds the key to an older plist that lacks it, through the same
+metadata migration as the app association above, and it takes effect after the
+next reload. The app updater's stop and restart is such a reload. A
+`ProcessType` already present in the plist is left as it is.
+
+`launchctl print` shows the class in effect. The throttled default reads
+`spawn type = daemon (3)`; an unthrottled daemon reads
+`spawn type = interactive (4)`:
+
+```bash
+launchctl print "gui/$(id -u)/com.recall.daemon" | grep "spawn type"
+```
+
 Windows updates run in a separate PowerShell window and back up the database
 under `%USERPROFILE%\.recall\backups\` before replacing the tray.
 
@@ -314,7 +332,14 @@ Recall reaches Codex and Claude Code over one of two MCP transports:
 
 Switch with `recall setup --mcp-transport http` (or `stdio`); `--daemon-port`
 follows `RECALL_PORT`. A later `recall setup` or `recall doctor --fix` without
-the flag keeps whichever transport each agent already uses. The HTTP transport
+the flag keeps whichever transport each agent already uses.
+
+Named Claude Code profiles, such as `~/.claude-primary` selected through
+`CLAUDE_CONFIG_DIR`, keep their own `.claude.json`. Setup registers Recall in
+each `~/.claude-*` directory that holds one, skipping backup-suffixed names,
+with the same rule: the requested transport, else the profile's current one.
+Set `RECALL_CLAUDE_CONFIG_DIRS` to a `:`/`,` separated list to override
+discovery. Sessions already running keep their old `mcp.js` until they restart. The HTTP transport
 needs the daemon running, which Recall.app keeps alive; while it is down,
 chats have no Recall tools until it returns.
 

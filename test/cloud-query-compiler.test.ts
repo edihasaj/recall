@@ -40,7 +40,7 @@ it("delivers Cloud-only context through the real shared compiler and prompt hook
   expect(compiled.cloud_enrichment).toMatchObject({ status: "ok", added: 1 });
   expect(compiled.memories_included).toEqual([]);
   const hooked = await handlePromptHook({ repo: "owner/project", session_id: "cloud-session",
-    text: "How do I change the schema?", agent: "claude-code" }, db);
+    text: "How do I change the schema?", agent: "claude-code" }, { db });
   expect(hooked.injection?.text).toContain("Use the migration dry-run before schema changes.");
   expect(db.$client.prepare("SELECT count(*) AS count FROM memories").get()).toEqual({ count: 0 });
 });

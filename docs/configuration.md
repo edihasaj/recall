@@ -1,3 +1,11 @@
+---
+summary: "Every runtime environment variable, hook injection, capture path, LLM maintenance, Cloud sync, and retrieval tuning."
+read_when:
+  - Adding or changing an environment variable or daemon setting.
+  - Changing hook injection, capture, or LLM-assisted maintenance.
+  - Tuning retrieval or configuring Recall Cloud sync.
+---
+
 # Configuration
 
 Everything Recall reads at runtime from the environment, plus how to wire up LLM-assisted memory maintenance.

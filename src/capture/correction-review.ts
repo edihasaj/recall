@@ -1,0 +1,85 @@
+import type { RecallDb } from "../db/client.js";
+import { appendEvidence, countDistinctCorrectionSessions, createMemory, getMemory, promoteMemory } from "../models/memory.js";
+import { getRepoQualityProfile, seedCandidateConfidence } from "../repo/quality.js";
+import { redactSensitiveText } from "../security/redaction.js";
+import type { EvidenceEntry } from "../types.js";
+import { mergeConflict } from "./merge-guard.js";
+import { detectCorrections } from "./correction-detect.js";
+import { findDuplicateMemory } from "./correction-rejected.js";
+import type { CorrectionContext } from "./correction-capture.js";
+
+// --- Report review feedback ---
+
+export async function processReviewFeedback(
+  db: RecallDb,
+  feedback: string,
+  ctx: CorrectionContext & { reviewer?: string },
+): Promise<string[]> {
+  feedback = redactSensitiveText(feedback);
+
+  const profile = getRepoQualityProfile(db, ctx.repo);
+  const evidence: EvidenceEntry = {
+    type: "review_feedback",
+    reported_by_user: true,
+    reviewer: ctx.reviewer,
+    timestamp: new Date().toISOString(),
+    context: feedback,
+  };
+
+  // Try to detect structured corrections from the feedback
+  const corrections = detectCorrections(feedback);
+
+  if (corrections.length > 0) {
+    const ids: string[] = [];
+    for (const correction of corrections) {
+      const duplicate = await findDuplicateMemory(
+        db,
+        ctx.repo,
+        correction.type,
+        correction.text,
+        profile.dedup_similarity_threshold,
+      );
+
+      if (duplicate && !mergeConflict(duplicate, correction.text)) {
+        appendEvidence(db, duplicate.id, evidence);
+        const updated = getMemory(db, duplicate.id);
+        if (
+          updated &&
+          updated.status !== "active" &&
+          countDistinctCorrectionSessions(updated) >= Math.max(1, profile.repeat_sessions_required - 1)
+        ) {
+          promoteMemory(db, duplicate.id, "review_feedback");
+        }
+        ids.push(duplicate.id);
+        continue;
+      }
+
+      const id = createMemory(db, {
+        type: correction.type,
+        text: correction.text,
+        scope: ctx.path ? "path" : "repo",
+        path_scope: ctx.path ?? null,
+        repo: ctx.repo ?? null,
+        source: "user_reported_review",
+        confidence: seedCandidateConfidence(correction.confidence + 0.1, profile),
+        evidence: [evidence],
+      });
+      ids.push(id);
+    }
+    return ids;
+  }
+
+  // Unstructured — store as-is with lower confidence
+  const id = createMemory(db, {
+    type: "review_pattern",
+    text: feedback,
+    scope: ctx.path ? "path" : "repo",
+    path_scope: ctx.path ?? null,
+    repo: ctx.repo ?? null,
+    source: "user_reported_review",
+    confidence: seedCandidateConfidence(0.4, profile),
+    evidence: [evidence],
+  });
+
+  return [id];
+}

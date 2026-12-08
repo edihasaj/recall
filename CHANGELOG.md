@@ -2,6 +2,38 @@
 
 ## Unreleased
 
+## 2.0.27 - 2026-12-08
+
+- The daemon no longer stops answering for about a minute after each cleanup
+  run. 2.0.26 analysed both texts of every memory pair during the background
+  contradiction scan, and that analysis was quadratic in text length, so on a
+  store with 1,400 candidates the scan held the event loop for up to a minute.
+  Codex then reported `MCP client for recall timed out after 30 seconds`. Each
+  text is now analysed once and cached, which brings the scan on that store
+  from about 55 seconds to under one second with identical results.
+- The macOS LaunchAgent now runs the daemon as an `Interactive` job. Without a
+  `ProcessType`, launchd throttled its CPU and I/O, and on a busy Mac the daemon
+  got about 1% of a core, so health checks took up to 28 seconds and MCP
+  clients timed out at startup. `recall daemon start`, which the app updater
+  runs, adds the key to an existing plist and keeps a value you already set.
+- `/health` no longer walks the embedding model folder on every request. The
+  desktop app polls it, and each walk kept the daemon's only thread busy. The
+  folder size is now cached for a minute.
+- The daemon answers 400 with the missing field names when `/feedback`,
+  `/signal`, `/eval/start`, `/eval/increment`, `/correct` or `/review` gets a
+  body without its required fields. These requests used to fail inside the
+  handler with a 500, which also reached Sentry as a false error.
+- `recall setup` now registers the Recall MCP server in named Claude Code
+  profiles (`~/.claude-*` homes used through `CLAUDE_CONFIG_DIR`), not only in
+  `~/.claude.json`. Profiles kept old stdio registrations, so every chat in them
+  started its own `mcp.js`; on one Mac that was 27 processes using 3.5 GB while
+  the default profile shared the daemon over HTTP.
+- The source is reorganized into smaller modules: the CLI, daemon, MCP tools,
+  agent hooks, maintenance, capture, retrieval and shared types now live in
+  one file per concern instead of files of up to 2,900 lines. Commands, MCP
+  tools, daemon routes and exports are unchanged; snapshots of each were
+  compared before and after.
+
 ## 2.0.26 - 2026-12-05
 
 - `recall correct` and other explicit captures keep the whole statement. The

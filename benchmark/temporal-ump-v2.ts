@@ -7,10 +7,10 @@ import { existsSync, readFileSync, realpathSync, renameSync, writeFileSync } fro
 import { fileURLToPath } from "node:url";
 import { generateKeyPair } from "@universalmemoryprotocol/core";
 import { initStandaloneDb } from "../src/db/client.js";
-import { captureTemporalSource, type TemporalCaptureResult } from "../src/temporal/intake-v4.js";
-import { captureUmpTemporalRecord, queryUmpTemporalRecords } from "../src/temporal/ump-v2.js";
+import { captureTemporalSource, type TemporalCaptureResult } from "./temporal/intake-v4.js";
+import { captureUmpTemporalRecord, queryUmpTemporalRecords } from "./temporal/ump-v2.js";
 import { queryTemporalFacts, type TemporalFact } from "../src/temporal/store.js";
-import { normalizeTemporalTimestamp } from "../src/temporal/intake-contract.js";
+import { normalizeTemporalTimestamp } from "./temporal/intake-contract.js";
 import { callQwenLocal } from "./temporal-model.js";
 import { UMP_POLICIES, UMP_WORLDS } from "./temporal-ump-fixtures.js";
 import { V4_CHALLENGE_WORLDS } from "./temporal-v4-challenge-fixtures.js";
@@ -235,8 +235,8 @@ export async function runUmpTemporalPilot(options: { provider?: "qwen-local"; ou
   const worlds = options.challenge ? V4_CHALLENGE_WORLDS : UMP_WORLDS;
   const paths = [
     "temporal-ump-v2.ts", "temporal-ump-fixtures.ts", "temporal-v4-challenge-fixtures.ts", "TEMPORAL-UMP-V2-PROTOCOL.md",
-    "temporal-model.ts", "../src/temporal/ump-v2.ts", "../src/temporal/intake-v4.ts",
-    "../src/temporal/intake-prompts.ts", "../src/temporal/intake-contract.ts",
+    "temporal-model.ts", "./temporal/ump-v2.ts", "./temporal/intake-v4.ts",
+    "./temporal/intake-prompts.ts", "./temporal/intake-contract.ts",
     "../src/temporal/store.ts", "../src/security/redaction.ts",
     "../package.json", "../package-lock.json",
   ];

@@ -3,14 +3,9 @@ import { mkdtempSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { initStandaloneDb } from "../src/db/client.js";
-import {
-  createMemory,
-  getMemory,
-  queryMemories,
-  confirmMemory,
-} from "../src/models/memory.js";
+import { createMemory, getMemory } from "../src/models/memory.js";
 import { startEvalSession, endEvalSession, getEvalSession, incrementEvalCounter, computeMetrics, formatMetricsReport } from "../src/eval/harness.js";
-import { recordSignal, getSignals, getSignalStats, recordTestSignals } from "../src/feedback/implicit.js";
+import { recordSignal, getSignalStats, recordTestSignals } from "../src/feedback/implicit.js";
 import { inferScope, analyzeScopePatterns } from "../src/capture/scope.js";
 import { cosineSimilarity } from "../src/embeddings/embeddings.js";
 import { createActivityEvent, listActivityEvents, listActivitySessions } from "../src/models/activity.js";

@@ -8,7 +8,7 @@ import { randomUUID } from "node:crypto";
 import type { RecallDb } from "../db/client.js";
 import { memories, syncState } from "../db/schema.js";
 import { queueMemoryEmbeddingSync } from "../embeddings/embeddings.js";
-import type { SyncConfig, SyncResult, MemoryItem } from "../types.js";
+import type { SyncConfig, SyncResult } from "../types.js";
 import { normalizeSyncRemoteUrl } from "../security/outbound-url.js";
 
 const SYNC_REQUEST_TIMEOUT_MS = 30_000;

@@ -9,10 +9,10 @@
 import { eq, and } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import type { RecallDb } from "../db/client.js";
-import { policyRules, approvalRequests, memories } from "../db/schema.js";
-import { getMemory, confirmMemory, rejectMemory, queryMemories } from "../models/memory.js";
+import { policyRules, approvalRequests } from "../db/schema.js";
+import { confirmMemory, rejectMemory, queryMemories } from "../models/memory.js";
 import { recordAudit } from "../audit/trail.js";
-import type { PolicyRule, ApprovalStatus, MemoryItem } from "../types.js";
+import type { PolicyRule, MemoryItem } from "../types.js";
 
 // --- Policy CRUD ---
 
