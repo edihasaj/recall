@@ -1,3 +1,10 @@
+---
+summary: "What Homebrew requires before Recall can move from the edihasaj tap into homebrew-cask."
+read_when:
+  - Submitting Recall to Homebrew/homebrew-cask.
+  - Changing the cask, its artifact URL, or signing and notarization.
+---
+
 # Submitting Recall to homebrew-cask
 
 Goal: enable `brew install --cask recall` (no namespace), by getting Recall accepted into [Homebrew/homebrew-cask](https://github.com/Homebrew/homebrew-cask).
