@@ -1,0 +1,304 @@
+import { initDb } from "../db/client.js";
+import type { RecentToolCall } from "../agents/types.js";
+import { createActivityEvent } from "../models/activity.js";
+import { detectCorrections } from "../capture/correction.js";
+import { isGeneratedCaptureContext } from "../capture/provenance.js";
+import { captureCorrectionFallback } from "../mcp/fallback.js";
+import {
+  detectAndRecordRetrievalMissesSemantic,
+  recordCompletionUseValueEventsSemantic,
+} from "../models/memory-value.js";
+import { isShellTool, learnFromToolOutcome } from "../feedback/tool-outcomes.js";
+import { redactSensitiveText } from "../security/redaction.js";
+import {
+  MAX_ASSISTANT_COMPLETION_LENGTH,
+  MAX_PREV_ASSISTANT_LENGTH,
+  MAX_PROMPT_TEXT_LENGTH,
+  MAX_TOOL_INPUT_SUMMARY_LENGTH,
+  type AssistantCompletionHookInput,
+  type HookResult,
+  type HookRuntimeOptions,
+  type PromptHookInput,
+  type ToolHookInput,
+} from "./hook-types.js";
+import {
+  loadRecentToolCalls,
+  normalizeRecentToolCalls,
+  requireNonEmpty,
+  resolveHookSource,
+  resolveRepo,
+  truncateOptionalText,
+  truncateText,
+  withHookTelemetry,
+} from "./hook-shared.js";
+import {
+  collectInjectionSurface,
+  recordInjectionEmission,
+} from "./session-hooks.js";
+import {
+  resolvePendingInjectionOutcomesOnPrompt,
+  resolvePendingInjectionOutcomesOnTool,
+} from "./hook-outcomes.js";
+
+export async function handlePromptHook(
+  input: PromptHookInput,
+  opts: HookRuntimeOptions = {},
+): Promise<HookResult> {
+  const db = opts.db ?? initDb();
+  const telemetrySessionId = input.session_id?.trim() || "hook";
+  return withHookTelemetry(db, "prompt_submitted", input.agent ?? "hook", {
+    session_id: telemetrySessionId,
+    payload: {
+      repo: input.repo ?? null,
+      repo_path: input.repo_path ?? null,
+      path: input.path ?? null,
+      text: truncateText(redactSensitiveText(input.text), MAX_PROMPT_TEXT_LENGTH),
+    },
+  }, async () => {
+    const text = truncateText(
+      redactSensitiveText(requireNonEmpty(input.text, "text")),
+      MAX_PROMPT_TEXT_LENGTH,
+    );
+    const sessionId = input.session_id?.trim() || "hook";
+    const repo = resolveRepo(input.repo, input.repo_path);
+    const source = resolveHookSource(opts.source, input.agent);
+    const recentToolCalls = normalizeRecentToolCalls(
+      input.recent_tool_calls ?? loadRecentToolCalls(db, sessionId),
+    );
+
+    createActivityEvent(db, {
+      session_id: sessionId,
+      repo,
+      path: input.path ?? null,
+      source,
+      event_type: "session_event",
+      request: {
+        client: input.agent ?? "hook",
+        name: "prompt_submitted",
+        repo_path: input.repo_path ?? null,
+        ...(input.automated === true ? { automated: true } : {}),
+      },
+      result: {
+        text,
+        prev_assistant_turn: truncateOptionalText(
+          input.prev_assistant_turn ? redactSensitiveText(input.prev_assistant_turn) : undefined,
+          MAX_PREV_ASSISTANT_LENGTH,
+        ),
+        recent_tool_calls: recentToolCalls,
+        submitted_at: new Date().toISOString(),
+      },
+    });
+
+    const generated = isGeneratedCaptureContext(text);
+    const userAuthored = !generated && input.automated !== true;
+    if (userAuthored) await resolvePendingInjectionOutcomesOnPrompt(
+      db,
+      sessionId,
+      text,
+      input.path,
+      recentToolCalls,
+    );
+
+    const correctionMatches = detectCorrections(text);
+    if (userAuthored && correctionMatches.length > 0) {
+      await detectAndRecordRetrievalMissesSemantic(db, {
+        correction_texts: correctionMatches.map((match) => match.text),
+        prompt_text: text,
+        session_id: sessionId,
+        repo,
+        path: input.path,
+        source,
+      });
+      await captureCorrectionFallback(db, {
+        text,
+        repo: repo ?? undefined,
+        path: input.path,
+        session_id: sessionId,
+        agent: input.agent,
+        prev_assistant_turn: truncateOptionalText(
+          input.prev_assistant_turn ? redactSensitiveText(input.prev_assistant_turn) : undefined,
+          MAX_PREV_ASSISTANT_LENGTH,
+        ),
+        recent_tool_calls: recentToolCalls,
+      }, source);
+    }
+
+    // UserPromptSubmit performs per-prompt relevance injection by default.
+    // Per-session dedup prevents re-emitting the same memory; the relevance
+    // floor keeps off-topic prompts silent. Set RECALL_HOOK_INJECT_PROMPT=false
+    // to opt out (SessionStart-only injection still applies).
+    const promptInjectionEnabled = process.env.RECALL_HOOK_INJECT_PROMPT !== "false";
+    const injection = repo && promptInjectionEnabled && !generated
+      ? await collectInjectionSurface(db, {
+          repo,
+          path: input.path,
+          session_id: sessionId,
+          query_text: text,
+        })
+      : undefined;
+
+    if (repo && injection) {
+      recordInjectionEmission(db, {
+        session_id: sessionId,
+        repo,
+        path: input.path,
+        source,
+        injection,
+      });
+    }
+
+    return {
+      event: "prompt_submitted",
+      session_id: sessionId,
+      repo,
+      recent_tool_calls: recentToolCalls,
+      transport: "direct",
+      ...(injection ? { injection } : {}),
+    };
+  });
+}
+
+export async function handleToolHook(
+  input: ToolHookInput,
+  opts: HookRuntimeOptions = {},
+): Promise<HookResult> {
+  const db = opts.db ?? initDb();
+  const telemetrySessionId = input.session_id?.trim() || "hook";
+  return withHookTelemetry(db, "tool_invoked", input.agent ?? "hook", {
+    session_id: telemetrySessionId,
+    payload: {
+      repo: input.repo ?? null,
+      repo_path: input.repo_path ?? null,
+      path: input.path ?? null,
+      name: input.name,
+      input_summary: truncateOptionalText(
+        input.input_summary ? redactSensitiveText(input.input_summary) : undefined,
+        MAX_TOOL_INPUT_SUMMARY_LENGTH,
+      ) ?? null,
+      exit_code: input.exit_code,
+    },
+  }, async () => {
+    const name = requireNonEmpty(input.name, "name");
+    const sessionId = input.session_id?.trim() || "hook";
+    const repo = resolveRepo(input.repo, input.repo_path);
+    const toolCall = {
+      name,
+      path: input.path,
+      input_summary: truncateOptionalText(
+        input.input_summary ? redactSensitiveText(input.input_summary) : undefined,
+        MAX_TOOL_INPUT_SUMMARY_LENGTH,
+      ),
+      exit_code: input.exit_code,
+    } satisfies RecentToolCall;
+
+    const toolError = input.exit_code !== 0 && input.error
+      ? truncateText(redactSensitiveText(input.error), 600)
+      : undefined;
+    createActivityEvent(db, {
+      session_id: sessionId,
+      repo,
+      path: input.path ?? null,
+      source: resolveHookSource(opts.source, input.agent),
+      event_type: "session_event",
+      request: {
+        client: input.agent ?? "hook",
+        name: "tool_invoked",
+        repo_path: input.repo_path ?? null,
+      },
+      result: {
+        tool_call: toolCall,
+        ...(toolError ? { tool_error: toolError } : {}),
+        invoked_at: new Date().toISOString(),
+      },
+    });
+
+    if (isShellTool(name)) {
+      try {
+        learnFromToolOutcome(db, {
+          repo,
+          session_id: sessionId,
+          command: toolCall.input_summary,
+          exit_code: input.exit_code,
+          error: toolError,
+        });
+      } catch {
+        // Learning is best effort; the tool event is already stored.
+      }
+    }
+
+    await resolvePendingInjectionOutcomesOnTool(
+      db,
+      sessionId,
+      toolCall,
+    );
+
+    return {
+      event: "tool_invoked",
+      session_id: sessionId,
+      repo,
+      recent_tool_calls: [toolCall],
+      transport: "direct",
+    };
+  });
+}
+
+export async function handleAssistantCompletionHook(
+  input: AssistantCompletionHookInput,
+  opts: HookRuntimeOptions = {},
+): Promise<HookResult> {
+  const db = opts.db ?? initDb();
+  const telemetrySessionId = input.session_id?.trim() || "hook";
+  return withHookTelemetry(db, "assistant_completed", input.agent ?? "hook", {
+    session_id: telemetrySessionId,
+    payload: {
+      repo: input.repo ?? null,
+      repo_path: input.repo_path ?? null,
+      path: input.path ?? null,
+      text: truncateText(redactSensitiveText(input.text), MAX_ASSISTANT_COMPLETION_LENGTH),
+      memory_ids: input.memory_ids ?? [],
+    },
+  }, async () => {
+    const text = truncateText(
+      redactSensitiveText(requireNonEmpty(input.text, "text")),
+      MAX_ASSISTANT_COMPLETION_LENGTH,
+    );
+    const sessionId = input.session_id?.trim() || "hook";
+    const repo = resolveRepo(input.repo, input.repo_path);
+    const source = resolveHookSource(opts.source, input.agent);
+    const value = await recordCompletionUseValueEventsSemantic(db, {
+      session_id: sessionId,
+      completion_text: text,
+      repo,
+      memory_ids: input.memory_ids,
+      source,
+    });
+
+    createActivityEvent(db, {
+      session_id: sessionId,
+      repo,
+      path: input.path ?? null,
+      source,
+      event_type: "session_event",
+      memory_ids: value.memory_ids,
+      request: {
+        client: input.agent ?? "hook",
+        name: "assistant_completed",
+        repo_path: input.repo_path ?? null,
+        explicit_memory_ids: input.memory_ids ?? [],
+      },
+      result: {
+        used_memory_ids: value.memory_ids,
+        recorded_value_events: value.recorded,
+        completion_excerpt: truncateText(text.replace(/\s+/g, " ").trim(), 320),
+        completed_at: new Date().toISOString(),
+      },
+    });
+
+    return {
+      event: "assistant_completed",
+      session_id: sessionId,
+      repo,
+      transport: "direct",
+    };
+  });
+}

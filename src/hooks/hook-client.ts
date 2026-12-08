@@ -1,0 +1,200 @@
+import {
+  DEFAULT_DAEMON_ORIGIN,
+  DEFAULT_DAEMON_TIMEOUT_MS,
+  type AssistantCompletionHookInput,
+  type HookExecutionOptions,
+  type HookResult,
+  type PromptHookInput,
+  type SessionEndHookInput,
+  type SessionStartHookInput,
+  type ToolHookInput,
+} from "./hook-types.js";
+import {
+  handleAssistantCompletionHook,
+  handlePromptHook,
+  handleToolHook,
+} from "./hook-handlers.js";
+import {
+  handleSessionEndHook,
+  handleSessionStartHook,
+} from "./session-hooks.js";
+
+export async function executePromptHook(
+  input: PromptHookInput,
+  opts: HookExecutionOptions = {},
+): Promise<HookResult> {
+  if (opts.db && !opts.daemonOrigin) {
+    return handlePromptHook(input, {
+      db: opts.db,
+      source: opts.source ?? "cli",
+    });
+  }
+  const daemonResult = await postHookToDaemon<HookResult>(
+    "/hook/prompt",
+    input,
+    opts,
+  );
+  if (daemonResult) return daemonResult;
+  const result = await handlePromptHook(input, {
+    db: opts.db,
+    source: opts.source ?? "cli",
+  });
+  return { ...result, transport: "fallback" };
+}
+
+export async function executeToolHook(
+  input: ToolHookInput,
+  opts: HookExecutionOptions = {},
+): Promise<HookResult> {
+  if (opts.db && !opts.daemonOrigin) {
+    return handleToolHook(input, {
+      db: opts.db,
+      source: opts.source ?? "cli",
+    });
+  }
+  const daemonResult = await postHookToDaemon<HookResult>(
+    "/hook/tool",
+    input,
+    opts,
+  );
+  if (daemonResult) return daemonResult;
+  const result = await handleToolHook(input, {
+    db: opts.db,
+    source: opts.source ?? "cli",
+  });
+  return { ...result, transport: "fallback" };
+}
+
+export async function executeAssistantCompletionHook(
+  input: AssistantCompletionHookInput,
+  opts: HookExecutionOptions = {},
+): Promise<HookResult> {
+  if (opts.db && !opts.daemonOrigin) {
+    return handleAssistantCompletionHook(input, {
+      db: opts.db,
+      source: opts.source ?? "cli",
+    });
+  }
+  const daemonResult = await postHookToDaemon<HookResult>(
+    "/hook/assistant",
+    input,
+    opts,
+  );
+  if (daemonResult) return daemonResult;
+  const result = await handleAssistantCompletionHook(input, {
+    db: opts.db,
+    source: opts.source ?? "cli",
+  });
+  return { ...result, transport: "fallback" };
+}
+
+export async function executeSessionStartHook(
+  input: SessionStartHookInput,
+  opts: HookExecutionOptions = {},
+): Promise<HookResult> {
+  if (opts.db && !opts.daemonOrigin) {
+    return handleSessionStartHook(input, {
+      db: opts.db,
+      source: opts.source ?? "cli",
+    });
+  }
+  const daemonResult = await postHookToDaemon<HookResult>(
+    "/hook/session-start",
+    input,
+    opts,
+  );
+  if (daemonResult) return daemonResult;
+  const result = await handleSessionStartHook(input, {
+    db: opts.db,
+    source: opts.source ?? "cli",
+  });
+  return { ...result, transport: "fallback" };
+}
+
+export async function executeSessionEndHook(
+  input: SessionEndHookInput,
+  opts: HookExecutionOptions = {},
+): Promise<HookResult> {
+  if (opts.db && !opts.daemonOrigin) {
+    return handleSessionEndHook(input, {
+      db: opts.db,
+      source: opts.source ?? "cli",
+    });
+  }
+  const daemonResult = await postHookToDaemon<HookResult>(
+    "/hook/session-end",
+    input,
+    opts,
+  );
+  if (daemonResult) return daemonResult;
+  const result = await handleSessionEndHook(input, {
+    db: opts.db,
+    source: opts.source ?? "cli",
+  });
+  return { ...result, transport: "fallback" };
+}
+
+async function postHookToDaemon<T>(
+  path: string,
+  body: unknown,
+  opts: HookExecutionOptions,
+): Promise<T | null> {
+  const origin = opts.daemonOrigin ?? DEFAULT_DAEMON_ORIGIN;
+  const controller = new AbortController();
+  const timeout = setTimeout(
+    () => controller.abort(),
+    opts.daemonTimeoutMs ?? hookDaemonTimeoutMs(),
+  );
+
+  try {
+    const response = await fetch(`${origin}${path}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+      signal: controller.signal,
+    });
+
+    if (response.status === 404 || response.status === 405) {
+      return null;
+    }
+
+    if (!response.ok) {
+      const payload = await safeJson(response);
+      throw new Error(
+        typeof payload?.error === "string"
+          ? payload.error
+          : `hook request failed with status ${response.status}`,
+      );
+    }
+
+    return await response.json() as T;
+  } catch (error) {
+    if (isFallbackableDaemonError(error)) {
+      return null;
+    }
+    throw error;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+export function hookDaemonTimeoutMs(value = process.env.RECALL_HOOK_DAEMON_TIMEOUT_MS): number {
+  if (!value) return DEFAULT_DAEMON_TIMEOUT_MS;
+  const parsed = Number.parseInt(value, 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : DEFAULT_DAEMON_TIMEOUT_MS;
+}
+
+function isFallbackableDaemonError(error: unknown): boolean {
+  if (error instanceof DOMException && error.name === "AbortError") return true;
+  if (error instanceof TypeError) return true;
+  if (!(error instanceof Error)) return false;
+  return /\bECONNREFUSED\b|\bENOTFOUND\b|\bEHOSTUNREACH\b/i.test(error.message);
+}
+
+async function safeJson(response: Response): Promise<Record<string, unknown> | null> {
+  try {
+    return await response.json() as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+}
