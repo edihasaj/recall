@@ -2,8 +2,8 @@
 from __future__ import annotations
 
 from pathlib import Path
-from PIL import Image, ImageDraw, ImageFilter
 
+from PIL import Image, ImageDraw, ImageFilter
 
 ROOT = Path(__file__).resolve().parents[1]
 ASSETS = ROOT / "macos" / "RecallApp" / "Recall" / "Assets.xcassets"
@@ -57,13 +57,25 @@ def make_app_icon(size: int = 1024) -> Image.Image:
     stroke_outer = max(16, size // 42)
     stroke_inner = max(10, size // 62)
 
-    center = size * 0.51
+    size * 0.51
     top = size * 0.22
     bottom = size * 0.80
 
     draw.arc((size * 0.18, top, size * 0.84, bottom), start=210, end=22, fill=line, width=stroke_outer)
-    draw.arc((size * 0.28, size * 0.30, size * 0.74, size * 0.74), start=208, end=18, fill=(230, 244, 242, 220), width=stroke_inner)
-    draw.arc((size * 0.37, size * 0.39, size * 0.64, size * 0.64), start=205, end=15, fill=(230, 244, 242, 180), width=max(8, size // 90))
+    draw.arc(
+        (size * 0.28, size * 0.30, size * 0.74, size * 0.74),
+        start=208,
+        end=18,
+        fill=(230, 244, 242, 220),
+        width=stroke_inner,
+    )
+    draw.arc(
+        (size * 0.37, size * 0.39, size * 0.64, size * 0.64),
+        start=205,
+        end=15,
+        fill=(230, 244, 242, 180),
+        width=max(8, size // 90),
+    )
 
     ribbon = [
         (size * 0.66, size * 0.20),
@@ -80,7 +92,12 @@ def make_app_icon(size: int = 1024) -> Image.Image:
     composed = Image.alpha_composite(canvas, motif)
     highlight = Image.new("RGBA", (size, size), (0, 0, 0, 0))
     hdraw = ImageDraw.Draw(highlight)
-    hdraw.rounded_rectangle((size * 0.12, size * 0.10, size * 0.88, size * 0.88), radius=size * 0.23, outline=(255, 255, 255, 34), width=max(4, size // 128))
+    hdraw.rounded_rectangle(
+        (size * 0.12, size * 0.10, size * 0.88, size * 0.88),
+        radius=size * 0.23,
+        outline=(255, 255, 255, 34),
+        width=max(4, size // 128),
+    )
     composed = Image.alpha_composite(composed, highlight)
 
     result = Image.new("RGBA", (size, size), (0, 0, 0, 0))
@@ -96,7 +113,15 @@ def make_menubar_icon(size: int = 22) -> Image.Image:
     draw.arc((2, 3, size - 2, size - 3), start=218, end=20, fill=line, width=width)
     draw.arc((5, 6, size - 5, size - 6), start=218, end=18, fill=line, width=width)
     draw.ellipse((size * 0.42, size * 0.42, size * 0.58, size * 0.58), fill=line)
-    draw.polygon([(size * 0.70, size * 0.15), (size * 0.88, size * 0.30), (size * 0.64, size * 0.44), (size * 0.56, size * 0.36)], fill=line)
+    draw.polygon(
+        [
+            (size * 0.70, size * 0.15),
+            (size * 0.88, size * 0.30),
+            (size * 0.64, size * 0.44),
+            (size * 0.56, size * 0.36),
+        ],
+        fill=line,
+    )
     return img
 
 

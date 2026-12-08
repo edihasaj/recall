@@ -1,0 +1,13 @@
+# Python here is benchmark tooling and asset scripts; the product is TypeScript.
+line-length = 120
+target-version = "py312"
+extend-exclude = ["node_modules", "dist", "build", "vendor", "webui", "macos", "windows"]
+
+[lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]
+
+[lint.per-file-ignores]
+# Research scripts favour compact one-liners; keep the bug-catching rules only.
+"benchmark/**" = ["E501", "E731", "RUF005"]
+# unittest fakes use plain class attributes as fixtures.
+"benchmark/test_*.py" = ["E501", "E731", "RUF005", "RUF012"]
