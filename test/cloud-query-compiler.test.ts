@@ -5,7 +5,7 @@ import { initStandaloneDb } from "../src/db/client.js";
 import { compileContextHybrid } from "../src/compiler/context.js";
 import { setCloudQueryEnabled } from "../src/cloud/query-settings.js";
 import { resolveCloudPaths } from "../src/cloud/paths.js";
-import { resetCloudQueryEnrichmentForTests } from "../src/cloud/query-enrichment.js";
+import { resetCloudQueryEnrichmentForTests, setCloudQueryGraceMsForTests } from "../src/cloud/query-enrichment.js";
 import { handlePromptHook } from "../src/cli/hook.js";
 import { makeService } from "./helpers/cloud-fakes.js";
 
@@ -26,6 +26,9 @@ it("delivers Cloud-only context through the real shared compiler and prompt hook
   const db = initStandaloneDb(resolveCloudPaths(env).dbFile);
   cleanups.push(() => db.$client.close());
   setCloudQueryEnabled(true, env);
+  // Success path: prove the compiler and hook deliver cloud evidence, not that
+  // the dedupe worker finishes inside the production 150 ms grace window.
+  setCloudQueryGraceMsForTests(5_000);
   vi.stubEnv("HOME", env.HOME);
   vi.stubEnv("RECALL_DATA_DIR", env.RECALL_DATA_DIR);
   vi.stubEnv("RECALL_EMBEDDINGS_DISABLED", "true");
@@ -43,4 +46,4 @@ it("delivers Cloud-only context through the real shared compiler and prompt hook
     text: "How do I change the schema?", agent: "claude-code" }, { db });
   expect(hooked.injection?.text).toContain("Use the migration dry-run before schema changes.");
   expect(db.$client.prepare("SELECT count(*) AS count FROM memories").get()).toEqual({ count: 0 });
-});
+}, 30_000); // Two dedupe passes can each consume the full 5 s success grace.
