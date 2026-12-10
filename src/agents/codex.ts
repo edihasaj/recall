@@ -1,7 +1,11 @@
 import { existsSync } from "node:fs";
 import { hasCommand } from "./utils.js";
 import { configPath, hooksJsonPath } from "./codex-homes.js";
-import { detectCodexCapability } from "./codex-version.js";
+import {
+  CODEX_HOOKS_FLAG_RENAME_VERSION,
+  compareSemver,
+  detectCodexCapability,
+} from "./codex-version.js";
 import {
   ensureCodexHooksFeatureFlag,
   installCodexNotifyBridge,
@@ -86,7 +90,10 @@ export function installCodexHooks(
   // Migration: legacy notify bridge would double-fire on every prompt. Remove first.
   uninstallCodexNotifyBridge({ configPath: targetConfig });
 
-  const flagResult = ensureCodexHooksFeatureFlag(targetConfig);
+  // Codex renamed `codex_hooks` to `hooks` in 0.137; only an older CLI keeps the old key.
+  const legacyFlag = capability.detected_version != null
+    && compareSemver(capability.detected_version, CODEX_HOOKS_FLAG_RENAME_VERSION) < 0;
+  const flagResult = ensureCodexHooksFeatureFlag(targetConfig, { legacyFlag });
   const hooksResult = writeCodexHooksJson(targetHooks, options);
 
   const changed = flagResult.changed || hooksResult.changed;

@@ -15,7 +15,7 @@ import type { InstallResult } from "./types.js";
 // Codex config.toml handling plus the shared atomic write path.
 //
 // Two managed edits to `~/.codex/config.toml`: the legacy `notify = [...]`
-// bridge (a fenced block we own) and the `[features] codex_hooks = true` flag
+// bridge (a fenced block we own) and the `[features] hooks = true` flag
 // that turns hooks.json on. Both go through the same backup + atomic
 // rename write, which also serves hooks.json, so `resolveWriteTarget`,
 // `writeConfigFile` and `writeJsonFile` live here.
@@ -128,15 +128,37 @@ export function writeJsonFile(rawTargetPath: string, previousRaw: string | null,
 
 // Codex >= 0.137 renamed the feature flag from `codex_hooks` to `hooks` and
 // rewrites config.toml with the canonical name (dropping our managed comment).
-// The legacy alias still parses on new CLIs, so we keep writing `codex_hooks`
-// but must treat either spelling as "flag already set".
+// Newer CLIs (0.174 and later) also report the legacy alias as a deprecation
+// error item on every run, so we write `hooks` and rename an existing
+// `codex_hooks = true` line in place. Only a CLI known to predate the rename
+// (`legacyFlag`) gets the old spelling. Either spelling counts as "set".
 export const CODEX_HOOKS_FLAG_PATTERN = /^\s*(?:codex_)?hooks\s*=\s*true\b/m;
+const LEGACY_FLAG_LINE = /^(\s*)codex_hooks(\s*=\s*true\b)/m;
 
-export function ensureCodexHooksFeatureFlag(targetConfigPath: string): InstallResult {
+export interface CodexHooksFlagOptions {
+  // True only when the installed CLI is older than the 0.137 rename.
+  legacyFlag?: boolean;
+}
+
+export function ensureCodexHooksFeatureFlag(
+  targetConfigPath: string,
+  options: CodexHooksFlagOptions = {},
+): InstallResult {
   const existing = existsSync(targetConfigPath) ? readFileSync(targetConfigPath, "utf-8") : "";
+  const key = options.legacyFlag ? "codex_hooks" : "hooks";
 
   if (CODEX_HOOKS_FLAG_PATTERN.test(existing)) {
-    return { ok: true, changed: false, config_path: targetConfigPath, message: "" };
+    if (options.legacyFlag || !LEGACY_FLAG_LINE.test(existing)) {
+      return { ok: true, changed: false, config_path: targetConfigPath, message: "" };
+    }
+    const next = existing.replace(LEGACY_FLAG_LINE, "$1hooks$2");
+    writeConfigFile(targetConfigPath, existing, next);
+    return {
+      ok: true,
+      changed: true,
+      config_path: targetConfigPath,
+      message: "renamed legacy codex_hooks feature flag to hooks",
+    };
   }
 
   const featureHeader = /^\[features\]\s*$/m;
@@ -144,15 +166,15 @@ export function ensureCodexHooksFeatureFlag(targetConfigPath: string): InstallRe
   if (featureHeader.test(existing)) {
     next = existing.replace(
       featureHeader,
-      `[features]\ncodex_hooks = true ${MANAGED_FEATURE_FLAG}`,
+      `[features]\n${key} = true ${MANAGED_FEATURE_FLAG}`,
     );
   } else {
     const separator = existing.length === 0 || existing.endsWith("\n") ? "" : "\n";
-    next = `${existing}${separator}\n[features]\ncodex_hooks = true ${MANAGED_FEATURE_FLAG}\n`;
+    next = `${existing}${separator}\n[features]\n${key} = true ${MANAGED_FEATURE_FLAG}\n`;
   }
 
   writeConfigFile(targetConfigPath, existing || null, next);
-  return { ok: true, changed: true, config_path: targetConfigPath, message: "enabled codex_hooks feature flag" };
+  return { ok: true, changed: true, config_path: targetConfigPath, message: `enabled ${key} feature flag` };
 }
 
 export function removeCodexHooksFeatureFlag(targetConfigPath: string): InstallResult {
@@ -169,7 +191,7 @@ export function removeCodexHooksFeatureFlag(targetConfigPath: string): InstallRe
   }
   const next = existing.replace(managedLine, "");
   writeConfigFile(targetConfigPath, existing, next);
-  return { ok: true, changed: true, config_path: targetConfigPath, message: "removed codex_hooks flag" };
+  return { ok: true, changed: true, config_path: targetConfigPath, message: "removed hooks feature flag" };
 }
 
 function buildManagedNotifyBlock(options: CodexHookInstallOptions): string {
