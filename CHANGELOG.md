@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## 2.0.29 - 2026-12-10
+
+- Republishes 2.0.28 with a macOS app. The 2.0.28 Mac build failed because
+  cloud query tests required a worker thread to start within the 150 ms
+  production grace window, which loaded release runners miss. Those tests now
+  check the enrichment logic with a wider window, while the timeout tests keep
+  the real 150 ms. Recall's behavior is unchanged from 2.0.28.
+
 ## 2.0.28 - 2026-12-10
 
 - `recall setup` now writes the Codex hooks feature flag as `hooks = true`.

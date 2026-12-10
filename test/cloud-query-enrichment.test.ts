@@ -5,17 +5,29 @@ import { initStandaloneDb, type RecallDb } from "../src/db/client.js";
 import { createMemory, rejectMemory } from "../src/models/memory.js";
 import { resolveCloudPaths } from "../src/cloud/paths.js";
 import { setCloudQueryEnabled } from "../src/cloud/query-settings.js";
-import { withCloudQueryEnrichment, resetCloudQueryEnrichmentForTests } from "../src/cloud/query-enrichment.js";
+import { withCloudQueryEnrichment, resetCloudQueryEnrichmentForTests, setCloudQueryGraceMsForTests } from "../src/cloud/query-enrichment.js";
 import { resetQueryDedupeWorkerForTests, setQueryDedupeWorkerFactoryForTests } from "../src/cloud/query-dedupe.js";
 import { makeService } from "./helpers/cloud-fakes.js";
 import type { CompiledContext, CompileRequest } from "../src/compiler/context.js";
 
 /**
- * Each `status` assertion already proves the call returned before the slow cloud
- * or dedupe work. The wall-clock ceiling is a backstop: 300 ms locally, 4x on a
- * shared CI runner, where a loaded hosted Mac measured 1,043 ms.
+ * Each `status` assertion already proves the bounded wait behaved: "pending"
+ * means the grace expired while the cloud was slow, "timeout"/"unavailable"
+ * mean the dedupe phase gave up. The wall-clock ceiling is only a hang
+ * backstop, so it must stay generous enough that a loaded runner can never
+ * reach it through scheduling alone (a loaded hosted Mac measured 1,920 ms on
+ * work bounded by the 150 ms grace), while the tests that assert it run with
+ * an explicit timeout above it so the ceiling, not Vitest's 5 s default,
+ * reports a real hang. The 3 s network deadline is pinned separately by
+ * cloud-query-late-results.test.ts.
  */
-const DEADLINE_CEILING_MS = process.env.CI ? 1_200 : 300;
+const DEADLINE_CEILING_MS = 5_000;
+const HANG_BACKSTOP_TEST_TIMEOUT_MS = 30_000;
+/** Success-path runs prove join/dedupe/append logic, not 150 ms scheduling. */
+const SUCCESS_GRACE_MS = 5_000;
+/** A dedupe worker starved by parallel test files can consume the full success
+ * grace, so those tests need a Vitest timeout above SUCCESS_GRACE_MS. */
+const GRACE_TEST_TIMEOUT_MS = 30_000;
 
 const cleanups: string[] = [];
 const originalHome = process.env.HOME;
@@ -96,6 +108,7 @@ afterEach(() => {
 describe("optional cloud query enrichment", () => {
   it("starts the bounded request before local work, sends only allowed knobs, and appends evidence", async () => {
     const { db } = await configured();
+    setCloudQueryGraceMsForTests(SUCCESS_GRACE_MS);
     const fetchMock = vi.mocked(fetch).mockResolvedValue(new Response(JSON.stringify({ enrichmentVersion: 1,
       memories: [cloudRecord()],
       sources: [{ sourceId: "other\nrepo", content: { observation: "unrelated aggregate evidence" } }],
@@ -124,10 +137,11 @@ describe("optional cloud query enrichment", () => {
     expect(result.text).not.toContain("unrelated aggregate evidence");
     expect(result.memories_included).toEqual(["local-id"]);
     expect(result.cloud_enrichment).toMatchObject({ status: "ok", added: 1 });
-  });
+  }, GRACE_TEST_TIMEOUT_MS);
 
   it("cleans up its single abort listener after a multi-chunk body", async () => {
     const { db } = await configured();
+    setCloudQueryGraceMsForTests(SUCCESS_GRACE_MS);
     const body = JSON.stringify({ enrichmentVersion: 1, memories: [cloudRecord()] });
     const encoder = new TextEncoder();
     const add = vi.spyOn(AbortSignal.prototype, "addEventListener");
@@ -145,7 +159,7 @@ describe("optional cloud query enrichment", () => {
     const abortRemoves = remove.mock.calls.filter(([name]) => name === "abort");
     expect(abortAdds).toHaveLength(1);
     expect(abortRemoves).toHaveLength(1);
-  });
+  }, GRACE_TEST_TIMEOUT_MS);
 
   it("leaves local compilation exactly unchanged when query enrichment is off or there is no query", async () => {
     const { db, env } = await configured();
@@ -169,6 +183,7 @@ describe("optional cloud query enrichment", () => {
 
   it("accepts only matching repo/global durable active records and never resurrects local rows", async () => {
     const { db } = await configured();
+    setCloudQueryGraceMsForTests(SUCCESS_GRACE_MS);
     const rejected = createMemory(db, {
       type: "rule", text: "Rejected local memory.", scope: "repo", repo: "owner/repo",
       source: "user_correction", confidence: 0.9,
@@ -194,10 +209,11 @@ describe("optional cloud query enrichment", () => {
     expect(result.text).not.toContain("Rejected local memory.");
     expect(result.cloud_enrichment).toMatchObject({ status: "ok", added: 2 });
     expect(db.$client.prepare("SELECT count(*) AS count FROM memories").get()).toMatchObject({ count: 1 });
-  });
+  }, GRACE_TEST_TIMEOUT_MS);
 
   it("deduplicates exact local text and keeps whole cloud records inside remaining budget", async () => {
     const { db } = await configured();
+    setCloudQueryGraceMsForTests(SUCCESS_GRACE_MS);
     createMemory(db, {
       type: "rule", text: "Already local.", scope: "repo", repo: "owner/repo",
       source: "user_correction", confidence: 0.9,
@@ -215,10 +231,11 @@ describe("optional cloud query enrichment", () => {
     expect(result.text).not.toContain("x".repeat(200));
     expect(result.cloud_enrichment).toMatchObject({ added: 1 });
     expect(result.token_estimate).toBeLessThanOrEqual(250);
-  });
+  }, GRACE_TEST_TIMEOUT_MS);
 
   it("uses the resolved local threshold, normalizes rejected local text, and preserves whole cloud content", async () => {
     const { db } = await configured();
+    setCloudQueryGraceMsForTests(SUCCESS_GRACE_MS);
     const rejected = createMemory(db, {
       type: "rule", text: "Do   not\nresurrect this memory.", scope: "repo", repo: "owner/repo",
       source: "user_correction", confidence: 0.9,
@@ -239,10 +256,11 @@ describe("optional cloud query enrichment", () => {
     expect(result.text).not.toContain("Do not resurrect this memory.");
     expect(result.text).toContain(JSON.stringify(headingContent));
     expect(result.cloud_enrichment).toMatchObject({ added: 1 });
-  });
+  }, GRACE_TEST_TIMEOUT_MS);
 
   it("does not append partial sections when the remaining budget cannot fit headers and quotes", async () => {
     const { db } = await configured();
+    setCloudQueryGraceMsForTests(SUCCESS_GRACE_MS);
     vi.mocked(fetch).mockResolvedValue(new Response(JSON.stringify({ enrichmentVersion: 1,
       memories: [cloudRecord({ content: "x" })],
     })));
@@ -252,7 +270,7 @@ describe("optional cloud query enrichment", () => {
 
     expect(result.text).toBe(original.text);
     expect(result.cloud_enrichment).toMatchObject({ status: "ok", added: 0 });
-  });
+  }, GRACE_TEST_TIMEOUT_MS);
 
   it("returns promptly for offline, unauthorized, hanging and oversized responses", async () => {
     const { db } = await configured();
@@ -280,7 +298,7 @@ describe("optional cloud query enrichment", () => {
     expect((await withCloudQueryEnrichment(db, request(), async () => local())).cloud_enrichment?.status).toBe("unavailable");
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(oversizedCancelled).toBe(true);
-  });
+  }, HANG_BACKSTOP_TEST_TIMEOUT_MS);
 
   it("does not let a slow cloud request delay local failures and aborts it", async () => {
     const { db } = await configured();
@@ -330,12 +348,14 @@ describe("optional cloud query enrichment", () => {
     expect(firstResult.cloud_enrichment?.status).toBe("pending");
     expect(Date.now() - started).toBeLessThanOrEqual(DEADLINE_CEILING_MS);
     finish(new Response(JSON.stringify({ enrichmentVersion: 1, memories: [] })));
-  });
+  }, HANG_BACKSTOP_TEST_TIMEOUT_MS);
 
   it("shares one 150ms post-local deadline across delayed cloud and hung dedupe work", async () => {
     const { db } = await configured();
+    // The cloud answers far past the 150 ms grace so "pending" cannot race the
+    // response on a loaded runner; returning before it is what is asserted.
     vi.mocked(fetch).mockImplementationOnce(() => new Promise((resolve) => {
-      setTimeout(() => resolve(new Response(JSON.stringify({ enrichmentVersion: 1, memories: [cloudRecord()] }))), 200);
+      setTimeout(() => resolve(new Response(JSON.stringify({ enrichmentVersion: 1, memories: [cloudRecord()] }))), 1_500);
     }));
     const delayedStarted = Date.now();
     const delayed = await withCloudQueryEnrichment(db, request(), async () => local());
@@ -376,5 +396,5 @@ describe("optional cloud query enrichment", () => {
     expect(result.text).not.toContain("Large local row 3999");
     expect(["ok", "timeout"]).toContain(result.cloud_enrichment?.status);
     expect(Date.now() - started).toBeLessThanOrEqual(DEADLINE_CEILING_MS);
-  });
+  }, HANG_BACKSTOP_TEST_TIMEOUT_MS);
 });

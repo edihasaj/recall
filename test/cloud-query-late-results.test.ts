@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import { initStandaloneDb, type RecallDb } from "../src/db/client.js";
-import { withCloudQueryEnrichment, resetCloudQueryEnrichmentForTests } from "../src/cloud/query-enrichment.js";
+import { withCloudQueryEnrichment, resetCloudQueryEnrichmentForTests, setCloudQueryGraceMsForTests } from "../src/cloud/query-enrichment.js";
 import { setCloudQueryEnabled } from "../src/cloud/query-settings.js";
 import { createMemory, rejectMemory } from "../src/models/memory.js";
 import { makeService } from "./helpers/cloud-fakes.js";
@@ -34,6 +34,17 @@ const record = (extra = {}) => ({ externalId: "remote:uv", kind: "rule", status:
   content: "Use uv for Python dependency management.", semanticScore: 0.9,
   metadata: { recall: { scope: "repo", repo: "owner/repo" } }, ...extra });
 const payload = (records = [record()]) => ({ enrichmentVersion: 1, memories: records });
+/**
+ * Success-path runs need cloud answer + dedupe worker + append to finish inside
+ * the grace window. On loaded runners the real 150 ms window measures logic as
+ * speed, so those runs widen it; pending/timeout tests keep the real window.
+ */
+const SUCCESS_GRACE_MS = 5_000;
+/**
+ * A dedupe worker starved by parallel test files can consume the full success
+ * grace, so these tests need a Vitest timeout above SUCCESS_GRACE_MS.
+ */
+const GRACE_TEST_TIMEOUT_MS = 30_000;
 const run = (db: RecallDb, question = query) => withCloudQueryEnrichment(db, { ...req, query_text: question }, async () => local);
 
 it("keeps a late successful response for the next query without offline cooldown or a second request", async () => {
@@ -43,26 +54,33 @@ it("keeps a late successful response for the next query without offline cooldown
   vi.stubGlobal("fetch", mock);
   const start = performance.now();
   expect((await run(db)).cloud_enrichment?.status).toBe("pending");
-  expect(performance.now() - start).toBeLessThan(300);
+  // Well below the 3 s network deadline; the real 150 ms grace plus event-loop
+  // lag on a loaded runner cannot approach this, but a missing grace would.
+  expect(performance.now() - start).toBeLessThan(1_500);
   expect(mock.mock.calls).toHaveLength(1);
   resolve(new Response(JSON.stringify(payload())));
   await new Promise((r) => setTimeout(r, 5));
+  setCloudQueryGraceMsForTests(SUCCESS_GRACE_MS);
   const ready = await run(db);
   expect(ready.cloud_enrichment).toMatchObject({ status: "ok", added: 1 });
   expect(ready.text).toContain("Use uv for Python dependency management.");
   expect(mock.mock.calls).toHaveLength(1);
-});
+}, GRACE_TEST_TIMEOUT_MS);
 
 it("joins the same pending lookup and delivers a server-scored paraphrase", async () => {
   const { db } = await setup();
-  const mock = vi.fn(async () => { await new Promise((r) => setTimeout(r, 200));
+  // Resolve well past the real 150 ms grace so the first run's "pending" does
+  // not race the fetch, then let the joining run finish its real work at its
+  // own pace.
+  const mock = vi.fn(async () => { await new Promise((r) => setTimeout(r, 1_500));
     return new Response(JSON.stringify(payload([record({ content: "Prefer uv to install dependencies." })]))); });
   vi.stubGlobal("fetch", mock);
   expect((await run(db)).cloud_enrichment?.status).toBe("pending");
+  setCloudQueryGraceMsForTests(SUCCESS_GRACE_MS);
   const second = await run(db);
   expect(second.cloud_enrichment).toMatchObject({ status: "ok", added: 1 });
   expect(mock).toHaveBeenCalledTimes(1);
-});
+}, GRACE_TEST_TIMEOUT_MS);
 
 it("does not treat confidence or synced score metadata as query relevance", async () => {
   const { db } = await setup();
@@ -79,13 +97,15 @@ it("does not treat confidence or synced score metadata as query relevance", asyn
 
 it("allows strong lexical results from older Cloud versions without accepting unrelated records", async () => {
   const { db } = await setup();
+  setCloudQueryGraceMsForTests(SUCCESS_GRACE_MS);
   vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ memories: [record({ semanticScore: 1 })] }))));
   expect((await run(db)).cloud_enrichment?.added).toBe(1);
   expect((await run(db, "How can I bake sourdough bread at home?")).text).toBe(local.text);
-});
+}, GRACE_TEST_TIMEOUT_MS);
 
 it("can use a late result for a new lexically relevant query but never reuses its old semantic score", async () => {
   const { db } = await setup();
+  setCloudQueryGraceMsForTests(SUCCESS_GRACE_MS);
   vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(payload()))));
   await run(db);
   vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
@@ -93,20 +113,22 @@ it("can use a late result for a new lexically relevant query but never reuses it
   const unrelated = await run(db, "How can I bake sourdough bread at home?");
   expect(unrelated.cloud_enrichment?.added).toBe(0);
   expect(unrelated.text).toBe(local.text);
-});
+}, GRACE_TEST_TIMEOUT_MS);
 
 it("rechecks local rejection before using cached Cloud copies", async () => {
   const { db } = await setup();
+  setCloudQueryGraceMsForTests(SUCCESS_GRACE_MS);
   vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(payload()))));
   expect((await run(db)).cloud_enrichment?.added).toBe(1);
   const id = createMemory(db, { type: "rule", scope: "repo", repo: req.repo, source: "user_correction",
     confidence: 0.99, text: record().content });
   rejectMemory(db, id);
   expect((await run(db)).cloud_enrichment?.added).toBe(0);
-});
+}, GRACE_TEST_TIMEOUT_MS);
 
 it("isolates cached replies by consent generation, repository and expiration", async () => {
   const { db, env } = await setup();
+  setCloudQueryGraceMsForTests(SUCCESS_GRACE_MS);
   const mock = vi.fn(async () => new Response(JSON.stringify(payload())));
   vi.stubGlobal("fetch", mock);
   await run(db);
@@ -121,7 +143,7 @@ it("isolates cached replies by consent generation, repository and expiration", a
   await run(db);
   expect(mock).toHaveBeenCalledTimes(4);
   vi.restoreAllMocks();
-});
+}, GRACE_TEST_TIMEOUT_MS);
 
 it("expires a genuinely hung request at the network deadline and applies cooldown", async () => {
   const { db } = await setup();
@@ -133,10 +155,11 @@ it("expires a genuinely hung request at the network deadline and applies cooldow
   expect(signal?.aborted).toBe(true);
   expect((await run(db)).cloud_enrichment?.status).toBe("unavailable");
   expect(mock).toHaveBeenCalledTimes(1);
-});
+}, 15_000);
 
 it("prioritizes the exact cached question over newer overlapping questions", async () => {
   const { db } = await setup();
+  setCloudQueryGraceMsForTests(SUCCESS_GRACE_MS);
   vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(payload()))));
   await run(db);
   vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(payload(
@@ -147,7 +170,7 @@ it("prioritizes the exact cached question over newer overlapping questions", asy
   const result = await run(db);
   expect(result.text).toContain("Use uv for Python dependency management.");
   expect(result.cloud_enrichment?.added).toBe(1);
-});
+}, GRACE_TEST_TIMEOUT_MS);
 
 it("cancels one-shot lookups at the short wait instead of keeping CLI hooks alive", async () => {
   const { db } = await setup();
