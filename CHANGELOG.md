@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 2.0.28 - 2026-12-10
+
 - `recall setup` now writes the Codex hooks feature flag as `hooks = true`.
   Codex 0.137 renamed it from `codex_hooks`, and Codex 0.174 reports the old
   name as a deprecation error item on every run, which tools that parse Codex's
