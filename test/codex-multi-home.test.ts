@@ -138,7 +138,7 @@ describe("Codex multi-home resolution", () => {
     expect(result.ok).toBe(true);
     expect(lstatSync(linkedConfig).isSymbolicLink()).toBe(true);
     // The write landed on the shared file, so the other profile sees it too.
-    expect(readFileSync(join(shared, "config.toml"), "utf-8")).toContain("codex_hooks");
+    expect(readFileSync(join(shared, "config.toml"), "utf-8")).toMatch(/^hooks = true/m);
   });
 });
 

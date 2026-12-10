@@ -39,7 +39,7 @@ describe("phase 8 setup uninstall CLI", () => {
     // Stub `codex` so the version probe in installCodexHooks sees a build
     // that supports hooks.json; real `claude` / `codex` still fail cleanly.
     const stubDir = mkdtempSync(join(tmpdir(), "recall-phase8-stub-"));
-    writeFileSync(join(stubDir, "codex"), `#!/usr/bin/env bash\necho "codex-cli 0.122.0"\n`);
+    writeFileSync(join(stubDir, "codex"), `#!/usr/bin/env bash\necho "codex-cli 0.174.0"\n`);
     chmodSync(join(stubDir, "codex"), 0o755);
     process.env.PATH = `${stubDir}:/usr/bin:/bin`;
 
@@ -52,7 +52,7 @@ describe("phase 8 setup uninstall CLI", () => {
     });
 
     expect(readFileSync(join(cwd, ".claude", "settings.json"), "utf-8")).toContain("recall:managed:claude-code");
-    expect(readFileSync(join(cwd, ".codex", "config.toml"), "utf-8")).toContain("codex_hooks = true");
+    expect(readFileSync(join(cwd, ".codex", "config.toml"), "utf-8")).toMatch(/^hooks = true/m);
     expect(readFileSync(join(cwd, ".codex", "hooks.json"), "utf-8")).toContain("recall:managed:codex");
 
     const logs: string[] = [];
@@ -87,7 +87,7 @@ describe("phase 8 setup uninstall CLI", () => {
     expect(errors).toEqual([]);
     expect(logs.some((line) => line.includes("hooks:"))).toBe(true);
     expect(readFileSync(join(cwd, ".claude", "settings.json"), "utf-8")).not.toContain("recall:managed:claude-code");
-    expect(readFileSync(join(cwd, ".codex", "config.toml"), "utf-8")).not.toContain("codex_hooks = true");
+    expect(readFileSync(join(cwd, ".codex", "config.toml"), "utf-8")).not.toMatch(/^hooks = true/m);
     const codexHooks = join(cwd, ".codex", "hooks.json");
     if (existsSync(codexHooks)) {
       expect(readFileSync(codexHooks, "utf-8")).not.toContain("recall:managed:codex");

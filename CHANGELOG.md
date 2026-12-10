@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- `recall setup` now writes the Codex hooks feature flag as `hooks = true`.
+  Codex 0.137 renamed it from `codex_hooks`, and Codex 0.174 reports the old
+  name as a deprecation error item on every run, which tools that parse Codex's
+  JSON output can mistake for a failure. Setup also renames an existing
+  `codex_hooks = true` line in place. Only a Codex CLI older than 0.137 still
+  gets the old name, because it does not understand the new one.
+
 ## 2.0.27 - 2026-12-08
 
 - The daemon no longer stops answering for about a minute after each cleanup

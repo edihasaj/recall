@@ -4,17 +4,20 @@ import type { CodexHookInstallOptions } from "./codex-command.js";
 
 // Codex CLI version probe.
 //
-// hooks.json + [features].codex_hooks only work from a minimum Codex CLI
+// hooks.json + [features].hooks (legacy codex_hooks) only work from a minimum Codex CLI
 // version up; below it we fall back to the legacy notify bridge. This module
 // answers "does this CLI support hooks.json?" for the installer.
 
-// Minimum Codex CLI version that supports the hooks.json + [features].codex_hooks
+// Minimum Codex CLI version that supports the hooks.json + [features].hooks
 // flow we target in installCodexHooks. Below this we fall back to the legacy
 // notify bridge so memory capture still works on older CLIs.
 //
 // Override at call time by passing options.minCodexHooksVersion, or at runtime
 // via RECALL_CODEX_HOOKS_MIN_VERSION for users who have forked/patched their CLI.
 const DEFAULT_MIN_CODEX_HOOKS_VERSION = "0.115.0";
+
+// First Codex CLI that reads `[features].hooks`; older ones only know `codex_hooks`.
+export const CODEX_HOOKS_FLAG_RENAME_VERSION = "0.137.0";
 
 export interface CodexCapability {
   hooks_json: boolean;
