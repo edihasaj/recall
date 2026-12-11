@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 2.0.30 - 2026-12-11
+
 - The stdio MCP server no longer opens SQLite before answering the MCP
   handshake. `initDb()` can wait up to 15 seconds per step behind the daemon's
   maintenance write lock, a large WAL checkpoint, or migrations, and Codex
