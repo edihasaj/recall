@@ -4,6 +4,9 @@ import type { RecallDb } from "../db/client.js";
 import { historySnippetEmbeddings, historySnippets } from "../db/schema.js";
 import type { EmbeddingConfig, HistorySnippet } from "../types.js";
 import { generateEmbedding, generateEmbeddings, loadEmbeddingConfigFromEnv, projectEmbeddingToIndex } from "../embeddings/embeddings.js";
+import { isLexicalFirst } from "../embeddings/retrieval-mode.js";
+import { hasMeaningfulPlainFtsTerms } from "../vector/sqlite-fts.js";
+import { containsGeneratedHistory } from "../capture/provenance.js";
 import { resolveProvider } from "../embeddings/providers/index.js";
 import { processInResponsiveBatches } from "../embeddings/responsive-batches.js";
 import {
@@ -22,6 +25,13 @@ import {
 
 type HistorySnippetRow = typeof historySnippets.$inferSelect;
 type HistorySnippetEmbeddingRow = typeof historySnippetEmbeddings.$inferSelect;
+
+const INJECTABLE_HISTORY_KINDS = new Set([
+  "decision_summary",
+  "correction_summary",
+  "review_summary",
+  "repo_synthesis",
+]);
 
 function hashText(text: string) {
   return createHash("sha256").update(text).digest("hex");
@@ -250,16 +260,56 @@ function lexicalRankToScore(rank: number, position: number) {
   return 1 / (1 + safeRank + position);
 }
 
+function lexicalFirstScore(rank: number, position: number) {
+  const safeRank = Number.isFinite(rank) ? -Math.abs(rank) : -(position + 1);
+  return (-safeRank) / (1 - safeRank);
+}
+
 export async function searchHistorySnippets(
   db: RecallDb,
   query: string,
   options: { repo?: string; limit?: number } = {},
 ) {
   const limit = options.limit ?? 10;
-  const lexicalMatches = searchHistoryFtsIndex(db, query, {
-    repo: options.repo,
-    limit: Math.max(limit * 2, 20),
-  });
+  const lexicalFirst = isLexicalFirst();
+  const repoRows = db.select().from(historySnippets).all()
+    .filter((row) => !options.repo || row.repo === options.repo);
+  // Query-driven history permits session snippets, but never generated text or
+  // kinds the compiler discards after retrieval.
+  const eligibleRows = lexicalFirst
+    ? repoRows.filter((row) => INJECTABLE_HISTORY_KINDS.has(row.kind) && !containsGeneratedHistory(row.text))
+    : repoRows;
+  const rowsById = new Map(eligibleRows.map((row) => [row.id, row]));
+  if (lexicalFirst && (rowsById.size === 0 || !hasMeaningfulPlainFtsTerms(query))) return [];
+  let lexicalMatches: Array<{ snippet_id: string; lexical_rank: number }>;
+  try {
+    lexicalMatches = searchHistoryFtsIndex(db, query, {
+      repo: options.repo,
+      limit: Math.max(limit * 2, 20),
+      mode: lexicalFirst ? "or" : undefined,
+      queryStrategy: lexicalFirst ? "plain" : undefined,
+      snippetIds: lexicalFirst ? [...rowsById.keys()] : undefined,
+    });
+  } catch (error) {
+    if (!lexicalFirst) throw error;
+    lexicalMatches = [];
+  }
+
+  if (lexicalFirst && lexicalMatches.length > 0) {
+    const lexical = lexicalMatches.flatMap((match, position) => {
+      const row = rowsById.get(match.snippet_id);
+      if (!row) return [];
+      const lexicalScore = lexicalFirstScore(match.lexical_rank, position);
+      return [{
+        snippet: rowToHistorySnippet(row),
+        score: lexicalScore,
+        similarity: 0,
+        lexical_score: lexicalScore,
+        acceptance: "lexical" as const,
+      }];
+    }).slice(0, limit);
+    if (lexical.length > 0) return lexical;
+  }
 
   const config = loadEmbeddingConfigFromEnv();
   const vectorMatches = config
@@ -269,18 +319,16 @@ export async function searchHistorySnippets(
       ), {
         repo: options.repo,
         limit: Math.max(limit * 2, 20),
+        snippetIds: lexicalFirst ? [...rowsById.keys()] : undefined,
       })
     : [];
-
-  const rowsById = new Map(
-    db.select().from(historySnippets).all().map((row) => [row.id, row]),
-  );
 
   const merged = new Map<string, {
     snippet: HistorySnippet;
     score: number;
     similarity: number;
     lexical_score: number;
+    acceptance?: "lexical";
   }>();
 
   for (let i = 0; i < lexicalMatches.length; i++) {

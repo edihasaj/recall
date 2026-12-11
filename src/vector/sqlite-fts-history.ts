@@ -6,6 +6,7 @@ import { BACKGROUND_INDEX_BATCH_SIZE, processInResponsiveBatches } from "../embe
 
 const FTS_HISTORY_INDEX = "fts_history_index";
 const FTS_TOKENIZER = `porter unicode61 remove_diacritics 2`;
+const PLAIN_TOKEN_RE = /[\p{L}\p{N}]+/gu;
 
 function getSqlite(db: RecallDb) {
   return db.$client;
@@ -168,7 +169,7 @@ function emitToken(token: string, prefixDisabled: boolean): string {
     : `"${token}"`;
 }
 
-function buildFtsQuery(query: string) {
+function buildFtsQuery(query: string, mode?: "and" | "or") {
   const tokens = query
     .match(/[A-Za-z0-9_.:/-]+/g)
     ?.map((token) => token.replace(/"/g, '""'))
@@ -185,19 +186,46 @@ function buildFtsQuery(query: string) {
       const alts = syns.map((s) => emitToken(s, prefixDisabled));
       return `(${[base, ...alts].join(" OR ")})`;
     })
-    .join(" AND ");
+    .join(mode === "or" ? " OR " : " AND ");
+}
+
+function buildPlainFtsQuery(query: string) {
+  const seen = new Set<string>();
+  const terms: string[] = [];
+  for (const match of query.matchAll(PLAIN_TOKEN_RE)) {
+    const token = match[0];
+    const key = token.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    terms.push(`"${token.replace(/"/g, '""')}"`);
+  }
+  return terms.length > 0 ? terms.join(" OR ") : null;
 }
 
 export function searchHistoryFtsIndex(
   db: RecallDb,
   query: string,
-  options: { repo?: string; limit?: number } = {},
+  options: {
+    repo?: string;
+    limit?: number;
+    mode?: "and" | "or";
+    queryStrategy?: "expanded" | "plain";
+    snippetIds?: readonly string[];
+  } = {},
 ): Array<{ snippet_id: string; lexical_rank: number }> {
   ensureHistoryFtsIndex(db);
-  const ftsQuery = buildFtsQuery(query);
+  const ftsQuery = options.queryStrategy === "plain"
+    ? buildPlainFtsQuery(query)
+    : buildFtsQuery(query, options.mode);
   if (!ftsQuery) return [];
+  if (options.snippetIds?.length === 0) return [];
   const sqlite = getSqlite(db);
   const limit = options.limit ?? 10;
+  const allowlistJson = options.snippetIds ? JSON.stringify([...options.snippetIds]) : null;
+  const idClause = allowlistJson === null ? "" : " and snippet_id in (select value from json_each(?))";
+  const params = options.repo
+    ? [ftsQuery, options.repo, ...(allowlistJson === null ? [] : [allowlistJson]), limit]
+    : [ftsQuery, ...(allowlistJson === null ? [] : [allowlistJson]), limit];
 
   if (options.repo) {
     return sqlite.prepare(`
@@ -205,16 +233,18 @@ export function searchHistoryFtsIndex(
       from ${FTS_HISTORY_INDEX}
       where ${FTS_HISTORY_INDEX} match ?
         and repo = ?
+        ${idClause}
       order by lexical_rank
       limit ?
-    `).all(ftsQuery, options.repo, limit) as Array<{ snippet_id: string; lexical_rank: number }>;
+    `).all(...params) as Array<{ snippet_id: string; lexical_rank: number }>;
   }
 
   return sqlite.prepare(`
     select snippet_id, bm25(${FTS_HISTORY_INDEX}) as lexical_rank
     from ${FTS_HISTORY_INDEX}
     where ${FTS_HISTORY_INDEX} match ?
+      ${idClause}
     order by lexical_rank
     limit ?
-  `).all(ftsQuery, limit) as Array<{ snippet_id: string; lexical_rank: number }>;
+  `).all(...params) as Array<{ snippet_id: string; lexical_rank: number }>;
 }

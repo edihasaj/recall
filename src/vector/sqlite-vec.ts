@@ -296,7 +296,7 @@ export function verifyMemoryVecIndex(
 export function searchMemoryVecIndex(
   db: RecallDb,
   queryEmbedding: Float32Array,
-  options: { repo?: string; limit?: number } = {},
+  options: { repo?: string; limit?: number; memoryIds?: readonly string[] } = {},
 ): Array<{ memory_id: string; distance: number }> {
   ensureSqliteVecLoaded(db);
 
@@ -307,6 +307,13 @@ export function searchMemoryVecIndex(
   if (!exists) return [];
 
   const limit = options.limit ?? 10;
+  if (options.memoryIds?.length === 0) return [];
+  // A single bound JSON array, expanded by json_each, replaces one placeholder
+  // per authorized id. The filter is applied before the KNN top-k, so ineligible
+  // neighbours cannot consume the k slots that eligible rows still need.
+  const allowlistJson = options.memoryIds ? JSON.stringify([...options.memoryIds]) : null;
+  const idClause = allowlistJson === null ? "" : ` and rowid in (select rowid from ${VEC_MEMORY_INDEX} where memory_id in (select value from json_each(?)))`;
+
   if (options.repo) {
     return sqlite.prepare(`
       select memory_id, distance
@@ -314,8 +321,9 @@ export function searchMemoryVecIndex(
       where embedding match ?
         and k = ?
         and repo = ?
+        ${idClause}
       order by distance
-    `).all(queryEmbedding, limit, options.repo) as Array<{ memory_id: string; distance: number }>;
+    `).all(queryEmbedding, limit, options.repo, ...(allowlistJson === null ? [] : [allowlistJson])) as Array<{ memory_id: string; distance: number }>;
   }
 
   return sqlite.prepare(`
@@ -323,6 +331,7 @@ export function searchMemoryVecIndex(
     from ${VEC_MEMORY_INDEX}
     where embedding match ?
       and k = ?
+      ${idClause}
     order by distance
-  `).all(queryEmbedding, limit) as Array<{ memory_id: string; distance: number }>;
+  `).all(queryEmbedding, limit, ...(allowlistJson === null ? [] : [allowlistJson])) as Array<{ memory_id: string; distance: number }>;
 }

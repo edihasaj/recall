@@ -1030,7 +1030,7 @@ describe("compiler", () => {
 
     const result = await compileContextHybrid(db, {
       repo: "test/repo",
-      query_text: "node package manager",
+      query_text: "package manager",
       embedding_config: null,
     });
 

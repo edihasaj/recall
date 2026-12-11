@@ -425,7 +425,8 @@ and conversational-haystack workloads.
 | `RECALL_RRF_VEC_WEIGHT` | `1` | Multiplier on the vec arm's RRF contribution. |
 | `RECALL_LEX_WEIGHT` | `0.35` | Weighted-sum mode only. |
 | `RECALL_VEC_WEIGHT` | `0.65` | Weighted-sum mode only. |
-| `RECALL_FTS_MODE` | `and` | `or` switches the FTS query joiner — better for natural-language queries where AND-of-terms is too strict. |
+| `RECALL_RETRIEVAL_MODE` | `hybrid` | Set to `lexical-first` for the Tencent-style opt-in experiment: query the authorized FTS corpus first with literal Unicode OR terms and accept its BM25 order without loading an embedding model. A lexical miss falls back to the existing hybrid semantic path. Unset or invalid values keep `hybrid`. |
+| `RECALL_FTS_MODE` | `and` for standalone FTS; `or` inside hybrid search | Hybrid retrieval gathers lexical candidates with OR by default, then requires 60% weighted substantive-query coverage or strong vector evidence before returning a result. Set `and` to keep hybrid candidate collection strict. Standalone FTS consumers retain their AND default. |
 | `RECALL_FTS_PREFIX` | `true` | Set to `false` to disable FTS5 prefix matching on tokens ≥4 chars. |
 | `RECALL_SYNONYMS` | `true` | Set to `false` to skip query-time synonym expansion. |
 | `RECALL_SYNONYMS_PATH` | unset | Optional path to a JSON file with `{ "groups": [["a","b",...], ...] }` to extend the bundled English dictionary. |
@@ -443,6 +444,18 @@ and conversational-haystack workloads.
 | `RECALL_RELEVANCE_LLM_TIMEOUT_MS` | `8000` | Time budget for that call; on expiry the local decision stands. Keep it under the prompt hook's daemon wait (`RECALL_HOOK_DAEMON_TIMEOUT_MS`, 15000). |
 | `RECALL_RERANK_FTS_MODE` | `or` | Keyword-arm join while re-ranking. `or` lets any shared word make a memory a candidate (notes carry the words a request uses); the re-ranker then decides. At 1,000 memories it took the right memory's share of the top 50 from 66% to 88%. |
 | `RECALL_RERANK_CANDIDATE_MIN_SIM` | `0` | Vector-similarity floor for candidates while re-ranking is on. The normal floor (`RECALL_SIMILARITY_THRESHOLD`, 0.8) would drop memories that matter without sharing words with the query before the re-ranker sees them. |
+
+Offline query relevance ignores grammatical question and imperative filler
+(`what`, `does`, `where`, `always`, and similar words) without changing the
+correction/dedup matcher. Every remaining query term stays in the coverage denominator; weights are
+computed from document frequency in the already-authorized memory set,
+including each memory's `Affects` note. A shared project or entity name alone
+therefore cannot answer an unknown-property question. The fixed local coverage
+gate is 0.60. A vector result may also pass at the configured semantic floor.
+Exact version, numeric, and one-letter identifiers remain distinct in this
+query-only calculation, so `ES2022`, `2`, and `R` remain in the coverage denominator.
+The optional reranker still uses its model cutoff; failed or malformed reranker
+scores fall back to the conservative local gate.
 
 Local model packages may declare `recall_rerank_companion_ratio` in
 `config.json`, a number from 0 to 1 (default 0). A query-driven companion must

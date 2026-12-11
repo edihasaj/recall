@@ -23,15 +23,19 @@ import {
 import {
   rebuildMemoryFtsIndex,
   rebuildMemoryFtsIndexResponsive,
+  hasMeaningfulPlainFtsTerms,
   searchMemoryFtsIndex,
   syncMemoryFtsIndex,
   verifyMemoryFtsIndex,
 } from "../vector/sqlite-fts.js";
 import { generateHydeText } from "./hyde.js";
-import { isRerankerEnabled, rerankCandidateMinSimilarity, rerankerTopK, rerankFtsMode, rerankPairs } from "./reranker.js";
+import { isRerankerEnabled, rerankCandidateMinSimilarity, rerankFtsMode, rerankMinScore, rerankerTopK, rerankPairs } from "./reranker.js";
 import { retrievalText } from "../models/retrieval-text.js";
 import { rowToMemory } from "../models/memory-row.js";
 import { processInResponsiveBatches } from "./responsive-batches.js";
+import { createRetrievalRelevanceEvaluator, type RetrievalRelevanceEvaluator } from "../text/retrieval-relevance.js";
+import { isLexicalFirst } from "./retrieval-mode.js";
+import { observeEmbedding } from "./embedding-observer.js";
 
 type MemoryRow = typeof memories.$inferSelect;
 type MemoryEmbeddingRow = typeof memoryEmbeddings.$inferSelect;
@@ -240,6 +244,7 @@ export async function generateEmbedding(
   config: EmbeddingConfig,
   purpose: EmbeddingPurpose = "document",
 ): Promise<Float32Array> {
+  observeEmbedding({ type: "dispatch", purpose, count: 1 });
   return resolveProvider(config).embed(text, purpose);
 }
 
@@ -251,6 +256,7 @@ export async function generateEmbeddings(
   purpose: EmbeddingPurpose = "document",
 ): Promise<Float32Array[]> {
   if (texts.length === 0) return [];
+  observeEmbedding({ type: "dispatch", purpose, count: texts.length });
   return resolveProvider(config).embedBatch(texts, purpose);
 }
 
@@ -537,6 +543,12 @@ function lexicalRankToScore(rank: number, position: number): number {
   return 1 / (1 + safeRank + position);
 }
 
+/** BM25 is negative in SQLite FTS5; map increasingly negative ranks to (0, 1). */
+function lexicalFirstScore(rank: number, position: number): number {
+  const safeRank = Number.isFinite(rank) ? -Math.abs(rank) : -(position + 1);
+  return (-safeRank) / (1 - safeRank);
+}
+
 const DEFAULT_LEX_WEIGHT = 0.35;
 const DEFAULT_VEC_WEIGHT = 0.65;
 const DEFAULT_RRF_K = 60;
@@ -559,41 +571,122 @@ export async function hybridSearch(
   db: RecallDb,
   query: string,
   config: EmbeddingConfig | null,
-  options: { repo?: string; limit?: number } = {},
+  options: {
+    repo?: string;
+    limit?: number;
+    /** Restrict retrieval before candidate ranking and reranking. */
+    eligibleIds?: readonly string[];
+    /** Reuses the compiler's authorized-corpus relevance calculation. */
+    relevanceEvaluator?: RetrievalRelevanceEvaluator;
+    /** Number of authorized memories for a size-aware reranker cutoff. */
+    relevanceCorpusSize?: number;
+    /** Internal compiler path: preserve broad eligible candidates for an LLM judge. */
+    deferRelevanceGate?: boolean;
+  } = {},
 ): Promise<Array<{
   memory: MemoryItem;
   score: number;
   similarity: number;
   lexical_score: number;
+  /** Which retrieval arm accepted this candidate before compiler policy runs. */
+  acceptance?: "lexical" | "semantic";
   /** Ordered and scored by the cross-encoder, which read the query and memory together. */
   reranked?: boolean;
 }>> {
   const limit = options.limit ?? 10;
-  // Without a re-ranker the similarity floor is the relevance check, so it is
-  // high. With one, the floor only bounds the candidate pool: a memory that
-  // matters without sharing words sits well below it, and the re-ranker makes
-  // the relevance call instead.
+  const lexicalFirst = isLexicalFirst();
+  // Do not warm a model merely to search an authorization-empty corpus or a
+  // prompt which has no searchable literal terms.
+  if (options.eligibleIds?.length === 0 || (lexicalFirst && !hasMeaningfulPlainFtsTerms(query))) {
+    if (lexicalFirst) observeEmbedding({ type: "retrieval_branch", branch: "empty" });
+    return [];
+  }
   const reranking = isRerankerEnabled();
-  const minSimilarity = !config
-    ? null
-    : reranking
-      ? rerankCandidateMinSimilarity()
-      : Math.max(config.similarity_threshold, MIN_HYBRID_VECTOR_SIMILARITY);
+  const candidateMinSimilarity = reranking ? rerankCandidateMinSimilarity() : null;
+  // Candidate collection remains broad. The relevance decision is applied to
+  // the merged candidates below, so neither FTS nor vector rank can promote a
+  // partial term match merely because it appeared early in an arm.
+  const semanticAcceptanceThreshold = config
+    ? Math.max(config.similarity_threshold, MIN_HYBRID_VECTOR_SIMILARITY)
+    : null;
 
   // Pull a wider window (10x final limit, min 50) into each arm so RRF has
   // enough headroom to recombine. Old code pulled 2x/min-20 which starves the
   // fusion for natural-language queries where the right answer often sits at
   // rank 8–15 in one arm.
   const armLimit = Math.max(limit * 10, 50);
-  const lexicalMatches = searchMemoryFtsIndex(db, query, {
-    repo: options.repo,
-    limit: armLimit,
-    // With a re-ranker the lexical arm only gathers candidates, so any shared
-    // word should count: notes carry the words a request uses, and the AND
-    // join (every term must match) admitted the right memory to the top 50
-    // in 66% of benchmark requests at 1,000 memories against 88% with OR.
-    mode: reranking ? rerankFtsMode() : undefined,
-  });
+  let lexicalMatches: Array<{ memory_id: string; lexical_rank: number }>;
+  try {
+    lexicalMatches = searchMemoryFtsIndex(db, query, {
+      repo: options.repo,
+      limit: armLimit,
+      // Hybrid retrieval benefits from a broad lexical candidate pool. Keep the
+      // standalone FTS default untouched, and honour an explicit AND override.
+      mode: process.env.RECALL_FTS_MODE === "and" || (reranking && rerankFtsMode() === "and")
+        ? "and"
+        : "or",
+      queryStrategy: lexicalFirst ? "plain" : undefined,
+      memoryIds: options.eligibleIds,
+    });
+  } catch (error) {
+    if (!lexicalFirst) throw error;
+    observeEmbedding({ type: "retrieval_branch", branch: "error" });
+    lexicalMatches = [];
+  }
+
+  if (lexicalFirst && lexicalMatches.length > 0) {
+    const ids = lexicalMatches.map((match) => match.memory_id);
+    const rowsById = new Map(
+      db.select().from(memories).where(inArray(memories.id, ids)).all().map((row) => [row.id, row]),
+    );
+    const accepted = lexicalMatches.flatMap((match, position) => {
+      const row = rowsById.get(match.memory_id);
+      if (!row || !shouldEmbedMemory(row)) return [];
+      const score = lexicalFirstScore(match.lexical_rank, position);
+      return [{
+        memory: rowToMemory(row),
+        score,
+        similarity: 0,
+        lexical_score: score,
+        acceptance: "lexical" as const,
+      }];
+    }).slice(0, reranking ? rerankerTopK() : limit);
+    if (accepted.length > 0) {
+      observeEmbedding({ type: "retrieval_branch", branch: "lexicalAccepted" });
+      // Explicit graders remain authoritative. On a failed or malformed
+      // result, retain the authorized raw-BM25 lexical prototype result.
+      if (reranking) {
+        try {
+          const scores = await rerankPairs(
+            query,
+            accepted.map((candidate) => retrievalText(candidate.memory)),
+          );
+          if (
+            scores.length !== accepted.length ||
+            scores.some((score) => !Number.isFinite(score) || score < 0 || score > 1)
+          ) {
+            throw new Error("Reranker returned invalid relevance scores");
+          }
+          const rescored = accepted
+            .map((candidate, index) => ({ ...candidate, score: scores[index] ?? 0, reranked: true }))
+            .sort((a, b) => b.score - a.score);
+          const rerankCorpusSize = options.relevanceCorpusSize ?? db.select().from(memories)
+            .all()
+            .filter((row) => shouldEmbedMemory(row))
+            .filter((row) => !options.repo || row.repo === options.repo)
+            .filter((row) => !options.eligibleIds || options.eligibleIds.includes(row.id)).length;
+          return (options.deferRelevanceGate
+            ? rescored
+            : rescored.filter((candidate) => candidate.score >= rerankMinScore(rerankCorpusSize))
+          ).slice(0, limit);
+        } catch {
+          // A grader is optional; BM25 is the declared lexical fallback.
+        }
+      }
+      return accepted.slice(0, limit);
+    }
+  }
+  if (lexicalFirst) observeEmbedding({ type: "retrieval_branch", branch: "semanticFallback" });
   // HyDE: if enabled and the query looks like a chat question, embed a
   // 1-sentence hypothetical answer instead of the question itself. Lex arm
   // keeps the original query (still want the original terms in BM25).
@@ -606,7 +699,7 @@ export async function hybridSearch(
           await generateEmbedding(vecEmbedQuery, config, "query"),
           resolveProvider(config).metadata().index_dimensions,
         ),
-        { repo: options.repo, limit: armLimit },
+        { repo: options.repo, limit: armLimit, memoryIds: options.eligibleIds },
       )
     : [];
 
@@ -660,8 +753,7 @@ export async function hybridSearch(
     if (!row || !shouldEmbedMemory(row)) continue;
 
     const similarity = Math.max(0, 1 - match.distance);
-    if (minSimilarity !== null && similarity < minSimilarity) continue;
-
+    if (candidateMinSimilarity !== null && similarity < candidateMinSimilarity) continue;
     const existing = merged.get(match.memory_id);
     const vecContribution =
       fusionMode === "rrf" ? (rrfVecW / (rrfK + i + 1)) : similarity * vecW;
@@ -679,6 +771,25 @@ export async function hybridSearch(
   }
 
   const sorted = [...merged.values()].sort((a, b) => b.score - a.score);
+  const eligibleIds = options.eligibleIds ? new Set(options.eligibleIds) : null;
+  const relevanceFor = options.relevanceEvaluator ?? createRetrievalRelevanceEvaluator(
+    query,
+    db.select().from(memories)
+      .all()
+      .filter((row) => shouldEmbedMemory(row))
+      .filter((row) => !options.repo || row.repo === options.repo)
+      .filter((row) => !eligibleIds || eligibleIds.has(row.id))
+      .map((row) => retrievalText(rowToMemory(row))),
+  );
+  const relevanceCorpusSize = options.relevanceCorpusSize ?? db.select().from(memories)
+    .all()
+    .filter((row) => shouldEmbedMemory(row))
+    .filter((row) => !options.repo || row.repo === options.repo)
+    .filter((row) => !eligibleIds || eligibleIds.has(row.id)).length;
+  const passesConservativeGate = (candidate: typeof sorted[number]) => (
+    relevanceFor(retrievalText(candidate.memory)).coverage >= 0.6 ||
+    (semanticAcceptanceThreshold !== null && candidate.similarity >= semanticAcceptanceThreshold)
+  );
 
   // Cross-encoder re-rank: pull a wider window (default top-50), score each
   // (query, doc) pair jointly, then keep the limit-N best. Skip silently on
@@ -693,16 +804,33 @@ export async function hybridSearch(
         query,
         candidates.map((c) => retrievalText(c.memory)),
       );
+      if (
+        scores.length !== candidates.length ||
+        scores.some((score) => !Number.isFinite(score) || score < 0 || score > 1)
+      ) {
+        throw new Error("Reranker returned invalid relevance scores");
+      }
       const rescored = candidates
         .map((c, i) => ({ ...c, score: scores[i] ?? 0, reranked: true }))
         .sort((a, b) => b.score - a.score);
-      return rescored.slice(0, limit);
+      // A connected judge can replace the local relevance gate, so it gets a
+      // bounded re-ranked pool. With no judge, the reranker cutoff remains
+      // final and prevents a low model score from being injected.
+      return (options.deferRelevanceGate
+        ? rescored
+        : rescored.filter((candidate) => candidate.score >= rerankMinScore(relevanceCorpusSize))
+      ).slice(0, limit);
     } catch {
-      // Fall through to the un-reranked fused order.
+      // A failed or malformed reranker must not release its broad candidate
+      // pool. Fall back to the deterministic local relevance gate.
     }
   }
 
-  return sorted.slice(0, limit);
+  // The connected judge must see a bounded broad pool so a valid grade can
+  // replace this local gate. A successful reranker above has already enforced
+  // its own cutoff; on reranker failure the compiler reapplies this gate when
+  // the judge has no answer.
+  return (options.deferRelevanceGate ? sorted : sorted.filter(passesConservativeGate)).slice(0, limit);
 }
 
 // --- Cosine similarity ---

@@ -49,6 +49,58 @@ function expandTokenWithSynonyms(
   return `(${[base, ...alts].join(" OR ")})`;
 }
 
+/**
+ * Which tokeniser/DSL a lexical query uses.
+ *
+ * `expanded` (default) is the shipped builder: stemmed phrases, prefix
+ * wildcards for identifier-like tokens, synonym groups, and AND/OR joining.
+ * `plain` is the authorization-safe strategy used when a query must not gain
+ * terms it did not contain: every Unicode letter/number run becomes one
+ * quoted phrase term, deduplicated, joined with OR, no prefixes, no synonyms,
+ * and no AND override.
+ */
+export type FtsQueryStrategy = "expanded" | "plain";
+
+const PLAIN_TOKEN_RE = /[\p{L}\p{N}]+/gu;
+
+function quoteFtsPhrase(token: string) {
+  return `"${token.replace(/"/g, '""')}"`;
+}
+
+/** Plain Unicode token bag-of-words: literal terms only, OR-joined. */
+function buildPlainFtsQuery(query: string): string | null {
+  const seen = new Set<string>();
+  const terms: string[] = [];
+  for (const match of query.matchAll(PLAIN_TOKEN_RE)) {
+    const token = match[0];
+    const key = token.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    terms.push(quoteFtsPhrase(token));
+  }
+  return terms.length > 0 ? terms.join(" OR ") : null;
+}
+
+/** True when the literal Unicode token strategy has work to do. */
+export function hasPlainFtsTerms(query: string): boolean {
+  return buildPlainFtsQuery(query) !== null;
+}
+
+const RETRIEVAL_FILLER_TERMS = new Set([
+  "a", "am", "an", "are", "always", "can", "could", "did", "do", "does",
+  "explain", "for", "how", "i", "is", "it", "may", "me", "please", "should",
+  "tell", "that", "the", "this", "to", "was", "we", "were", "what", "when",
+  "where", "which", "who", "why", "will", "would", "you",
+]);
+
+/** A Unicode-safe empty-query guard which still preserves IDs and numbers. */
+export function hasMeaningfulPlainFtsTerms(query: string): boolean {
+  return [...query.matchAll(PLAIN_TOKEN_RE)].some((match) => {
+    const token = match[0];
+    return /\p{N}/u.test(token) || !RETRIEVAL_FILLER_TERMS.has(token.toLowerCase());
+  });
+}
+
 function buildFtsQuery(query: string, mode?: "and" | "or") {
   const tokens = query
     .match(/[A-Za-z0-9_.:/-]+/g)
@@ -290,14 +342,32 @@ export function verifyMemoryFtsIndex(
 export function searchMemoryFtsIndex(
   db: RecallDb,
   query: string,
-  options: { repo?: string; limit?: number; mode?: "and" | "or" } = {},
+  options: {
+    repo?: string;
+    limit?: number;
+    mode?: "and" | "or";
+    queryStrategy?: FtsQueryStrategy;
+    memoryIds?: readonly string[];
+  } = {},
 ): Array<{ memory_id: string; lexical_rank: number }> {
   ensureMemoryFtsIndex(db);
 
   const sqlite = getSqlite(db);
   const limit = options.limit ?? 10;
-  const ftsQuery = buildFtsQuery(query, options.mode);
+  const ftsQuery =
+    options.queryStrategy === "plain"
+      ? buildPlainFtsQuery(query)
+      : buildFtsQuery(query, options.mode);
   if (!ftsQuery) return [];
+  if (options.memoryIds?.length === 0) return [];
+  // One bound JSON array instead of thousands of placeholders: the allowlist
+  // is an equality filter evaluated before `limit`, so a large authorization
+  // set can neither blow the statement parameter cap nor truncate results.
+  const allowlistJson = options.memoryIds ? JSON.stringify([...options.memoryIds]) : null;
+  const idClause = allowlistJson === null ? "" : ` and memory_id in (select value from json_each(?))`;
+  const params = options.repo
+    ? [ftsQuery, options.repo, ...(allowlistJson === null ? [] : [allowlistJson]), limit]
+    : [ftsQuery, ...(allowlistJson === null ? [] : [allowlistJson]), limit];
 
   if (options.repo) {
     return sqlite.prepare(`
@@ -305,16 +375,18 @@ export function searchMemoryFtsIndex(
       from ${FTS_MEMORY_INDEX}
       where ${FTS_MEMORY_INDEX} match ?
         and repo = ?
+        ${idClause}
       order by lexical_rank
       limit ?
-    `).all(ftsQuery, options.repo, limit) as Array<{ memory_id: string; lexical_rank: number }>;
+    `).all(...params) as Array<{ memory_id: string; lexical_rank: number }>;
   }
 
   return sqlite.prepare(`
     select memory_id, bm25(${FTS_MEMORY_INDEX}) as lexical_rank
     from ${FTS_MEMORY_INDEX}
     where ${FTS_MEMORY_INDEX} match ?
+      ${idClause}
     order by lexical_rank
     limit ?
-  `).all(ftsQuery, limit) as Array<{ memory_id: string; lexical_rank: number }>;
+  `).all(...params) as Array<{ memory_id: string; lexical_rank: number }>;
 }

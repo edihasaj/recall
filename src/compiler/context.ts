@@ -11,6 +11,8 @@ import { isLlmJudgeEnabled, judgeRelevance, llmJudgeCandidates, llmJudgeMinGrade
 import { listHistorySnippets } from "../history/snippets.js";
 import { searchHistorySnippets } from "../history/retrieval.js";
 import { textMatchScore } from "../text/match.js";
+import { createRetrievalRelevanceEvaluator } from "../text/retrieval-relevance.js";
+import { retrievalText } from "../models/retrieval-text.js";
 import { hasDirectCorrectionEvidence, hasNonDurableProvenance, containsGeneratedHistory } from "../capture/provenance.js";
 import { isHighRiskRule } from "../capture/correction.js";
 import { isEphemeralTaskConstraint, isNonUserCaptureContext } from "../capture/context.js";
@@ -30,7 +32,6 @@ const DEFAULT_CONFIG: CompilerConfig = {
 // duplicates, or later filtered by path/status.
 const QUERY_RESULT_LIMIT = 8;
 const QUERY_SELECTION_LIMIT = 2;
-const QUERY_VECTOR_RELEVANCE_FLOOR = 0.7;
 const QUERY_TEXT_MATCH_FLOOR = 0.45;
 const HISTORY_VECTOR_RELEVANCE_FLOOR = 0.7;
 const HISTORY_LEXICAL_RELEVANCE_FLOOR = 0.01;
@@ -403,9 +404,24 @@ export async function compileContextHybrid(
     };
   }
 
+  // Construct the document-frequency coverage corpus only if a semantic path
+  // reaches its local gate. A lexical-first acceptance never evaluates it.
+  let localRelevance: ReturnType<typeof createRetrievalRelevanceEvaluator> | null = null;
+  const relevanceEvaluator = effectiveQuery
+    ? (text: string) => {
+      localRelevance ??= createRetrievalRelevanceEvaluator(effectiveQuery, passing.map(retrievalText));
+      return localRelevance(text);
+    }
+    : undefined;
   const retrieval = effectiveQuery
     ? await hybridSearch(db, effectiveQuery, embeddingConfig, {
-        repo: req.repo,
+        // Restrict candidates before FTS/vector ranking, reranking and the
+        // optional judge. This keeps a large ineligible corpus from crowding
+        // out path/session/global/alias-authorized memories.
+        eligibleIds: [...passingIds],
+        relevanceEvaluator,
+        relevanceCorpusSize: passing.length,
+        deferRelevanceGate: isLlmJudgeEnabled(),
         // The LLM judge (when on) can grade more candidates than the local path keeps.
         limit: isLlmJudgeEnabled() ? Math.max(QUERY_RESULT_LIMIT, llmJudgeCandidates()) : QUERY_RESULT_LIMIT,
       })
@@ -414,33 +430,6 @@ export async function compileContextHybrid(
   const retrievalById = new Map(
     retrieval.map((item) => [item.memory.id, item]),
   );
-  // With a re-ranker, every candidate comes through hybridSearch and is
-  // scored by it. Adding plain word matches here would put unscored memories
-  // (with lexical scores that outrank re-ranker probabilities) into the pack
-  // and into the LLM judge's eight slots.
-  if (effectiveQuery && !isRerankerEnabled()) {
-    for (const memory of passing) {
-      const lexical = textMatchScore(effectiveQuery, memory.text);
-      if (lexical.score < QUERY_TEXT_MATCH_FLOOR) continue;
-      const existing = retrievalById.get(memory.id);
-      retrievalById.set(
-        memory.id,
-        existing
-          ? {
-              ...existing,
-              score: Math.max(existing.score, lexical.score),
-              lexical_score: Math.max(existing.lexical_score, lexical.score),
-            }
-          : {
-              memory,
-              score: lexical.score,
-              similarity: 0,
-              lexical_score: lexical.score,
-            },
-      );
-    }
-  }
-
   // Opt-in: a connected LLM grades the top candidates; when it answers, its
   // verdict replaces the local gate. Null keeps the local decision.
   const judged = effectiveQuery
@@ -455,31 +444,21 @@ export async function compileContextHybrid(
 
   const summaries = getMemoryFeedbackSummaries(db, passing.map((m) => m.id));
   const emptySummary = { followed: 0, overridden: 0, contradicted: 0, ignored: 0, resolved: 0 };
-
   const ranked = passing
     .filter((memory) => {
       const retrievalItem = retrievalById.get(memory.id);
       if (effectiveQuery) {
         if (!retrievalItem) return false;
         if (judged) return (judged.get(memory.id) ?? 0) >= llmJudgeMinGrade();
-        // The cross-encoder judged query and memory together; a memory that
-        // matters without sharing words has low vector similarity by design,
-        // so the floor below would drop exactly what re-ranking found. It
-        // still has to clear the re-ranker's own bar.
-        // The re-ranker's verdict is final for memories it scored: its candidate
-        // pool is wide (OR keyword matches), so the lexical fallback below
-        // would let weak word overlaps through.
+        // In lexical-first mode FTS has already ranked only this compiler's
+        // authorized live corpus. Keep the prototype's BM25 acceptance while
+        // retaining confidence, scope, dedupe, budget, and feedback policy.
         if (retrievalItem.reranked) return retrievalItem.score >= rerankMinScore(passing.length);
-        const hasStrongLexicalMatch =
-          retrievalItem.lexical_score >= QUERY_TEXT_MATCH_FLOOR;
-        if (
-          embeddingConfig
-          && retrievalItem.similarity < QUERY_VECTOR_RELEVANCE_FLOOR
-          && !hasStrongLexicalMatch
-        ) {
-          return false;
-        }
-        return true;
+        if (retrievalItem.acceptance === "lexical") return true;
+        return (relevanceEvaluator?.(retrievalText(memory)).coverage ?? 0) >= 0.6 || (
+          embeddingConfig !== null &&
+          retrievalItem.similarity >= Math.max(embeddingConfig.similarity_threshold, 0.7)
+        );
       }
       if (memory.status !== "candidate") return true;
       const retrievalScore = retrievalItem?.score ?? 0;
@@ -743,6 +722,7 @@ async function selectRelevantHistory(
   });
   return results
     .filter((result) =>
+      result.acceptance === "lexical" ||
       result.lexical_score >= HISTORY_LEXICAL_RELEVANCE_FLOOR ||
       result.similarity >= HISTORY_VECTOR_RELEVANCE_FLOOR
     )

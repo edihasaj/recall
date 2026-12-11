@@ -283,7 +283,7 @@ describe("retrieval eval runner", () => {
       source: "cli",
       saved_tokens_estimate: 8,
       evidence: {
-        completion_excerpt: "Ran pytest -q before handing off.",
+        completion_excerpt: "Ran pytest -q before handoff.",
         matched_memory_text: "always run pytest -q before handoff",
       },
     });

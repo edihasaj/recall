@@ -1,6 +1,7 @@
 import { layer_norm, pipeline, type FeatureExtractionPipeline, type Tensor } from "@huggingface/transformers";
 import type { EmbeddingConfig } from "../../types.js";
 import { ensureEmbeddingCachePath } from "../cache.js";
+import { observeEmbedding } from "../embedding-observer.js";
 import type { EmbeddingPurpose, EmbeddingProvider } from "./types.js";
 
 const NOMIC_MODEL = "nomic-ai/nomic-embed-text-v1.5";
@@ -37,10 +38,19 @@ async function getExtractor(config: EmbeddingConfig): Promise<FeatureExtractionP
     provider: config.provider,
     model: getModel(config),
   });
-  extractorPromise ??= pipeline("feature-extraction", getModel(config), {
-    cache_dir: cacheDir,
-    dtype: "q8",
-  });
+  if (!extractorPromise) {
+    observeEmbedding({ type: "model_load_started" });
+    extractorPromise = pipeline("feature-extraction", getModel(config), {
+      cache_dir: cacheDir,
+      dtype: "q8",
+    });
+    try {
+      await extractorPromise;
+      observeEmbedding({ type: "model_load_completed" });
+    } catch (error) {
+      throw error;
+    }
+  }
   return extractorPromise;
 }
 
@@ -69,9 +79,11 @@ async function embedTexts(
   if (texts.length === 0) return [];
 
   const extractor = await getExtractor(config);
+  observeEmbedding({ type: "inference_started", purpose, count: texts.length });
   const rawEmbeddings = await extractor(prefixTexts(texts, purpose), {
     pooling: "mean",
   });
+  observeEmbedding({ type: "inference_completed", purpose, count: texts.length });
 
   const nativeDimensions = rawEmbeddings.dims.at(-1);
   if (!nativeDimensions) {

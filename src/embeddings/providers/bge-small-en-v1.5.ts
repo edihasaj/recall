@@ -1,6 +1,7 @@
 import { pipeline, type FeatureExtractionPipeline, type Tensor } from "@huggingface/transformers";
 import type { EmbeddingConfig } from "../../types.js";
 import { ensureEmbeddingCachePath } from "../cache.js";
+import { observeEmbedding } from "../embedding-observer.js";
 import type { EmbeddingPurpose, EmbeddingProvider } from "./types.js";
 
 const BGE_MODEL = "Xenova/bge-small-en-v1.5";
@@ -28,10 +29,19 @@ async function getExtractor(config: EmbeddingConfig): Promise<FeatureExtractionP
     provider: config.provider,
     model: getModel(config),
   });
-  extractorPromise ??= pipeline("feature-extraction", getModel(config), {
-    cache_dir: cacheDir,
-    dtype: "q8",
-  });
+  if (!extractorPromise) {
+    observeEmbedding({ type: "model_load_started" });
+    extractorPromise = pipeline("feature-extraction", getModel(config), {
+      cache_dir: cacheDir,
+      dtype: "q8",
+    });
+    try {
+      await extractorPromise;
+      observeEmbedding({ type: "model_load_completed" });
+    } catch (error) {
+      throw error;
+    }
+  }
   return extractorPromise;
 }
 
@@ -55,14 +65,17 @@ function tensorToEmbeddings(tensor: Tensor): Float32Array[] {
 async function embedTexts(
   texts: string[],
   config: EmbeddingConfig,
+  purpose: EmbeddingPurpose,
 ): Promise<Float32Array[]> {
   if (texts.length === 0) return [];
 
   const extractor = await getExtractor(config);
+  observeEmbedding({ type: "inference_started", purpose, count: texts.length });
   const embeddings = await extractor(texts, {
     pooling: "mean",
     normalize: true,
   });
+  observeEmbedding({ type: "inference_completed", purpose, count: texts.length });
 
   return tensorToEmbeddings(
     embeddings.dims.at(-1) === getDimensions(config)
@@ -73,13 +86,13 @@ async function embedTexts(
 
 export function createBgeSmallEnV15Provider(config: EmbeddingConfig): EmbeddingProvider {
   return {
-    async embed(text: string, _purpose: EmbeddingPurpose = "document"): Promise<Float32Array> {
-      const [embedding] = await embedTexts([text], config);
+    async embed(text: string, purpose: EmbeddingPurpose = "document"): Promise<Float32Array> {
+      const [embedding] = await embedTexts([text], config, purpose);
       return embedding;
     },
 
-    async embedBatch(texts: string[], _purpose: EmbeddingPurpose = "document"): Promise<Float32Array[]> {
-      return embedTexts(texts, config);
+    async embedBatch(texts: string[], purpose: EmbeddingPurpose = "document"): Promise<Float32Array[]> {
+      return embedTexts(texts, config, purpose);
     },
 
     async prepare(): Promise<void> {

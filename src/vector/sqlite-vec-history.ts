@@ -243,7 +243,7 @@ export function verifyHistoryVecIndex(
 export function searchHistoryVecIndex(
   db: RecallDb,
   queryEmbedding: Float32Array,
-  options: { repo?: string; limit?: number } = {},
+  options: { repo?: string; limit?: number; snippetIds?: readonly string[] } = {},
 ): Array<{ snippet_id: string; distance: number }> {
   ensureLoaded(db);
   const sqlite = getSqlite(db);
@@ -253,6 +253,9 @@ export function searchHistoryVecIndex(
   if (!exists) return [];
 
   const limit = options.limit ?? 10;
+  if (options.snippetIds?.length === 0) return [];
+  const allowlistJson = options.snippetIds ? JSON.stringify([...options.snippetIds]) : null;
+  const idClause = allowlistJson === null ? "" : ` and rowid in (select rowid from ${VEC_HISTORY_INDEX} where snippet_id in (select value from json_each(?)))`;
   if (options.repo) {
     return sqlite.prepare(`
       select snippet_id, distance
@@ -260,8 +263,9 @@ export function searchHistoryVecIndex(
       where embedding match ?
         and k = ?
         and repo = ?
+        ${idClause}
       order by distance
-    `).all(queryEmbedding, limit, options.repo) as Array<{ snippet_id: string; distance: number }>;
+    `).all(queryEmbedding, limit, options.repo, ...(allowlistJson === null ? [] : [allowlistJson])) as Array<{ snippet_id: string; distance: number }>;
   }
 
   return sqlite.prepare(`
@@ -269,6 +273,7 @@ export function searchHistoryVecIndex(
     from ${VEC_HISTORY_INDEX}
     where embedding match ?
       and k = ?
+        ${idClause}
     order by distance
-  `).all(queryEmbedding, limit) as Array<{ snippet_id: string; distance: number }>;
+  `).all(queryEmbedding, limit, ...(allowlistJson === null ? [] : [allowlistJson])) as Array<{ snippet_id: string; distance: number }>;
 }

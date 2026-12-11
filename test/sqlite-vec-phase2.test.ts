@@ -12,6 +12,7 @@ import {
   semanticSearch,
   verifyEmbeddings,
 } from "../src/embeddings/embeddings.js";
+import { searchMemoryVecIndex } from "../src/vector/sqlite-vec.js";
 import { createMemory, rejectMemory } from "../src/models/memory.js";
 import { installMockEmbeddingProvider } from "./helpers/mock-embedding-provider.js";
 
@@ -169,5 +170,33 @@ describe("sqlite-vec phase 2 index sync", () => {
     );
 
     void memoryA;
+  });
+
+  it("filters a sparse large authorization set before native KNN", async () => {
+    const db = freshDb();
+    delete process.env.RECALL_EMBEDDINGS_DISABLED;
+    installMockEmbeddingProvider((text) => (
+      text.includes("ineligible") ? [1, 0, 0] : [0.8, 0.6, 0]
+    ));
+    process.env.RECALL_EMBEDDING_DIMS = "3";
+    process.env.RECALL_EMBEDDING_VERSION = "test-v1";
+
+    createMemory(db, {
+      type: "rule", text: "ineligible nearest neighbour", scope: "repo", repo: "test/repo",
+      source: "user_correction", confidence: 0.8,
+    });
+    const eligible = createMemory(db, {
+      type: "rule", text: "eligible authorized neighbour", scope: "repo", repo: "test/repo",
+      source: "user_correction", confidence: 0.8,
+    });
+    await flushEmbeddingJobs();
+
+    const authorized = [eligible, ...Array.from({ length: 33_000 }, (_, index) => `absent-${index}`)];
+    expect(searchMemoryVecIndex(db, Float32Array.from([1, 0, 0]), {
+      repo: "test/repo", limit: 1, memoryIds: authorized,
+    }).map((match) => match.memory_id)).toEqual([eligible]);
+    expect(searchMemoryVecIndex(db, Float32Array.from([1, 0, 0]), {
+      repo: "test/repo", limit: 1, memoryIds: [],
+    })).toEqual([]);
   });
 });
