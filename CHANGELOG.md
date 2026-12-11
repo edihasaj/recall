@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+## 2.0.30 - 2026-12-11
+
+- The stdio MCP server no longer opens SQLite before answering the MCP
+  handshake. `initDb()` can wait up to 15 seconds per step behind the daemon's
+  maintenance write lock, a large WAL checkpoint, or migrations, and Codex
+  gives up on an MCP client whose `initialize` reply takes longer than its
+  30-second default, reporting `MCP client for recall timed out after 30
+  seconds`. The server now registers its tools and answers `initialize` and
+  `tools/list` without touching the database, and opens it on the first real
+  tool call. `recall setup` also ensures `startup_timeout_sec = 60` in the
+  `[mcp_servers.recall]` block of each Codex home's `config.toml`, because
+  `codex mcp add` has no flag for it and wipes the block on every
+  re-registration. A value you raised higher is left alone, and the HTTP
+  transport is untouched.
+
 ## 2.0.29 - 2026-12-10
 
 - Republishes 2.0.28 with a macOS app. The 2.0.28 Mac build failed because
