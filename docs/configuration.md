@@ -99,6 +99,18 @@ upstream Codex normally omits its session id.
 directory containing `bin/node` and `dist`. The launcher sets it to its own
 runtime so repair installations do not silently rewire to an older app bundle.
 
+## Codex MCP startup
+
+For the stdio transport, `recall setup` ensures `startup_timeout_sec = 60` in
+the `[mcp_servers.recall]` block of each Codex home's `config.toml` (`codex mcp
+add` has no flag for it and rewrites the block on every registration). Setup
+inserts the key when missing and raises a smaller value to 60, but leaves a
+larger value you set alone. The HTTP transport is untouched. The stdio MCP
+server opens the database lazily on the first tool call, so `initialize` and
+`tools/list` answer in milliseconds even while the daemon holds a SQLite write
+lock. The raised timeout leaves headroom for slow cold starts, such as the
+first launch after an app update.
+
 ## Runtimes without lifecycle hooks
 
 GitHub Copilot, opencode, Cursor and Windsurf expose no hook API, so nothing can observe their prompts, tool calls, or session lifecycle. `recall setup --yes` still wires them, using the two levers they do offer:

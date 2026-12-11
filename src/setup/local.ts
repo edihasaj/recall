@@ -248,4 +248,10 @@ export type {
   SetupScope,
   SetupStepResult,
 } from "./local-types.js";
-export { recallMcpUrl, registeredClaudeTransport, registeredCodexTransport } from "./local-mcp.js";
+export {
+  CODEX_MCP_STARTUP_TIMEOUT_SEC,
+  ensureCodexStartupTimeout,
+  recallMcpUrl,
+  registeredClaudeTransport,
+  registeredCodexTransport,
+} from "./local-mcp.js";

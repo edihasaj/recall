@@ -12,7 +12,44 @@ import { registerActivityTools } from "./tools/activity.js";
 import { registerMaintenanceTools } from "./tools/maintenance.js";
 import { registerGraphTools } from "./tools/graph.js";
 
-export function createRecallMcpServer(db: RecallDb = initDb()) {
+// The stdio entry point must answer `initialize` and `tools/list` before
+// SQLite opens: initDb() can wait on busy_timeout (15 s) behind the daemon's
+// maintenance, a large WAL checkpoint, or migrations, and Codex kills an MCP
+// server whose initialize reply takes over 30 s. Tool registration only
+// captures db inside handler closures (verified across temporal/memory/
+// signals/governance/activity/maintenance/graph tools), so a memoizing proxy
+// defers the open to the first real tool call.
+function lazyInitDb(): RecallDb {
+  let real: RecallDb | undefined;
+  const load = () => (real ??= initDb());
+  const handler: ProxyHandler<RecallDb> = {
+    get(_target, prop) {
+      const db = load();
+      const value = Reflect.get(db, prop, db);
+      return typeof value === "function" ? (value as (...args: unknown[]) => unknown).bind(db) : value;
+    },
+    set(_target, prop, value) {
+      return Reflect.set(load(), prop, value);
+    },
+    has(_target, prop) {
+      return Reflect.has(load(), prop);
+    },
+    ownKeys() {
+      return Reflect.ownKeys(load());
+    },
+    getOwnPropertyDescriptor(_target, prop) {
+      const desc = Reflect.getOwnPropertyDescriptor(load(), prop);
+      if (desc) desc.configurable = true;
+      return desc;
+    },
+    getPrototypeOf() {
+      return Reflect.getPrototypeOf(load());
+    },
+  };
+  return new Proxy({} as RecallDb, handler);
+}
+
+export function createRecallMcpServer(db: RecallDb = lazyInitDb()) {
   const server = new McpServer({
     name: "recall",
     version: "0.5.0",
