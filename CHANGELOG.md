@@ -10,9 +10,15 @@
   original instruction. Recall now recognizes these prompt envelopes and uses
   only the final user message from a context handoff. Workers still receive
   relevant memories. Stored memories supported only by agent-written evidence
-  stop being injected immediately. Reverting a quarantine audit entry does not
-  make a memory injectable again; explicitly confirm it or repeat the rule as
-  the user to add durable evidence. Preview the reversible cleanup with
+  stop being injected immediately. The daemon now quarantines active and
+  candidate memories with non-durable provenance on each deterministic cleanup
+  tick by demoting them to candidates, disabling automatic injection, capping
+  confidence at 0.35, and resetting repetition count; it never rejects or
+  deletes them. Each change has before and after snapshots and can be reverted
+  with `recall maintenance cleanup --revert <run-id>`. A reverted quarantine is
+  not applied again on later ticks. Reverting restores stored state but does
+  not make a memory injectable while its evidence remains non-durable; confirm
+  the rule to add durable evidence and keep it. Preview the same selection with
   `recall maintenance quarantine-generated` and persist it with `--apply`.
 - LLM defaults moved to current provider models: the direct OpenAI default is
   now `gpt-6-luna` and the Anthropic default `claude-haiku-5-5` (was

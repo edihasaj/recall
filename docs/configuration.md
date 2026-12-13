@@ -122,9 +122,14 @@ evidence consists only of generated, agent-written, task-limited, or fixed-
 reply contexts are excluded from compilation. Preview their reversible
 quarantine with
 `recall maintenance quarantine-generated`; add `--apply` to persist it.
-Reverting a quarantine audit entry restores the stored snapshot, but it does
-not make a memory injectable while its evidence remains non-durable. Explicitly
-confirm the memory or repeat the rule as the user to add durable evidence.
+The daemon also applies this quarantine automatically on each deterministic
+cleanup tick. It demotes active or candidate memories to `candidate`, disables
+`auto_inject`, caps confidence at `0.35`, and resets repetition count; it never
+rejects or deletes them. Cleanup changes have before and after snapshots and
+can be reverted with `recall maintenance cleanup --revert <run-id>`. A reverted
+quarantine is not applied again on later ticks. Reverting restores the stored
+state, but does not make a memory injectable while its evidence remains
+non-durable. Explicitly confirm the memory to add durable evidence and keep it.
 
 Doctor reports resolved and unknown outcomes together. A followed rate among
 resolved rows must not be interpreted as compliance across all sessions.

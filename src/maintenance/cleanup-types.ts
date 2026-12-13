@@ -1,5 +1,6 @@
 import type { RejectAgentAuthoredPlan } from "./agent-authored.js";
 import type { PromoteRepeatPlan } from "./promote.js";
+import type { QuarantineNonDurablePlan } from "./provenance.js";
 
 export const DEFAULT_ACTOR = "maintenance:cleanup";
 
@@ -18,7 +19,8 @@ export type CleanupActionKind =
   | "reject_test_fixture_repo"
   | "reject_invalid_scope"
   | "reject_generic_scanned_tooling"
-  | "reject_agent_authored";
+  | "reject_agent_authored"
+  | "quarantine_non_durable";
 
 export interface DedupeExactPlan {
   kind: "dedupe_exact_merge";
@@ -87,7 +89,8 @@ export type CleanupPlanItem =
   | RejectTestFixtureRepoPlan
   | RejectInvalidScopePlan
   | RejectGenericScannedToolingPlan
-  | RejectAgentAuthoredPlan;
+  | RejectAgentAuthoredPlan
+  | QuarantineNonDurablePlan;
 
 export interface CleanupReport {
   run_id: string;
@@ -106,6 +109,7 @@ export interface CleanupReport {
     invalid_scope_rejections: number;
     generic_scanned_tooling_rejections: number;
     agent_authored_rejections: number;
+    non_durable_quarantines: number;
     e2e_artifact_rejections: number;
   };
   plan: CleanupPlanItem[];

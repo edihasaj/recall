@@ -92,6 +92,19 @@ reactivation, other evidence, and sessions from another machine keep the rule.
 Each rejection is audited and reversible with
 `recall maintenance cleanup --revert <run-id>` or `reactivate`.
 
+The same cleanup tick also quarantines active or candidate memories with
+non-durable provenance, including rules supported only by agent-written
+prompts. Quarantine demotes a memory to `candidate`, disables `auto_inject`,
+caps confidence at `0.35`, and resets its repetition count; it never rejects or
+deletes the memory. A demoted memory is then treated like any other candidate,
+so a later tick can still reject it under the existing candidate rules, for
+example as a low-quality fragment. Each change is logged with before and after snapshots and
+can be restored with `recall maintenance cleanup --revert <run-id>`. A reverted
+quarantine is left alone by later cleanup ticks. Confirm a rule to add explicit
+user evidence and keep it eligible for injection. The
+`recall maintenance quarantine-generated [--apply]` command remains available
+for previewing or applying the same selection manually.
+
 ## Disposable canary
 
 The canary creates a temporary database, teaches one synthetic rule, starts a
