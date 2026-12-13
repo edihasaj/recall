@@ -291,12 +291,12 @@ export function registerMaintenanceCommands(program: Command): void {
 
   maintenanceCmd
     .command("quarantine-generated")
-    .description("Preview memories supported only by generated messages; preserve them outside injection")
+    .description("Preview memories with non-durable provenance, including generated or agent-written evidence")
     .option("--apply", "Quarantine matching memories with reversible audit snapshots")
     .action(async (opts) => {
       const { quarantineGeneratedMemories } = await import("../maintenance/provenance.js");
       const ids = quarantineGeneratedMemories(initDb(), Boolean(opts.apply));
-      console.log(JSON.stringify({ applied: Boolean(opts.apply), count: ids.length, memory_ids: ids }, null, 2));
+      console.log(JSON.stringify({ applied: Boolean(opts.apply), reason: "non-durable provenance: generated or agent-written evidence, task-limited or fixed-reply rules, or UMP source records", count: ids.length, memory_ids: ids }, null, 2));
     });
 
   maintenanceCmd

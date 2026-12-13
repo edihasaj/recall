@@ -1,5 +1,6 @@
 import type { MemoryItem } from "../types.js";
 import { isFixedReplyInstruction } from "./fixed-reply.js";
+import { isAgentAuthoredPrompt } from "./agent-authored.js";
 
 // These are transport envelopes, not natural-language intent heuristics.
 // A generated message arriving on a user-prompt hook is still generated.
@@ -25,20 +26,36 @@ export function isTaskLimitedRule(text: string): boolean {
 
 export function hasNonDurableProvenance(memory: MemoryItem): boolean {
   return isUmpSourceRecord(memory)
-    || hasOnlyGeneratedEvidence(memory)
     || isTaskLimitedRule(memory.text)
     || isFixedReplyInstruction(memory.text)
     || hasOnlyTaskLimitedEvidence(memory);
 }
 
-function hasOnlyTaskLimitedEvidence(memory: MemoryItem): boolean {
-  const contexts = memory.evidence
+function correctionEvidenceContexts(memory: MemoryItem): string[] {
+  return memory.evidence
     .filter((entry) => entry.type === "session_correction" || entry.type === "review_feedback")
     .map((entry) => entry.context?.trim())
     .filter((context): context is string => Boolean(context));
+}
+
+function hasOnlyTaskLimitedEvidence(memory: MemoryItem): boolean {
+  const contexts = correctionEvidenceContexts(memory);
   return contexts.length > 0 && contexts.every((context) =>
-    isGeneratedCaptureContext(context) || isTaskLimitedRule(context) || isFixedReplyInstruction(context),
+    isGeneratedCaptureContext(context)
+    || isAgentAuthoredPrompt(context)
+    || isTaskLimitedRule(context)
+    || isFixedReplyInstruction(context),
   );
+}
+
+export function hasOnlyGeneratedEvidence(memory: MemoryItem): boolean {
+  const contexts = correctionEvidenceContexts(memory);
+  return contexts.length > 0 && contexts.every(isGeneratedCaptureContext);
+}
+
+export function hasOnlyAgentAuthoredEvidence(memory: MemoryItem): boolean {
+  const contexts = correctionEvidenceContexts(memory);
+  return contexts.length > 0 && contexts.every(isAgentAuthoredPrompt);
 }
 
 /**
@@ -51,14 +68,6 @@ function hasOnlyTaskLimitedEvidence(memory: MemoryItem): boolean {
 export function isUmpSourceRecord(memory: MemoryItem): boolean {
   const context = memory.capture_context;
   return context != null && Object.prototype.hasOwnProperty.call(context, "ump_record");
-}
-
-export function hasOnlyGeneratedEvidence(memory: MemoryItem): boolean {
-  const contexts = memory.evidence
-    .filter((entry) => entry.type === "session_correction" || entry.type === "review_feedback")
-    .map((entry) => entry.context?.trim())
-    .filter((context): context is string => Boolean(context));
-  return contexts.length > 0 && contexts.every(isGeneratedCaptureContext);
 }
 
 export function hasDirectCorrectionEvidence(memory: MemoryItem): boolean {

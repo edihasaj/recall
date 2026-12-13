@@ -1,5 +1,6 @@
 import { eq, and, sql } from "drizzle-orm";
-import { hasNonDurableProvenance, isUmpSourceRecord } from "../capture/provenance.js";
+import { hasNonDurableProvenance, isGeneratedCaptureContext, isUmpSourceRecord } from "../capture/provenance.js";
+import { isAgentAuthoredPrompt } from "../capture/agent-authored.js";
 import type { RecallDb } from "../db/client.js";
 import { memories } from "../db/schema.js";
 import { memoryDedupeKey } from "./dedupe.js";
@@ -326,7 +327,14 @@ function hasEquivalentEvidence(
     if (entry.type !== next.type) return false;
 
     if (entry.type === "session_correction" && next.type === "session_correction") {
-      return entry.session === next.session;
+      if (entry.session !== next.session) return false;
+      const existingContext = entry.context ?? "";
+      const nextContext = next.context ?? "";
+      const existingIsNonUser = isAgentAuthoredPrompt(existingContext)
+        || isGeneratedCaptureContext(existingContext);
+      const nextIsUserAuthored = !isAgentAuthoredPrompt(nextContext)
+        && !isGeneratedCaptureContext(nextContext);
+      return !(existingIsNonUser && nextIsUserAuthored);
     }
 
     if (entry.type === "review_feedback" && next.type === "review_feedback") {

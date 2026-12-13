@@ -4,7 +4,7 @@ import type { RecallDb } from "../db/client.js";
 import { maintenanceCleanupLog, memories } from "../db/schema.js";
 import { getMemory } from "../models/memory.js";
 import { recordAuditWithSnapshot } from "../audit/trail.js";
-import { isNonUserCaptureContext } from "../capture/context.js";
+import { isNonUserCaptureContextBeforeAgentPrompts } from "../capture/context.js";
 import { DEFAULT_ACTOR, type RejectFragmentPlan } from "./cleanup-types.js";
 
 // --- rejectFragmentCandidates --------------------------------------------
@@ -129,7 +129,7 @@ function hasNonUserEvidenceContext(value: unknown): boolean {
   return value.some((item) => {
     if (!item || typeof item !== "object" || Array.isArray(item)) return false;
     const context = (item as { context?: unknown }).context;
-    return typeof context === "string" && isNonUserCaptureContext(context);
+    return typeof context === "string" && isNonUserCaptureContextBeforeAgentPrompts(context);
   });
 }
 

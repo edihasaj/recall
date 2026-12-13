@@ -17,7 +17,7 @@ export function quarantineGeneratedMemories(db: RecallDb, apply = false): string
       db.update(memories).set({ status: "candidate", auto_inject: false, confidence: Math.min(memory.confidence, 0.35), repetition_count: 0, updated_at: new Date().toISOString() })
         .where(eq(memories.id, memory.id)).run();
       recordAuditWithSnapshot(db, memory.id, "demoted", "maintenance:provenance",
-        "Quarantined: generated correction evidence or an explicitly task-limited rule.",
+        "Quarantined because the memory has non-durable provenance.",
         memory, getMemory(db, memory.id) ?? null);
     })();
     queueMemoryEmbeddingSync(db, memory.id);

@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- Prompts written by agents no longer teach Recall rules. Delegated-task
+  results, routed-worker briefs, context handoffs, agent-to-thread messages and
+  unwrapped delegation briefs arrive on the same hook as the user's own
+  messages, so their instructions were stored as the user's corrections and
+  injected into unrelated sessions, sometimes garbled into the opposite of the
+  original instruction. Recall now recognizes these prompt envelopes and uses
+  only the final user message from a context handoff. Workers still receive
+  relevant memories. Stored memories supported only by agent-written evidence
+  stop being injected immediately. Reverting a quarantine audit entry does not
+  make a memory injectable again; explicitly confirm it or repeat the rule as
+  the user to add durable evidence. Preview the reversible cleanup with
+  `recall maintenance quarantine-generated` and persist it with `--apply`.
 - LLM defaults moved to current provider models: the direct OpenAI default is
   now `gpt-6-luna` and the Anthropic default `claude-haiku-5-5` (was
   `gpt-4o-mini` / `claude-haiku-4-5-20251001`), with reasoning-model request

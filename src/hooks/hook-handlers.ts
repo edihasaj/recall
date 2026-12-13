@@ -3,6 +3,7 @@ import type { RecentToolCall } from "../agents/types.js";
 import { createActivityEvent } from "../models/activity.js";
 import { detectCorrections } from "../capture/correction.js";
 import { isGeneratedCaptureContext } from "../capture/provenance.js";
+import { agentAuthoredEnvelope, isAgentAuthoredPrompt, userAuthoredPortion } from "../capture/agent-authored.js";
 import { captureCorrectionFallback } from "../mcp/fallback.js";
 import {
   detectAndRecordRetrievalMissesSemantic,
@@ -55,8 +56,9 @@ export async function handlePromptHook(
       text: truncateText(redactSensitiveText(input.text), MAX_PROMPT_TEXT_LENGTH),
     },
   }, async () => {
+    const rawText = requireNonEmpty(input.text, "text");
     const text = truncateText(
-      redactSensitiveText(requireNonEmpty(input.text, "text")),
+      redactSensitiveText(rawText),
       MAX_PROMPT_TEXT_LENGTH,
     );
     const sessionId = input.session_id?.trim() || "hook";
@@ -90,27 +92,40 @@ export async function handlePromptHook(
     });
 
     const generated = isGeneratedCaptureContext(text);
-    const userAuthored = !generated && input.automated !== true;
-    if (userAuthored) await resolvePendingInjectionOutcomesOnPrompt(
+    const envelope = agentAuthoredEnvelope(text);
+    const handoffPortion = envelope === "t3_context_handoff" ? userAuthoredPortion(rawText) : null;
+    const captureCandidate = envelope === "t3_context_handoff" ? handoffPortion : text;
+    const captureText = captureCandidate === null
+      ? null
+      : envelope === "t3_context_handoff"
+        ? truncateText(redactSensitiveText(captureCandidate), MAX_PROMPT_TEXT_LENGTH)
+        : captureCandidate;
+    const safeCaptureText = captureText !== null
+      && !isAgentAuthoredPrompt(captureText)
+      && !isGeneratedCaptureContext(captureText)
+      ? captureText
+      : null;
+    const userAuthored = input.automated !== true && !generated && safeCaptureText !== null;
+    if (userAuthored && safeCaptureText) await resolvePendingInjectionOutcomesOnPrompt(
       db,
       sessionId,
-      text,
+      safeCaptureText,
       input.path,
       recentToolCalls,
     );
 
-    const correctionMatches = detectCorrections(text);
-    if (userAuthored && correctionMatches.length > 0) {
+    const correctionMatches = userAuthored && safeCaptureText ? detectCorrections(safeCaptureText) : [];
+    if (userAuthored && safeCaptureText && correctionMatches.length > 0) {
       await detectAndRecordRetrievalMissesSemantic(db, {
         correction_texts: correctionMatches.map((match) => match.text),
-        prompt_text: text,
+        prompt_text: safeCaptureText,
         session_id: sessionId,
         repo,
         path: input.path,
         source,
       });
       await captureCorrectionFallback(db, {
-        text,
+        text: safeCaptureText,
         repo: repo ?? undefined,
         path: input.path,
         session_id: sessionId,
