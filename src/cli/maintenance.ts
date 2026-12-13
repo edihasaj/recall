@@ -177,7 +177,7 @@ export function registerMaintenanceCommands(program: Command): void {
               "Azure setup requires --endpoint, --deployment, --api-version, and a key.\n" +
                 "Example: recall maintenance credentials set azure \\\n" +
                 "  --endpoint https://myresource.openai.azure.com \\\n" +
-                "  --deployment gpt-4o-mini \\\n" +
+                "  --deployment gpt-6-luna \\\n" +
                 "  --api-version 2024-10-21 \\\n" +
                 "  <key>",
             );

@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- LLM defaults moved to current provider models: the direct OpenAI default is
+  now `gpt-6-luna` and the Anthropic default `claude-haiku-5-5` (was
+  `gpt-4o-mini` / `claude-haiku-4-5-20251001`), with reasoning-model request
+  handling for the gpt-6 family (no `temperature`, `reasoning_effort: low`)
+  and sampling parameters omitted for `claude-opus-5-5` / `claude-sonnet-5-5`,
+  which reject them. Azure OpenAI stays as a bring-your-own provider option.
+
 ## 2.0.30 - 2026-12-11
 
 - The stdio MCP server no longer opens SQLite before answering the MCP

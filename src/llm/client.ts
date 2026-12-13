@@ -41,8 +41,8 @@ export class LlmCredentialError extends Error {}
 export class LlmRequestError extends Error {}
 
 export const DEFAULT_MODELS: Record<LlmProvider, string> = {
-  openai: "gpt-4o-mini",
-  anthropic: "claude-haiku-4-5-20251001",
+  openai: "gpt-6-luna",
+  anthropic: "claude-haiku-5-5",
   // For Azure the "model" is the deployment name, set by the user when they
   // provisioned the deployment. We leave it empty so we always fall through
   // to the deployment from AzureOpenAiConfig.
@@ -51,7 +51,14 @@ export const DEFAULT_MODELS: Record<LlmProvider, string> = {
 
 // Rough per-1M token rates ($). Kept conservative; tighten when model pricing shifts.
 // Map by exact model id; unknown models fall through to null cost (still tracked, just un-priced).
+// gpt-6 rates: OpenAI list prices; Claude 5.5 rates: Anthropic model table (both 12 Dec 2026).
 const COST_PER_M_TOKENS: Record<string, { input: number; output: number }> = {
+  "gpt-6-luna": { input: 0.10, output: 0.50 },
+  "gpt-6.1-terra": { input: 1.0, output: 5.0 },
+  "gpt-6.2-sol": { input: 2.0, output: 10.0 },
+  "claude-haiku-5-5": { input: 0.10, output: 0.50 },
+  "claude-sonnet-5-5": { input: 2.0, output: 10.0 },
+  "claude-opus-5-5": { input: 4.0, output: 20.0 },
   "gpt-4o-mini": { input: 0.15, output: 0.60 },
   "gpt-4o": { input: 2.5, output: 10.0 },
   "claude-haiku-4-5-20251001": { input: 1.0, output: 5.0 },
@@ -237,7 +244,8 @@ async function callAnthropic(
       system: input.system,
       messages: [{ role: "user", content: input.user }],
       max_tokens: input.max_output_tokens ?? 2048,
-      temperature: input.temperature ?? 0,
+      // opus-5-5 / sonnet-5-5 reject sampling parameters with HTTP 400.
+      ...(!claudeRejectsSamplingParams(model) ? { temperature: input.temperature ?? 0 } : {}),
     }),
   });
 
@@ -283,7 +291,18 @@ function computeCost(model: string, inputTokens: number, outputTokens: number): 
 
 function isReasoningModel(model: string): boolean {
   const normalized = model.trim().toLowerCase();
-  return normalized.startsWith("gpt-5") || /^o[134](?:-|$)/.test(normalized);
+  return (
+    normalized.startsWith("gpt-5") ||
+    normalized.startsWith("gpt-6") ||
+    /^o[134](?:-|$)/.test(normalized)
+  );
+}
+
+// The Claude 5-5 frontier models (opus-5-5, sonnet-5-5) reject temperature,
+// top_p and top_k with HTTP 400; sampling parameters must be omitted for them.
+function claudeRejectsSamplingParams(model: string): boolean {
+  const normalized = model.trim().toLowerCase();
+  return /^claude-(?:opus|sonnet|haiku)-5(?:-|$)/.test(normalized);
 }
 
 async function recordUsage(

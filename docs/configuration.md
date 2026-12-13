@@ -247,7 +247,7 @@ Give Recall an API key and it will run maintenance itself on a schedule, with no
    # or Azure OpenAI (deployment-scoped):
    recall maintenance credentials set azure \
      --endpoint https://myresource.openai.azure.com \
-     --deployment gpt-4o-mini \
+     --deployment gpt-6-luna \
      --api-version 2024-10-21 \
      az-...
    ```
@@ -589,7 +589,7 @@ and conversational-haystack workloads.
 | `RECALL_SYNONYMS` | `true` | Set to `false` to skip query-time synonym expansion. |
 | `RECALL_SYNONYMS_PATH` | unset | Optional path to a JSON file with `{ "groups": [["a","b",...], ...] }` to extend the bundled English dictionary. |
 | `RECALL_HYDE` | `false` | Set to `true` to embed a LLM-generated hypothetical answer instead of the question for chat-style queries. Requires a configured provider. |
-| `RECALL_HYDE_MODEL` | provider default | Override the HyDE model (e.g. `gpt-4o-mini`, `claude-haiku-4-5-20251001`). |
+| `RECALL_HYDE_MODEL` | provider default | Override the HyDE model (e.g. `gpt-6-luna`, `claude-haiku-5-5`). |
 | `RECALL_HYDE_CACHE_PATH` | unset | Persist HyDE results to a JSON file for reproducible benchmarks. |
 | `RECALL_RERANK` | `false` | Set to `true` to cross-encoder re-rank the top-50 hybrid candidates. |
 | `RECALL_RERANK_MODEL` | `Xenova/ms-marco-MiniLM-L-6-v2` | Re-ranker model: a Hugging Face id, or an absolute path to a local model directory (config, tokenizer, `onnx/model_quantized.onnx`). |
@@ -657,7 +657,8 @@ the request's memory or another memory that a hand check confirmed applies.
 The ms-marco row comes from the same benchmark scored outside Recall, with
 its best cutoff for each size. Every setup needs notes on the memories to
 find links that share no words with the request. The connected-provider setup
-costs one call per query-driven request (about $0.001 with gpt-5-mini) and
+costs one call per query-driven request (small/fast tier; exact cost
+depends on the connected provider's rate for that model) and
 adds about 4 seconds. The local relevance model adds about 0.5 to 0.8
 seconds per pack on an M2 Ultra CPU (it re-ranks the top 50 candidates;
 `RECALL_RERANK_TOP_K` lowers that), against 17 to 120 ms for default
