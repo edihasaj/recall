@@ -10,16 +10,22 @@
   original instruction. Recall now recognizes these prompt envelopes and uses
   only the final user message from a context handoff. Workers still receive
   relevant memories. Stored memories supported only by agent-written evidence
-  stop being injected immediately. The daemon now quarantines active and
-  candidate memories with non-durable provenance on each deterministic cleanup
-  tick by demoting them to candidates, disabling automatic injection, capping
-  confidence at 0.35, and resetting repetition count; it never rejects or
-  deletes them. Each change has before and after snapshots and can be reverted
-  with `recall maintenance cleanup --revert <run-id>`. A reverted quarantine is
-  not applied again on later ticks. Reverting restores stored state but does
-  not make a memory injectable while its evidence remains non-durable; confirm
-  the rule to add durable evidence and keep it. Preview the same selection with
-  `recall maintenance quarantine-generated` and persist it with `--apply`.
+  stop being injected immediately. The daemon's deterministic cleanup tick now
+  also quarantines stored user corrections whose every correction context was
+  written by an agent or generated: it demotes them to candidates, disables
+  automatic injection, caps confidence at 0.35, and resets the repetition
+  count. The quarantine itself never rejects or deletes; a demoted memory then
+  follows the ordinary candidate rules. A confirmed rule, a rule with one
+  genuine correction, imported memories and UMP source records are never
+  selected, and a memory that another cleanup action touches in the same run
+  waits for the next tick. Each change has before and after snapshots and can
+  be reverted with `recall maintenance cleanup --revert <run-id>`; a reverted
+  quarantine is not applied again automatically. Reverting restores stored
+  state but does not make a memory injectable while its evidence remains
+  non-durable; confirm the rule to add durable evidence and keep it.
+  `recall maintenance quarantine-generated [--apply]` remains the manual
+  command for every kind of non-durable provenance, and it no longer demotes
+  UMP source records.
 - LLM defaults moved to current provider models: the direct OpenAI default is
   now `gpt-6-luna` and the Anthropic default `claude-haiku-5-5` (was
   `gpt-4o-mini` / `claude-haiku-4-5-20251001`), with reasoning-model request

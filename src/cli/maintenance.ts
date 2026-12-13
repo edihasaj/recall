@@ -296,7 +296,7 @@ export function registerMaintenanceCommands(program: Command): void {
     .action(async (opts) => {
       const { quarantineGeneratedMemories } = await import("../maintenance/provenance.js");
       const ids = quarantineGeneratedMemories(initDb(), Boolean(opts.apply));
-      console.log(JSON.stringify({ applied: Boolean(opts.apply), reason: "non-durable provenance: generated or agent-written evidence, task-limited or fixed-reply rules, or UMP source records", count: ids.length, memory_ids: ids }, null, 2));
+      console.log(JSON.stringify({ applied: Boolean(opts.apply), reason: "non-durable provenance: generated or agent-written evidence, or task-limited or fixed-reply rules", count: ids.length, memory_ids: ids }, null, 2));
     });
 
   maintenanceCmd

@@ -267,8 +267,114 @@ describe("quarantine_non_durable cleanup", () => {
     expect(plan).toBeDefined();
     expect(confirmMemory(db, id)).toBe(true);
 
-    expect(applyQuarantineNonDurable(db, plan, "synthetic-run-id")).toBe(false);
+    expect(applyQuarantineNonDurable(db, plan, { runId: "synthetic-run-id" })).toBe(false);
     expect(getMemory(db, id)?.status).toBe("active");
     expect(db.select().from(maintenanceCleanupLog).all()).toEqual([]);
+  });
+
+  it("never selects a UMP source record, automatically or by hand", () => {
+    const db = freshDb();
+    const id = createMemory(db, {
+      type: "rule",
+      text: "Production hosting is the sample provider.",
+      scope: "repo",
+      repo: "fixture/quarantine",
+      source: "user_correction",
+      confidence: 0.95,
+      dedupe: false,
+      capture_context: { ump_record: null as never },
+      evidence: [{ type: "session_correction", session: "synthetic-agent-session", timestamp, context: agentContext }],
+    });
+    const before = getMemory(db, id)!;
+    expect(before.status).toBe("active");
+    expect(hasNonDurableProvenance(before)).toBe(true);
+
+    expect(planQuarantineNonDurableMemories(db, "automatic")).toEqual([]);
+    expect(planQuarantineNonDurableMemories(db, "manual")).toEqual([]);
+    expect(quarantineGeneratedMemories(db, true)).toEqual([]);
+    expect(cleanupOnly(db).counts.non_durable_quarantines).toBe(0);
+    expect(getMemory(db, id)).toMatchObject({ status: "active", confidence: 0.95 });
+  });
+
+  it("leaves imported memories and confirmed fixed-reply rules to the manual command", () => {
+    const db = freshDb();
+    const importedId = createMemory(db, {
+      type: "gotcha",
+      text: "The sample exporter needs the fixture flag to be set first.",
+      scope: "repo",
+      repo: "fixture/quarantine",
+      source: "tool_outcome",
+      confidence: 0.4,
+      dedupe: false,
+      evidence: [{
+        type: "session_correction",
+        session: "synthetic-import",
+        timestamp,
+        context: "<agent-response> synthetic import of a fixture note",
+      }],
+    });
+    const fixedReplyId = createMemory(db, {
+      type: "rule",
+      text: 'Always reply exactly "ACK_READY".',
+      scope: "repo",
+      repo: "fixture/quarantine",
+      source: "user_correction",
+      confidence: 0.55,
+      dedupe: false,
+    });
+    expect(confirmMemory(db, fixedReplyId)).toBe(true);
+    const imported = getMemory(db, importedId)!;
+    const fixedReply = getMemory(db, fixedReplyId)!;
+    expect(imported.status).toBe("candidate");
+    expect(fixedReply.status).toBe("active");
+    expect(hasNonDurableProvenance(imported)).toBe(true);
+    expect(hasNonDurableProvenance(fixedReply)).toBe(true);
+
+    const report = runDeterministicCleanup(db, { dryRun: false, only: "quarantine_non_durable" });
+
+    expect(report.plan).toEqual([]);
+    expect(getMemory(db, importedId)).toMatchObject({ status: "candidate", confidence: 0.4 });
+    expect(getMemory(db, fixedReplyId)?.status).toBe("active");
+    expect(planQuarantineNonDurableMemories(db, "manual").map((item) => item.memory_id).sort())
+      .toEqual([importedId, fixedReplyId].sort());
+  });
+
+  it("leaves a memory another action touches in the same run, so a revert restores it", () => {
+    const db = freshDb();
+    const id = createMemory(db, {
+      type: "rule",
+      text: "Always use the sample formatter or whatever.",
+      scope: "repo",
+      repo: "fixture/quarantine",
+      source: "user_correction",
+      confidence: 0.95,
+      dedupe: false,
+      evidence: [{ type: "session_correction", session: "synthetic-agent-session", timestamp, context: agentContext }],
+    });
+    expect(getMemory(db, id)?.status).toBe("active");
+    expect(planRejectFragments(db).some((item) => item.memory_id === id)).toBe(true);
+    expect(planQuarantineNonDurableMemories(db).some((item) => item.memory_id === id)).toBe(true);
+
+    const report = runDeterministicCleanup(db, { dryRun: false });
+
+    expect(report.plan.filter((item) => "memory_id" in item && item.memory_id === id).map((item) => item.kind))
+      .toEqual(["reject_fragment_candidate"]);
+    expect(report.counts.non_durable_quarantines).toBe(0);
+    expect(getMemory(db, id)?.status).toBe("rejected");
+    expect(revertCleanupRun(db, report.run_id).reverted).toBe(1);
+    expect(getMemory(db, id)).toMatchObject({ status: "active", auto_inject: true, confidence: 0.95 });
+  });
+
+  it("lets the manual command quarantine a memory whose automatic quarantine was reverted", () => {
+    const db = freshDb();
+    const id = createAgentOnlyRule(db);
+    expect(getMemory(db, id)?.status).toBe("active");
+    const report = cleanupOnly(db);
+    expect(revertCleanupRun(db, report.run_id).reverted).toBe(1);
+    expect(getMemory(db, id)?.status).toBe("active");
+
+    expect(planQuarantineNonDurableMemories(db, "automatic")).toEqual([]);
+    expect(quarantineGeneratedMemories(db, true)).toEqual([id]);
+    expect(getMemory(db, id)).toMatchObject({ status: "candidate", auto_inject: false });
   });
 });

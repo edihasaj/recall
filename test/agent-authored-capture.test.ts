@@ -114,6 +114,11 @@ describe("agent-authored prompt envelopes", () => {
 
     expect(agentAuthoredEnvelope(envelopePrompts[1]!)).toBe("routed_worker");
     expect(agentAuthoredEnvelope("[routed worker]")).toBe("routed_worker");
+    // Leading whitespace of any kind, including a non-breaking space or a
+    // byte-order mark, must not hide an envelope.
+    expect(agentAuthoredEnvelope("\u00a0[routed worker] Do this task yourself.")).toBe("routed_worker");
+    expect(agentAuthoredEnvelope("\ufeff\n\tDelegated task node:delegated-task:x")).toBe("t3_delegated_result");
+    expect(agentAuthoredEnvelope("\u2003ROLE: implementer\nDo the work yourself.")).toBe("delegation_brief");
     expect(agentAuthoredEnvelope(envelopePrompts[6]!)).toBe("delegation_brief");
     expect(isNonUserCaptureContext(envelopePrompts[1]!)).toBe(true);
 

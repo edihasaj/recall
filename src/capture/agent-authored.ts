@@ -8,23 +8,26 @@ export type AgentAuthoredEnvelope =
 // T3 may truncate an inline result after any character. Match the stable
 // transport prefix instead of validating optional titles, thread IDs, status,
 // or result text.
-const T3_DELEGATED_RESULT_RE =
-  /^[ \t\r\n]*Delegated task node:delegated-task:/;
+//
+// Every pattern below is tested against the prompt with its leading
+// whitespace removed by `trimStart`, which also covers non-breaking and other
+// Unicode spaces, so a stray leading character cannot hide an envelope.
+const T3_DELEGATED_RESULT_RE = /^Delegated task node:delegated-task:/;
 
-const ROUTED_WORKER_RE = /^[ \t\r\n]*\[routed worker\]/;
+const ROUTED_WORKER_RE = /^\[routed worker\]/;
 
-const T3_CONTEXT_HANDOFF_RE = /^[ \t\r\n]*Context handoff \(/;
+const T3_CONTEXT_HANDOFF_RE = /^Context handoff \(/;
 
 const T3_AGENT_MESSAGE_RE =
-  /^[ \t\r\n]*\[T3 Code: (?:the agent in T3 thread "|scheduled task "|this message came through T3 Code's tools,)/;
+  /^\[T3 Code: (?:the agent in T3 thread "|scheduled task "|this message came through T3 Code's tools,)/;
 
 const DELEGATION_BRIEF_MARKERS: RegExp[] = [
   /^[ \t]*(?:Repository )?Worktree:[ \t]*(?:\/|~\/)[^\r\n]*/im,
   /\bWork only there\b|\bWork only in\s+\S+/i,
   /\bDo the work yourself\b/i,
   /\bdo not start\s+(?:any\s+)?(?:agents?|subagents?|workers?)\b/i,
-  /^[ \t\r\n]*ROLE:[ \t]*(?:implementer|tester|explorer|researcher|verifier)\b/i,
-  /^[ \t\r\n]*Implement exactly the (?:spec|ticket)\b/i,
+  /^ROLE:[ \t]*(?:implementer|tester|explorer|researcher|verifier)\b/i,
+  /^Implement exactly the (?:spec|ticket)\b/i,
   /^[ \t]*(?:Owned files|Acceptance commands|Acceptance checks|Forbidden actions):/im,
 ];
 
@@ -42,7 +45,8 @@ function looksLikeDelegationBrief(text: string): boolean {
 }
 
 /** Identify stable transport envelopes used for prompts written by agents. */
-export function agentAuthoredEnvelope(text: string): AgentAuthoredEnvelope | null {
+export function agentAuthoredEnvelope(rawText: string): AgentAuthoredEnvelope | null {
+  const text = rawText.trimStart();
   if (T3_DELEGATED_RESULT_RE.test(text)) return "t3_delegated_result";
   if (ROUTED_WORKER_RE.test(text)) return "routed_worker";
   if (T3_CONTEXT_HANDOFF_RE.test(text)) return "t3_context_handoff";

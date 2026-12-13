@@ -59,6 +59,21 @@ export function hasOnlyAgentAuthoredEvidence(memory: MemoryItem): boolean {
 }
 
 /**
+ * True when a stored "user correction" was never written by the user: every
+ * correction or review context is a generated or agent-written prompt. This
+ * is narrower than `hasNonDurableProvenance`. It ignores the stored text, UMP
+ * source records and other sources, so an explicit confirmation or one genuine
+ * correction always clears it.
+ */
+export function isMisattributedCorrection(memory: MemoryItem): boolean {
+  if (memory.source !== "user_correction" || isUmpSourceRecord(memory)) return false;
+  const contexts = correctionEvidenceContexts(memory);
+  return contexts.length > 0 && contexts.every((context) =>
+    isGeneratedCaptureContext(context) || isAgentAuthoredPrompt(context),
+  );
+}
+
+/**
  * Faithful UMP writes are source assertions for the UMP query surface. They
  * are not ordinary Recall instructions, even when their native status is
  * active. A present record marker is fail-closed: an interrupted or corrupted

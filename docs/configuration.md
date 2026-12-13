@@ -122,14 +122,22 @@ evidence consists only of generated, agent-written, task-limited, or fixed-
 reply contexts are excluded from compilation. Preview their reversible
 quarantine with
 `recall maintenance quarantine-generated`; add `--apply` to persist it.
-The daemon also applies this quarantine automatically on each deterministic
-cleanup tick. It demotes active or candidate memories to `candidate`, disables
-`auto_inject`, caps confidence at `0.35`, and resets repetition count; it never
-rejects or deletes them. Cleanup changes have before and after snapshots and
-can be reverted with `recall maintenance cleanup --revert <run-id>`. A reverted
-quarantine is not applied again on later ticks. Reverting restores the stored
-state, but does not make a memory injectable while its evidence remains
-non-durable. Explicitly confirm the memory to add durable evidence and keep it.
+That manual command covers every kind of non-durable provenance except UMP
+source records, which are never demoted.
+
+The daemon applies a narrower quarantine automatically on each deterministic
+cleanup tick. It selects only stored user corrections whose every correction
+context was written by an agent or generated. A confirmed rule, a rule with one
+genuine correction, task-limited and fixed-reply rules, imported or scanned
+memories, and UMP source records are left alone. The quarantine demotes a
+memory to `candidate`, disables `auto_inject`, caps confidence at `0.35`, and
+resets repetition count. It never rejects or deletes; a demoted memory then
+follows the ordinary candidate rules. Cleanup changes have before and after
+snapshots and can be reverted with
+`recall maintenance cleanup --revert <run-id>`. A reverted quarantine is not
+applied again automatically. Reverting restores the stored state, but does not
+make a memory injectable while its evidence remains non-durable. Explicitly
+confirm the memory to add durable evidence and keep it.
 
 Doctor reports resolved and unknown outcomes together. A followed rate among
 resolved rows must not be interpreted as compliance across all sessions.
