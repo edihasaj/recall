@@ -100,11 +100,14 @@ export async function handlePromptHook(
       : envelope === "t3_context_handoff"
         ? truncateText(redactSensitiveText(captureCandidate), MAX_PROMPT_TEXT_LENGTH)
         : captureCandidate;
-    const safeCaptureText = captureText !== null
-      && !isAgentAuthoredPrompt(captureText)
-      && !isGeneratedCaptureContext(captureText)
-      ? captureText
-      : null;
+    // Classify unconditionally, then select. The classifiers are plain text
+    // predicates, so there is nothing to guard behind the null check.
+    const captureProbe = captureText ?? "";
+    const captureIsAgentWritten = isAgentAuthoredPrompt(captureProbe);
+    const captureIsGenerated = isGeneratedCaptureContext(captureProbe);
+    const safeCaptureText = captureText === null || captureIsAgentWritten || captureIsGenerated
+      ? null
+      : captureText;
     const userAuthored = input.automated !== true && !generated && safeCaptureText !== null;
     if (userAuthored && safeCaptureText) await resolvePendingInjectionOutcomesOnPrompt(
       db,
