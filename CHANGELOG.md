@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+- Short chat prompts no longer pull in unrelated memories. The lexical
+  relevance check counted filler words ("fix", "one", "these") and negations
+  ("never", "no") as matches, so a prompt such as "fix these other ones not
+  fixed as well" reached the floor against an unrelated rule. Query relevance
+  now ignores those words and needs at least one shared topic word; the
+  one-word boost applies only to prompts that are one word. Correction
+  matching, dedupe and contradiction checks are unchanged.
+- A correction captured outside a repository no longer becomes an active
+  global rule just because no repository was known. If the text names a known
+  repository (its `owner/name`, or "the <name> repo"), the rule is stored
+  there. If the text names files or tooling but no known repository, the rule
+  is stored global, flagged as unresolved, and only an explicit confirm can
+  activate it. Plain personal preferences stay global as before. Both the
+  regex and the LLM capture paths follow these rules.
+- UMP source records are no longer rejected or rewritten by duplicate
+  handling. Exact-text dedupe, cross-repo globalization, semantic merge tasks
+  and capture-time duplicate lookup now skip them, so records with identical
+  text and distinct validity windows all survive cleanup.
+
 ## 2.0.31 - 2026-12-14
 
 - Prompts written by agents no longer teach Recall rules. Delegated-task
