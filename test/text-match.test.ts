@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { matchTokens, textMatchScore, textMatches } from "../src/text/match.js";
+import {
+  matchTokens,
+  retrievalMatchScore,
+  textMatchScore,
+  textMatches,
+} from "../src/text/match.js";
 
 describe("text match normalization", () => {
   it("matches negation/replacement paraphrases", () => {
@@ -69,5 +74,73 @@ describe("text match normalization", () => {
       "python package manager",
       "Use uv for Python dependency management.",
     ).score).toBeGreaterThanOrEqual(0.45);
+  });
+});
+
+const TUNNEL_RULE =
+  "Always use the fixed tunnel domain example.test when asked for a tunnel; " +
+  "never use a random domain unless a request names one.";
+
+describe("retrieval match score", () => {
+  it("scores filler-only and negation overlap at zero", () => {
+    // The generic scorer clears the 0.45 query floor on these prompts by
+    // matching "fix", the negation-normalized "not" (from "never") and
+    // "one". That is the relevance leak retrievalMatchScore closes.
+    expect(textMatchScore("fix these other ones not fixed as well", TUNNEL_RULE).score)
+      .toBeGreaterThanOrEqual(0.45);
+    expect(retrievalMatchScore("fix these other ones not fixed as well", TUNNEL_RULE).score)
+      .toBe(0);
+    expect(retrievalMatchScore("anything else I can use it for no?", TUNNEL_RULE).score)
+      .toBe(0);
+  });
+
+  it("scores distinctive-token overlap above the query floor", () => {
+    expect(retrievalMatchScore("which tunnel domain should I use", TUNNEL_RULE).score)
+      .toBeGreaterThanOrEqual(0.45);
+    expect(retrievalMatchScore("set up a tunnel with the fixed domain", TUNNEL_RULE).score)
+      .toBeGreaterThanOrEqual(0.45);
+  });
+
+  it("keeps the single distinctive token boost", () => {
+    expect(retrievalMatchScore("tunnel", TUNNEL_RULE).score).toBeGreaterThanOrEqual(0.45);
+    expect(retrievalMatchScore("pnpm", "Use pnpm as the package manager for installs.").score)
+      .toBeGreaterThanOrEqual(0.45);
+  });
+
+  it("does not boost a longer chat prompt that filler removal shrinks to one word", () => {
+    const rule = "Always verify a reported problem before changing code.";
+    expect(retrievalMatchScore("ok let's do that and verify", rule).score).toBeLessThan(0.45);
+    expect(retrievalMatchScore("verify", rule).score).toBeGreaterThanOrEqual(0.45);
+    expect(retrievalMatchScore("use pnpm now", "Use pnpm as the package manager for installs.").score)
+      .toBeGreaterThanOrEqual(0.45);
+  });
+
+  it("keeps tool names that look like filler", () => {
+    expect(retrievalMatchScore("run make", "Run make lint before pushing.").score)
+      .toBeGreaterThanOrEqual(0.45);
+    expect(retrievalMatchScore("go tests", "Run go tests with the race detector.").score)
+      .toBeGreaterThanOrEqual(0.45);
+  });
+
+  it("does not boost a single filler or negation token", () => {
+    expect(retrievalMatchScore("fix", TUNNEL_RULE).score).toBe(0);
+    expect(retrievalMatchScore("not", TUNNEL_RULE).score).toBe(0);
+    expect(retrievalMatchScore("one", TUNNEL_RULE).score).toBe(0);
+  });
+
+  it("matches textMatchScore when neither side carries filler words", () => {
+    const query = "tunnel domain configuration";
+    expect(retrievalMatchScore(query, TUNNEL_RULE).score)
+      .toBe(textMatchScore(query, TUNNEL_RULE).score);
+  });
+
+  it("keeps negation matching for the correction scorer", () => {
+    // "not" (normalized from "do not"/"never") still counts as a shared
+    // token for textMatchScore, which correction matching relies on, while
+    // the retrieval score discounts it to the remaining distinctive token.
+    const left = "do not use random";
+    const right = "never use a random domain";
+    expect(textMatchScore(left, right).score).toBeGreaterThanOrEqual(0.62);
+    expect(retrievalMatchScore(left, right).score).toBeLessThan(textMatchScore(left, right).score);
   });
 });

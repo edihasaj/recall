@@ -52,6 +52,69 @@ const NEGATION_WORDS = new Set([
   "stop",
 ]);
 
+/**
+ * Generic words that fill everyday chat prompts without naming the subject
+ * ("fix these other ones not fixed as well"). They must not count toward the
+ * lexical relevance floor for query-vs-memory retrieval: a shared filler
+ * like "fix" or "one" proves the prompt is conversational, not that the
+ * memory is about it. The list is deliberately narrow; every entry must be a
+ * word that carries no topical meaning on its own in a coding prompt.
+ * Only retrieval uses this list — correction matching and dedupe keep the
+ * plain tokenization in matchTokens(), including negation words.
+ */
+const RETRIEVAL_FILLER_WORDS = new Set([
+  "all",
+  "also",
+  "any",
+  "anything",
+  "back",
+  "can",
+  "check",
+  "could",
+  "done",
+  "else",
+  "fix",
+  "get",
+  "good",
+  "here",
+  "how",
+  "keep",
+  "let",
+  "like",
+  "look",
+  "more",
+  "need",
+  "new",
+  "now",
+  "ok",
+  "one",
+  "ones",
+  "other",
+  "same",
+  "see",
+  "something",
+  "some",
+  "then",
+  "there",
+  "these",
+  "thing",
+  "those",
+  "try",
+  "want",
+  "way",
+  "well",
+  "what",
+  "which",
+  "why",
+  "will",
+  "would",
+  "yes",
+]);
+
+function isRetrievalNoise(token: string): boolean {
+  return NEGATION_WORDS.has(token) || RETRIEVAL_FILLER_WORDS.has(token);
+}
+
 export interface TextMatchScore {
   score: number;
   jaccard: number;
@@ -66,8 +129,33 @@ export function textMatches(left: string, right: string, threshold: number): boo
 }
 
 export function textMatchScore(left: string, right: string): TextMatchScore {
-  const leftTokens = matchTokens(left);
-  const rightTokens = matchTokens(right);
+  return scoreTokenSets(matchTokens(left), matchTokens(right));
+}
+
+/**
+ * Query-vs-memory relevance score for retrieval gates only. It ignores the
+ * normalized negation token ("not", from "never", "no", "don't", ...) and
+ * generic chat-prompt filler words on both sides, so a memory is admitted
+ * only when it shares a distinctive token with the query. Everything else —
+ * the jaccard/containment blend and the single distinctive token boost for
+ * short tool/product queries like "pnpm" — matches textMatchScore. Never use
+ * this for correction matching, dedupe or contradiction logic: those depend
+ * on negation tokens counting as matches.
+ */
+export function retrievalMatchScore(query: string, text: string): TextMatchScore {
+  // The single-token boost is for short tool/product queries ("pnpm", "use
+  // pnpm"). Dropping filler can shrink a longer chat prompt ("ok let's do
+  // that and verify") to one word; that word is not the whole intent, so the
+  // boost only applies when the prompt itself had at most two content words.
+  const allowSingleTokenBoost = new Set(matchTokens(query)).size <= 2;
+  return scoreTokenSets(retrievalTokens(query), retrievalTokens(text), allowSingleTokenBoost);
+}
+
+function scoreTokenSets(
+  leftTokens: string[],
+  rightTokens: string[],
+  allowSingleTokenBoost = true,
+): TextMatchScore {
   if (leftTokens.length === 0 || rightTokens.length === 0) {
     return {
       score: 0,
@@ -93,6 +181,7 @@ export function textMatchScore(left: string, right: string): TextMatchScore {
   // user's retrieval intent. Sentence-to-sentence one-token overlap remains
   // unboosted because neither side collapses to one content token.
   const exactSingleTokenScore =
+    allowSingleTokenBoost &&
     intersection === 1 &&
       smaller === 1 &&
       !["not"].includes([...leftSet].find((token) => rightSet.has(token)) ?? "")
@@ -119,6 +208,21 @@ export function matchTokens(text: string): string[] {
     .split(/[^a-z0-9]+/)
     .map(normalizeToken)
     .filter((token) => token.length > 1 && !STOP_WORDS.has(token));
+}
+
+function retrievalTokens(text: string): string[] {
+  return text
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .toLowerCase()
+    .replace(/\bdo\s+not\b/g, " not ")
+    .replace(/\bdon['’]?t\b/g, " dont ")
+    .split(/[^a-z0-9]+/)
+    // Pre-check on the raw word (so "those" never normalizes to "thos" and
+    // survives) and post-check on the normalized form (so "fixed"
+    // →"fix" and "checks"→"check" are caught too).
+    .filter((token) => token.length > 1 && !isRetrievalNoise(token))
+    .map(normalizeToken)
+    .filter((token) => token.length > 1 && !STOP_WORDS.has(token) && !isRetrievalNoise(token));
 }
 
 function normalizeToken(token: string): string {

@@ -8,7 +8,7 @@ import { getRepoQualityProfile } from "../repo/quality.js";
 import { hybridSearch, loadEmbeddingConfigFromEnv } from "../embeddings/embeddings.js";
 import { isRerankerEnabled, rerankCompanionRatio, rerankMinScore } from "../embeddings/reranker.js";
 import { isLlmJudgeEnabled, judgeRelevance, llmJudgeCandidates, llmJudgeMinGrade } from "../embeddings/llm-judge.js";
-import { textMatchScore } from "../text/match.js";
+import { retrievalMatchScore } from "../text/match.js";
 import { hasDirectCorrectionEvidence, hasNonDurableProvenance } from "../capture/provenance.js";
 import { isHighRiskRule } from "../capture/correction.js";
 import { isEphemeralTaskConstraint, isNonUserEvidenceContext } from "../capture/context.js";
@@ -116,7 +116,7 @@ export async function compileContextHybridLocal(
   const passingIds = new Set(passing.map((memory) => memory.id));
   const dropped = scoped.filter((memory) => !passingIds.has(memory.id));
   const hybridNearMisses = collectNearMisses(
-    dropped.filter((memory) => !effectiveQuery || textMatchScore(effectiveQuery, memory.text).score >= QUERY_TEXT_MATCH_FLOOR),
+    dropped.filter((memory) => !effectiveQuery || retrievalMatchScore(effectiveQuery, memory.text).score >= QUERY_TEXT_MATCH_FLOOR),
     config.confidence_threshold,
   );
 
@@ -151,7 +151,7 @@ export async function compileContextHybridLocal(
   // and into the LLM judge's eight slots.
   if (effectiveQuery && !isRerankerEnabled()) {
     for (const memory of passing) {
-      const lexical = textMatchScore(effectiveQuery, memory.text);
+      const lexical = retrievalMatchScore(effectiveQuery, memory.text);
       if (lexical.score < QUERY_TEXT_MATCH_FLOOR) continue;
       const existing = retrievalById.get(memory.id);
       retrievalById.set(
@@ -201,8 +201,11 @@ export async function compileContextHybridLocal(
         // pool is wide (OR keyword matches), so the lexical fallback below
         // would let weak word overlaps through.
         if (retrievalItem.reranked) return retrievalItem.score >= rerankMinScore(passing.length);
+        // Filler-word overlap from the query must not bypass the vector
+        // floor, so this consults the distinctive-token score directly
+        // instead of the fused FTS lexical rank.
         const hasStrongLexicalMatch =
-          retrievalItem.lexical_score >= QUERY_TEXT_MATCH_FLOOR;
+          retrievalMatchScore(effectiveQuery, memory.text).score >= QUERY_TEXT_MATCH_FLOOR;
         if (
           embeddingConfig
           && retrievalItem.similarity < QUERY_VECTOR_RELEVANCE_FLOOR

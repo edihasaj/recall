@@ -1,11 +1,11 @@
-import { matchTokens, textMatchScore } from "../text/match.js";
+import { matchTokens, retrievalMatchScore } from "../text/match.js";
 
 const QUESTION_OPENERS = new Set(["how", "what", "which", "when", "where", "why", "can", "could", "should", "would", "please", "tell", "do", "does", "is", "are"]);
 const CAPITALIZED_PHRASE = /\b[A-Z][A-Za-z0-9]*(?:\s+[A-Z][A-Za-z0-9]*)*\b/g;
 
 /** Conservative retrieval gates, never a claim that the source answers a question. */
 export function cloudRecordIsRelevant(query: string, text: string, semanticScore?: unknown): boolean {
-  if (textMatchScore(query, text).score >= 0.45) return true;
+  if (retrievalMatchScore(query, text).score >= 0.45) return true;
   if (typeof semanticScore !== "number" || !Number.isFinite(semanticScore) || semanticScore > 1) return false;
   // Cosine scores near 0.8 are common even for unrelated E5 results. A weaker
   // match must share an explicit named subject; generic overlap such as
