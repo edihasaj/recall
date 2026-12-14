@@ -41,8 +41,8 @@ function resolveProvider(): LlmProvider | null {
 }
 
 function defaultModel(provider: LlmProvider): string {
-  if (provider === "anthropic") return "claude-haiku-4-5-20251001";
-  if (provider === "openai") return "gpt-4o-mini";
+  if (provider === "anthropic") return "claude-haiku-5-5";
+  if (provider === "openai") return "gpt-6-luna";
   return ""; // azure-openai uses deployment from config
 }
 

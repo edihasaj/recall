@@ -2,6 +2,40 @@
 
 ## Unreleased
 
+## 2.0.31 - 2026-12-14
+
+- Prompts written by agents no longer teach Recall rules. Delegated-task
+  results, routed-worker briefs, context handoffs, agent-to-thread messages and
+  unwrapped delegation briefs arrive on the same hook as the user's own
+  messages, so their instructions were stored as the user's corrections and
+  injected into unrelated sessions, sometimes garbled into the opposite of the
+  original instruction. Recall now recognizes these prompt envelopes and uses
+  only the final user message from a context handoff. Workers still receive
+  relevant memories. Stored memories whose every correction context is a
+  recognized agent transport envelope stop being injected immediately. Stored
+  memories are judged more strictly than new prompts: a stored prompt that
+  only reads like a delegation brief, and a stored handoff that still carries a
+  user message, keep their standing. Nothing is demoted automatically.
+  `recall maintenance cleanup --only quarantine_non_durable --apply` demotes
+  stored user corrections whose every correction context was written by an
+  agent or generated: it makes them candidates, disables automatic injection,
+  caps confidence at 0.35, and resets the repetition count. The run is logged
+  with before and after snapshots and can be reverted with
+  `recall maintenance cleanup --revert <run-id>`. A demoted memory then follows
+  the ordinary candidate rules, which can reject it, so the action never runs
+  in a default cleanup or on the daemon's tick. Confirm a rule to add durable
+  evidence and keep it. `recall maintenance quarantine-generated [--apply]`
+  still covers every kind of non-durable provenance, and it no longer demotes
+  UMP source records. Exact-duplicate cleanup now leaves a group alone when
+  merging would discard a copy with durable provenance in favour of one that
+  cannot be injected.
+- LLM defaults moved to current provider models: the direct OpenAI default is
+  now `gpt-6-luna` and the Anthropic default `claude-haiku-5-5` (was
+  `gpt-4o-mini` / `claude-haiku-4-5-20251001`), with reasoning-model request
+  handling for the gpt-6 family (no `temperature`, `reasoning_effort: low`)
+  and sampling parameters omitted for `claude-opus-5-5` / `claude-sonnet-5-5`,
+  which reject them. Azure OpenAI stays as a bring-your-own provider option.
+
 ## 2.0.30 - 2026-12-11
 
 - The stdio MCP server no longer opens SQLite before answering the MCP

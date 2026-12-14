@@ -7,6 +7,8 @@ import { mergeConflict } from "./merge-guard.js";
 import { detectCorrections } from "./correction-detect.js";
 import { findDuplicateMemory } from "./correction-rejected.js";
 import type { CorrectionContext } from "./correction-capture.js";
+import { isAgentAuthoredPrompt } from "./agent-authored.js";
+import { isGeneratedCaptureContext } from "./provenance.js";
 
 // --- Report review feedback ---
 
@@ -15,6 +17,7 @@ export async function processReviewFeedback(
   feedback: string,
   ctx: CorrectionContext & { reviewer?: string },
 ): Promise<string[]> {
+  if (isAgentAuthoredPrompt(feedback) || isGeneratedCaptureContext(feedback)) return [];
   feedback = redactSensitiveText(feedback);
 
   const profile = getRepoQualityProfile(db, ctx.repo);

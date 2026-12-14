@@ -177,7 +177,7 @@ export function registerMaintenanceCommands(program: Command): void {
               "Azure setup requires --endpoint, --deployment, --api-version, and a key.\n" +
                 "Example: recall maintenance credentials set azure \\\n" +
                 "  --endpoint https://myresource.openai.azure.com \\\n" +
-                "  --deployment gpt-4o-mini \\\n" +
+                "  --deployment gpt-6-luna \\\n" +
                 "  --api-version 2024-10-21 \\\n" +
                 "  <key>",
             );
@@ -291,19 +291,19 @@ export function registerMaintenanceCommands(program: Command): void {
 
   maintenanceCmd
     .command("quarantine-generated")
-    .description("Preview memories supported only by generated messages; preserve them outside injection")
+    .description("Preview memories with non-durable provenance, including generated or agent-written evidence")
     .option("--apply", "Quarantine matching memories with reversible audit snapshots")
     .action(async (opts) => {
       const { quarantineGeneratedMemories } = await import("../maintenance/provenance.js");
       const ids = quarantineGeneratedMemories(initDb(), Boolean(opts.apply));
-      console.log(JSON.stringify({ applied: Boolean(opts.apply), count: ids.length, memory_ids: ids }, null, 2));
+      console.log(JSON.stringify({ applied: Boolean(opts.apply), reason: "non-durable provenance: generated or agent-written evidence, or task-limited or fixed-reply rules", count: ids.length, memory_ids: ids }, null, 2));
     });
 
   maintenanceCmd
     .command("cleanup")
     .description("Run deterministic, LLM-free cleanup for duplicate, low-quality, stale, and mis-scoped memories")
     .option("--apply", "Persist changes (default is dry-run)")
-    .option("--only <action>", "Restrict to one action: dedupe_exact_merge|reject_fragment_candidate|promote_repeat_correction|suppress_unproductive_command|globalize_cross_repo|reject_test_fixture_repo|reject_invalid_scope|reject_generic_scanned_tooling|reject_agent_authored")
+    .option("--only <action>", "Restrict to one action: dedupe_exact_merge|reject_fragment_candidate|promote_repeat_correction|suppress_unproductive_command|globalize_cross_repo|reject_test_fixture_repo|reject_invalid_scope|reject_generic_scanned_tooling|reject_agent_authored|quarantine_non_durable (the last runs only when named)")
     .option("--revert <run-id>", "Revert a previous cleanup run (id or 8-char prefix)")
     .option("--list", "List recent cleanup runs")
     .option("--json", "Emit the raw JSON report")

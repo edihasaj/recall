@@ -22,7 +22,7 @@ import {
 } from "../db/schema.js";
 import { getMemory } from "../models/memory.js";
 import { isDestructiveRisky, isTriggerTemplateRule } from "../capture/correction.js";
-import { isNonUserCaptureContext } from "../capture/context.js";
+import { isNonUserCaptureContextBeforeAgentPrompts } from "../capture/context.js";
 import { hasNonDurableProvenance } from "../capture/provenance.js";
 import type { MemoryItem } from "../types.js";
 
@@ -365,7 +365,7 @@ function hasNonUserEvidenceContext(memory: MemoryItem): boolean {
   return memory.evidence.some((entry) => {
     if (!entry || typeof entry !== "object") return false;
     const context = (entry as { context?: unknown }).context;
-    return typeof context === "string" && isNonUserCaptureContext(context);
+    return typeof context === "string" && isNonUserCaptureContextBeforeAgentPrompts(context);
   });
 }
 

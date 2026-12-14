@@ -11,7 +11,7 @@ import { isLlmJudgeEnabled, judgeRelevance, llmJudgeCandidates, llmJudgeMinGrade
 import { textMatchScore } from "../text/match.js";
 import { hasDirectCorrectionEvidence, hasNonDurableProvenance } from "../capture/provenance.js";
 import { isHighRiskRule } from "../capture/correction.js";
-import { isEphemeralTaskConstraint, isNonUserCaptureContext } from "../capture/context.js";
+import { isEphemeralTaskConstraint, isNonUserEvidenceContext } from "../capture/context.js";
 import { memoryRepoAliases } from "../repo/aliases.js";
 import {
   CONFIDENCE_EPSILON,
@@ -79,7 +79,7 @@ export async function compileContextHybridLocal(
     return Boolean(effectiveQuery) && hasDirectCorrectionEvidence(memory)
       && memory.evidence.some((entry) => entry.type === "session_correction"
         && Boolean(entry.context)
-        && !isNonUserCaptureContext(entry.context ?? "")
+        && !isNonUserEvidenceContext(entry.context ?? "")
         && !isEphemeralTaskConstraint(memory.text, entry.context ?? ""));
   };
   const allMemories = dedupeById([...repoMemories, ...globalMemories]).filter((memory) => {
