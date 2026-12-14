@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 2.0.31 - 2026-12-14
+
 - Prompts written by agents no longer teach Recall rules. Delegated-task
   results, routed-worker briefs, context handoffs, agent-to-thread messages and
   unwrapped delegation briefs arrive on the same hook as the user's own
