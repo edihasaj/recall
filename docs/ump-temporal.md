@@ -50,6 +50,13 @@ The predecessor stays a native active/candidate Recall row so historical queries
 can retrieve it. A UMP forget tombstones the native row; tombstoned records are
 excluded at every validity instant.
 
+Duplicate cleanup never rejects a UMP source record. Recall keeps UMP rows out
+of exact-text dedupe, cross-repo globalization, and the maintenance semantic
+merge tasks, so intentional equal text with distinct validity windows survives a
+cleanup run and keeps serving UMP reads; ordinary rows still merge among
+themselves. A rejected native row would read as tombstoned and retention would
+delete the protocol record.
+
 Native rejection also overrides an otherwise active persisted UMP lifecycle.
 This makes local user deletion authoritative.
 

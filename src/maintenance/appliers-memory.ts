@@ -2,6 +2,7 @@ import { eq } from "drizzle-orm";
 import type { RecallDb } from "../db/client.js";
 import { memories } from "../db/schema.js";
 import { getMemory, setMemoryNote } from "../models/memory.js";
+import { isUmpSourceRecord } from "../capture/provenance.js";
 import { recordAuditWithSnapshot } from "../audit/trail.js";
 import { queueMemoryEmbeddingSync } from "../embeddings/embeddings.js";
 import type { MaintenanceTask } from "../types.js";
@@ -203,6 +204,12 @@ export function applyMergeDuplicates(
 
   const winner = getMemory(db, winnerId);
   if (!winner) throw new ApplyError(`winner ${winnerId} not found`, "target-missing");
+  // Editing or superseding a UMP source record from an LLM merge would alter
+  // or tombstone the stored protocol record. Producers already keep UMP rows
+  // out of clusters; this guards tasks enqueued before that exclusion.
+  if (isUmpSourceRecord(winner)) {
+    throw new ApplyError(`winner ${winnerId} is a UMP source record`, "invalid-state");
+  }
 
   const now = new Date().toISOString();
   const changed: string[] = [];
@@ -251,6 +258,9 @@ export function applyMergeDuplicates(
     const loser = getMemory(db, cand.id);
     if (!loser) continue;
     if (loser.status === "rejected") continue;
+    // A UMP source record is never a merge loser: rejecting it would read as
+    // a UMP tombstone and retention would delete the protocol record.
+    if (isUmpSourceRecord(loser)) continue;
 
     db.update(memories)
       .set({

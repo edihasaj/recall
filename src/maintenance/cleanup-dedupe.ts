@@ -8,7 +8,7 @@ import {
   memoryInjections,
 } from "../db/schema.js";
 import { getMemory } from "../models/memory.js";
-import { hasNonDurableProvenance } from "../capture/provenance.js";
+import { hasNonDurableProvenance, isUmpSourceCaptureContext } from "../capture/provenance.js";
 import { recordAuditWithSnapshot } from "../audit/trail.js";
 import { DEFAULT_ACTOR, type DedupeExactPlan } from "./cleanup-types.js";
 
@@ -39,10 +39,17 @@ export function planDedupeExact(db: RecallDb): DedupeExactPlan[] {
     injection_count: memories.injection_count,
     confidence: memories.confidence,
     created_at: memories.created_at,
+    capture_context: memories.capture_context,
   })
     .from(memories)
     .where(inArray(memories.status, ["active", "candidate"]))
-    .all();
+    .all()
+    // A UMP source record is a protocol assertion, and identical text with
+    // distinct validity windows is intentional (see src/ump/backend.ts). It
+    // never takes part in ordinary text dedupe, as survivor or loser: a
+    // rejected UMP row reads as tombstoned to UMP clients and is then deleted
+    // by retention. Ordinary duplicates still merge among themselves.
+    .filter((row) => !isUmpSourceCaptureContext(row.capture_context));
 
   const groups = new Map<string, typeof rows>();
   for (const row of rows) {
