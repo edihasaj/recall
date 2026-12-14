@@ -3,7 +3,7 @@ import type { RecallDb } from "../db/client.js";
 import { enqueueExtractRulesFromPrompt, enqueueVerifyCapture } from "../maintenance/tasks.js";
 import { hasAnyLlmProvider } from "../maintenance/dispatcher.js";
 import { qualityReasons } from "../maintenance/cleanup.js";
-import { appendEvidence, countDistinctCorrectionSessions, createMemory, getMemory, incrementMemoryRepetition, promoteMemory, restoreAutoInject, updateMemoryCaptureContext } from "../models/memory.js";
+import { appendEvidence, countDistinctCorrectionSessions, createMemory, getMemory, incrementMemoryRepetition, listRepos, promoteMemory, restoreAutoInject, updateMemoryCaptureContext } from "../models/memory.js";
 import type { CreateMemoryInput } from "../models/memory.js";
 import { normalizeDedupeText } from "../models/dedupe.js";
 import { getRepoQualityProfile, seedCandidateConfidence } from "../repo/quality.js";
@@ -14,7 +14,7 @@ import { recordAuditWithSnapshot } from "../audit/trail.js";
 import { applySupersession } from "../contradictions/supersession.js";
 import { recordContradiction } from "../contradictions/detector.js";
 import { isNonUserCaptureContext } from "./context.js";
-import { inferScope } from "./scope.js";
+import { decideCaptureScope, inferScope } from "./scope.js";
 import { mergeConflict } from "./merge-guard.js";
 import { detectCorrections, ensureSentence, isHighRiskRule, isPromptWorthLLM } from "./correction-detect.js";
 import { findDuplicateMemory, isSimilarToRejectedFragmentSemantic } from "./correction-rejected.js";
@@ -139,6 +139,10 @@ export async function processCorrection(
   }
   if (corrections.length === 0) return { ids: [] };
   const profile = getRepoQualityProfile(db, ctx.repo);
+  // Without a repo context, a correction that names one of the repos Recall
+  // already knows should still be stored against it, instead of silently
+  // becoming a global rule. One query for the whole capture.
+  const knownRepos = ctx.repo ? [] : listRepos(db);
 
   const ids: string[] = [];
   const captureContext = buildCaptureContext(ctx);
@@ -152,6 +156,22 @@ export async function processCorrection(
       blockedByRejectedExemplar++;
       continue;
     }
+
+    const inferredScope = inferScope(
+      correction.text,
+      ctx.path,
+      undefined,
+      {
+        prev_assistant_turn: ctx.prev_assistant_turn,
+        recent_tool_calls: ctx.recent_tool_calls,
+        original_text: text,
+      },
+    );
+    // Recall is the cross-session store. A "just for now" instruction stays
+    // authoritative in conversation context but must not become persistent
+    // memory.
+    if (inferredScope.scope === "session") continue;
+    const decision = decideCaptureScope(knownRepos, ctx.repo, correction.text, inferredScope);
 
     const evidence: EvidenceEntry = correction.type === "review_pattern"
       ? {
@@ -169,7 +189,7 @@ export async function processCorrection(
 
     const duplicate = await findDuplicateMemory(
       db,
-      ctx.repo,
+      decision.repo ?? undefined,
       correction.type,
       correction.text,
       profile.dedup_similarity_threshold,
@@ -185,7 +205,14 @@ export async function processCorrection(
       appendEvidence(db, duplicate.id, evidence);
       restoreAutoInject(db, duplicate.id);
       if (captureContext) {
-        updateMemoryCaptureContext(db, duplicate.id, captureContext);
+        // Restating a flagged memory must not erase the flag: the restatement
+        // itself carries no scope evidence, so the unresolved scope stands
+        // until an explicit confirm resolves it.
+        const carried = before?.capture_context?.scope_unresolved
+          ? { scope_unresolved: true, scope_reason: before.capture_context.scope_reason }
+          : {};
+        const merged = mergeScopeDecision(captureContext, decision);
+        updateMemoryCaptureContext(db, duplicate.id, { ...(merged ?? {}), ...carried });
       }
       if (before && !before.evidence.some((entry) => entry.type === "session_correction" && entry.session === ctx.sessionId)) {
         incrementMemoryRepetition(db, duplicate.id);
@@ -195,6 +222,7 @@ export async function processCorrection(
       if (
         updated &&
         updated.status !== "active" &&
+        !updated.capture_context?.scope_unresolved &&
         !isHighRiskRule(updated.text) &&
         countDistinctCorrectionSessions(updated) >= profile.repeat_sessions_required
       ) {
@@ -218,26 +246,12 @@ export async function processCorrection(
     }
 
     // New candidate
-    const inferredScope = inferScope(
-      correction.text,
-      ctx.path,
-      undefined,
-      {
-        prev_assistant_turn: ctx.prev_assistant_turn,
-        recent_tool_calls: ctx.recent_tool_calls,
-        original_text: text,
-      },
-    );
-    // Recall is the cross-session store. A "just for now" instruction stays
-    // authoritative in conversation context but must not become persistent
-    // memory.
-    if (inferredScope.scope === "session") continue;
     const input: CreateMemoryInput = {
       type: correction.type,
       text: correction.text,
-      scope: inferredScope.scope,
-      path_scope: inferredScope.path_scope,
-      repo: ctx.repo ?? null,
+      scope: decision.scope,
+      path_scope: decision.path_scope,
+      repo: decision.repo,
       source:
         correction.type === "review_pattern"
           ? "user_reported_review"
@@ -247,7 +261,7 @@ export async function processCorrection(
         profile,
       ),
       evidence: [evidence],
-      capture_context: captureContext,
+      capture_context: mergeScopeDecision(captureContext, decision),
     };
 
     const id = createMemory(db, input);
@@ -275,6 +289,26 @@ export async function processCorrection(
 function isSingleStatement(text: string): boolean {
   const trimmed = text.trim();
   return trimmed.length <= 500 && !/\r?\n/.test(trimmed);
+}
+
+/**
+ * Fold the capture-scope decision into the memory's capture context: the
+ * resolved repo (when the text named one) and the unresolved-scope marker
+ * (when a repo-specific signal named none), so both survive into the row
+ * without a schema change.
+ */
+function mergeScopeDecision(
+  base: CaptureContext | null,
+  decision: ReturnType<typeof decideCaptureScope>,
+): CaptureContext | null {
+  const extras: CaptureContext = {
+    ...(decision.repo ? { repo: decision.repo } : {}),
+    ...(decision.scope_unresolved
+      ? { scope_unresolved: true, scope_reason: decision.scope_unresolved }
+      : {}),
+  };
+  if (Object.keys(extras).length === 0) return base;
+  return { ...(base ?? {}), ...extras };
 }
 
 function stablePromptId(sessionId: string, repo: string | undefined, text: string): string {

@@ -234,6 +234,35 @@ Same regex extractor + `qualityReasons` filter as before. Captures `always|never
 - You're running tests (vitest pins this path on automatically).
 - You explicitly want the cheap zero-cost path on a particular shell.
 
+### Repo resolution when the session has no repo
+
+A correction captured with no repo context used to default to repo scope with
+no repo, which storage silently rewrote to `global` — a rule about one
+project's tooling could become an active rule in every repository after a few
+repeats. The capture layer now decides before storing:
+
+1. **Names a known repo** — if the correction text contains the exact
+   `owner/name` of a repo `recall repos` already knows, a path segment naming
+   it (`.../<name>/...`), or its short name used as a repo name (in backticks
+   or next to "repo", "repository", "project", "codebase" or "checkout";
+   unique among known repos, ≥4 characters), the memory is stored against
+   that repo. A bare word does not count, because many repos are named after
+   ordinary words. Several matches → no guess.
+2. **Repo-specific signal, no repo match** — a concrete signal (framework or
+   tooling name, file path, config file, recent tool path) with no known repo
+   in the text stores the memory as `global` but marks its capture context
+   with `scope_unresolved: true` plus the inference reason. Such memories stay
+   queryable as candidates but are skipped by every automatic promotion
+   (repeat-correction and evidence-score); `recall confirm` still promotes
+   them.
+3. **No signal at all** — plain personal preferences ("never add emojis to
+   commit messages") stay plain global and promote normally, as before.
+
+An explicit global marker ("for all my projects", "everywhere") always wins:
+global, unflagged, even when the text names a known repo. A caller that
+passes `repo` (MCP `capture_correction`/`report_correction`, CLI `correct
+--repo`) is stored unchanged.
+
 ### Capture env vars
 
 | Variable | Default | Effect |

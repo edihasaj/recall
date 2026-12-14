@@ -57,6 +57,13 @@ non-durable provenance, or a `user_correction` fragment. It also suppresses
 when explicit negative feedback exceeds positive feedback, or an unresolved
 contradiction names another active or candidate memory.
 
+A global memory captured without a repo but carrying a repo-specific scope
+signal (`capture_context.scope_unresolved`, see the capture section of
+`docs/configuration.md`) is excluded from **both** paths — the repetition path
+skips it and the evidence path reports `suppressed_due_to_scope_unresolved` —
+so a possibly project-specific rule never becomes active everywhere on
+repetition alone. Explicit `recall confirm` still promotes it.
+
 Literal response contracts such as `Reply only BUILD_READY` belong to the
 request that supplied them. They are rejected before correction extraction or
 LLM task enqueueing; an LLM result cannot override this boundary by labelling
