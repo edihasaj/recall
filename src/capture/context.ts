@@ -1,5 +1,6 @@
-import { isGeneratedCaptureContext, isTaskLimitedRule } from "./provenance.js";
+import { isAgentAuthoredEvidenceContext, isGeneratedCaptureContext, isTaskLimitedRule } from "./provenance.js";
 import { isFixedReplyInstruction } from "./fixed-reply.js";
+import { isAgentAuthoredPrompt } from "./agent-authored.js";
 
 const SYSTEM_SCAFFOLD_RE =
   /(?:^\s*[⏺⎿❯✻※]|<\/?task-notification>|task-notification|hook activity|\[correction_summary\]|correction_summary|session(?:start| start| end) hook|stop hook|<system-reminder>|<\/?command-(?:name|message)>|recent_tool_calls|probeport qa agent contract|you extract durable memory candidates for a personal agent runtime|required schema_version:\s*memory_extraction|##\s*(?:run context|scout assignment|lead verifier assignment|available tool commands|mapped local files|allowed secret environment names))/i;
@@ -129,7 +130,8 @@ function looksLikeQuestionContext(text: string): boolean {
   );
 }
 
-export function isNonUserCaptureContext(text: string): boolean {
+/** The capture filters that predate agent-written prompt envelopes. */
+export function isNonUserCaptureContextBeforeAgentPrompts(text: string): boolean {
   return (
     isGeneratedCaptureContext(text) ||
     isFixedReplyInstruction(text) ||
@@ -142,4 +144,18 @@ export function isNonUserCaptureContext(text: string): boolean {
     CODEX_INTERNAL_PROMPT_RE.test(text) ||
     looksLikeQuestionContext(text)
   );
+}
+
+/**
+ * Non-user check for text that is already stored, such as an evidence context
+ * or a rule. It uses the stricter evidence rule for agent envelopes, so a
+ * stored memory is not disowned on a wording heuristic.
+ */
+export function isNonUserEvidenceContext(text: string): boolean {
+  return isAgentAuthoredEvidenceContext(text) || isNonUserCaptureContextBeforeAgentPrompts(text);
+}
+
+/** Full prompt-time non-user check, including T3 and routed agent envelopes. */
+export function isNonUserCaptureContext(text: string): boolean {
+  return isAgentAuthoredPrompt(text) || isNonUserCaptureContextBeforeAgentPrompts(text);
 }

@@ -19,6 +19,7 @@ import type {
 } from "./cleanup-types.js";
 import { applyDedupeExact, planDedupeExact } from "./cleanup-dedupe.js";
 import { applyRejectFragment, planRejectFragments } from "./cleanup-quality.js";
+import { applyQuarantineNonDurable, planQuarantineNonDurableMemories } from "./provenance.js";
 import {
   applyRejectGenericScannedTooling,
   applyRejectInvalidScope,
@@ -109,6 +110,12 @@ export function runDeterministicCleanup(
   if (!opts.only || opts.only === "reject_agent_authored") {
     plan.push(...planRejectAgentAuthored(db));
   }
+  // Explicit only: never part of a default run or the daemon's tick. Demoting
+  // an active rule exposes it to the candidate rejection rules above, and
+  // rejected memories are deleted after retention, so a person must ask.
+  if (opts.only === "quarantine_non_durable") {
+    plan.push(...planQuarantineNonDurableMemories(db));
+  }
 
   const counts = summarize(plan);
 
@@ -142,6 +149,9 @@ export function runDeterministicCleanup(
         case "reject_agent_authored":
           applyRejectAgentAuthored(db, runId, item);
           break;
+        case "quarantine_non_durable":
+          applyQuarantineNonDurable(db, item, { runId });
+          break;
       }
     }
   }
@@ -168,6 +178,7 @@ function summarize(plan: CleanupPlanItem[]): CleanupReport["counts"] {
   let invalidScopeRejections = 0;
   let genericScannedToolingRejections = 0;
   let agentAuthoredRejections = 0;
+  let nonDurableQuarantines = 0;
   let e2eArtifactRejections = 0;
   for (const p of plan) {
     if (p.kind === "dedupe_exact_merge") {
@@ -188,6 +199,8 @@ function summarize(plan: CleanupPlanItem[]): CleanupReport["counts"] {
       invalidScopeRejections += 1;
     } else if (p.kind === "reject_agent_authored") {
       agentAuthoredRejections += 1;
+    } else if (p.kind === "quarantine_non_durable") {
+      nonDurableQuarantines += 1;
     } else {
       genericScannedToolingRejections += 1;
     }
@@ -207,6 +220,7 @@ function summarize(plan: CleanupPlanItem[]): CleanupReport["counts"] {
     invalid_scope_rejections: invalidScopeRejections,
     generic_scanned_tooling_rejections: genericScannedToolingRejections,
     agent_authored_rejections: agentAuthoredRejections,
+    non_durable_quarantines: nonDurableQuarantines,
     e2e_artifact_rejections: e2eArtifactRejections,
   };
 }
@@ -349,6 +363,7 @@ export function formatCleanupReport(report: CleanupReport): string {
   lines.push(`  invalid_scope_rejects:${report.counts.invalid_scope_rejections}`);
   lines.push(`  generic_tool_rejects: ${report.counts.generic_scanned_tooling_rejections}`);
   lines.push(`  agent_authored_rejects: ${report.counts.agent_authored_rejections}`);
+  lines.push(`  non_durable_quarantines: ${report.counts.non_durable_quarantines}`);
   lines.push(`  e2e_artifact_rejects: ${report.counts.e2e_artifact_rejections}`);
   if (report.plan.length === 0) {
     lines.push("  (no actions)");
@@ -380,6 +395,9 @@ export function formatCleanupReport(report: CleanupReport): string {
     } else if (item.kind === "reject_agent_authored") {
       lines.push(`  reject-agent-authored: ${item.memory_id.slice(0, 8)}  sources=${[...new Set(item.sessions.map((s) => s.source))].join(",")} sessions=${item.sessions.length}`);
       lines.push(`                         "${truncate(item.text, 80)}"`);
+    } else if (item.kind === "quarantine_non_durable") {
+      lines.push(`  quarantine-non-durable: ${item.memory_id.slice(0, 8)}`);
+      lines.push(`                          "${truncate(item.text, 80)}"`);
     } else {
       lines.push(`  reject-generic-tooling: ${item.memory_id.slice(0, 8)}  source=${item.source} type=${item.memory_type}`);
       lines.push(`                          "${truncate(item.text, 80)}"`);

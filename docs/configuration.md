@@ -35,6 +35,43 @@ evidence, not required syntax. New durable correction memories remain
 candidates until repeated in distinct sessions or explicitly confirmed;
 feedback on other rules never promotes a new candidate.
 
+### Agent-authored prompt handling
+
+Recall recognizes these agent-written prompt prefixes:
+
+- Delegated results beginning `Delegated task node:delegated-task:`. A title,
+  child-thread ID, result, and terminal status line are optional; titles may
+  contain brackets, parentheses, or newlines, and results may end mid-prefix.
+- Routed worker prompts beginning `[routed worker]`.
+- T3 sender notes beginning `[T3 Code: the agent in T3 thread ...`, including
+  the linked-environment form; `[T3 Code: scheduled task ...`; and `[T3 Code:
+  this message came through T3 Code's tools, ...`.
+- Context handoffs beginning `Context handoff (`. Both the strategy header
+  and the compact summary form (`Context handoff (a, b). N handoff records;`)
+  are recognized without requiring a following provider-context line.
+- Unwrapped delegation briefs with at least two structural markers, such as
+  `Worktree:`, `Work only there.`, `Do the work yourself`, `do not start
+  agents`, `ROLE:`, `Implement exactly the spec/ticket`, `Owned files:`,
+  `Acceptance commands:`, `Acceptance checks:`, and `Forbidden actions:`.
+
+Agent-written prompt text does not resolve pending injection outcomes, record
+retrieval misses, or create correction memories. Per-prompt retrieval still
+runs, so workers continue to receive relevant memories. A brief-shaped prompt
+with two structural markers is not auto-captured, even when a person typed it.
+The brief heuristic is exempt when the text explicitly says `remember this`,
+`save this`, `make this a rule`, `make it a rule`, `from now on`, or `going
+forward`; `always` and `never` alone do not exempt it. Use the explicit
+`capture_correction` tool with the rule itself to store a rule.
+
+T3 renders a context handoff's final message after the exact separator
+`\n\nUser message:\n`. Recall extracts that portion from the full prompt before
+truncation, then redacts and truncates the portion for capture. If that
+separator is absent, Recall accepts a portion only when the prompt has exactly
+one line equal to `User message:`; missing or repeated markers fail closed.
+Outcome resolution, miss detection, and capture run on that portion alone, and
+captured evidence contains only that text. A portion that is itself generated
+or agent-written is also ignored.
+
 Routine app launch, daemon start, and daemon restart do not restore removed hooks or repo instruction files. Reinstalling agent integrations is explicit: run `recall setup --yes`, `recall doctor --fix`, or use the app's Install + Start action.
 
 Session startup reads repository context and delivers memory through the hook
@@ -79,10 +116,39 @@ They remain candidates and never authorize actions. Explicit
 `include_candidates: false` disables this path. Startup packs still contain
 active rules only.
 
-Generated system messages and subagent envelopes cannot teach or reinforce
-user rules. Existing memories whose correction evidence is entirely generated
-are excluded from compilation. Preview their reversible quarantine with
+Generated system messages, subagent envelopes, and agent-written prompts
+cannot teach or reinforce user rules. Memories whose correction/review
+evidence consists only of generated, agent-written, task-limited, or fixed-
+reply contexts are excluded from compilation. Preview their reversible
+quarantine with
 `recall maintenance quarantine-generated`; add `--apply` to persist it.
+That command covers every kind of non-durable provenance except UMP source
+records, which are never demoted.
+
+Stored evidence is judged more strictly than a new prompt, because the author
+of an old prompt cannot always be established. Only the transport envelopes
+listed under "Agent-authored prompt handling" count as agent-written evidence;
+a stored prompt that merely reads like a delegation brief does not. A stored
+context handoff counts only when no user message survived in it, for example
+because it was truncated first, or when its single user message is itself
+generated or agent-written. A handoff with a user message, or with several
+`User message:` separators, keeps the memory's standing, although the stored
+text cannot show which part produced the rule.
+
+Nothing is demoted automatically. To tidy the store after upgrading, run
+`recall maintenance cleanup --only quarantine_non_durable` to preview and add
+`--apply` to persist. This narrower action selects only stored user corrections
+whose every correction context was written by an agent or generated, by the
+stored-evidence rule above. A confirmed rule, a rule with one genuine
+correction, imported or scanned memories, and UMP source records are left
+alone. Task-limited or fixed-reply wording alone does not select a rule; such
+a rule is selected only when its evidence also meets that criterion. It demotes a memory to `candidate`, disables `auto_inject`, caps
+confidence at `0.35`, and resets repetition count. The run has before and after
+snapshots and can be reverted with
+`recall maintenance cleanup --revert <run-id>`. A demoted memory follows the
+ordinary candidate rules afterwards, which can reject it; that is why the
+action never runs in a default cleanup or on the daemon's tick. Explicitly
+confirm a memory to add durable evidence and keep it.
 
 Doctor reports resolved and unknown outcomes together. A followed rate among
 resolved rows must not be interpreted as compliance across all sessions.

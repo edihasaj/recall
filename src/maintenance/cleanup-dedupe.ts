@@ -8,6 +8,7 @@ import {
   memoryInjections,
 } from "../db/schema.js";
 import { getMemory } from "../models/memory.js";
+import { hasNonDurableProvenance } from "../capture/provenance.js";
 import { recordAuditWithSnapshot } from "../audit/trail.js";
 import { DEFAULT_ACTOR, type DedupeExactPlan } from "./cleanup-types.js";
 
@@ -68,6 +69,10 @@ export function planDedupeExact(db: RecallDb): DedupeExactPlan[] {
     });
     const winner = sorted[0];
     const losers = sorted.slice(1);
+    // A survivor with non-durable provenance is never injected. Merging a
+    // copy with durable provenance into it would silently retire a rule the
+    // user stated or confirmed, so such a group is left as it is.
+    if (wouldDiscardDurableCopy(db, winner.id, losers.map((l) => l.id))) continue;
     const total = list.reduce((acc, r) => acc + r.injection_count, 0);
     plans.push({
       kind: "dedupe_exact_merge",
@@ -79,6 +84,15 @@ export function planDedupeExact(db: RecallDb): DedupeExactPlan[] {
     });
   }
   return plans;
+}
+
+function wouldDiscardDurableCopy(db: RecallDb, winnerId: string, loserIds: string[]): boolean {
+  const winner = getMemory(db, winnerId);
+  if (!winner || !hasNonDurableProvenance(winner)) return false;
+  return loserIds.some((id) => {
+    const loser = getMemory(db, id);
+    return loser != null && !hasNonDurableProvenance(loser);
+  });
 }
 
 export function applyDedupeExact(db: RecallDb, runId: string, plan: DedupeExactPlan) {
