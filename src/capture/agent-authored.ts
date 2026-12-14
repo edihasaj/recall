@@ -9,9 +9,10 @@ export type AgentAuthoredEnvelope =
 // transport prefix instead of validating optional titles, thread IDs, status,
 // or result text.
 //
-// Every pattern below is tested against the prompt with its leading
-// whitespace removed by `trimStart`, which also covers non-breaking and other
-// Unicode spaces, so a stray leading character cannot hide an envelope.
+// Every pattern below is tested against the prompt with leading whitespace
+// and invisible format characters removed, so a stray non-breaking space,
+// zero-width character or byte-order mark cannot hide an envelope.
+const LEADING_INVISIBLE_RE = /^[\s\u200B-\u200D\u2060\uFEFF]+/;
 const T3_DELEGATED_RESULT_RE = /^Delegated task node:delegated-task:/;
 
 const ROUTED_WORKER_RE = /^\[routed worker\]/;
@@ -46,7 +47,7 @@ function looksLikeDelegationBrief(text: string): boolean {
 
 /** Identify stable transport envelopes used for prompts written by agents. */
 export function agentAuthoredEnvelope(rawText: string): AgentAuthoredEnvelope | null {
-  const text = rawText.trimStart();
+  const text = rawText.replace(LEADING_INVISIBLE_RE, "");
   if (T3_DELEGATED_RESULT_RE.test(text)) return "t3_delegated_result";
   if (ROUTED_WORKER_RE.test(text)) return "routed_worker";
   if (T3_CONTEXT_HANDOFF_RE.test(text)) return "t3_context_handoff";
@@ -57,6 +58,20 @@ export function agentAuthoredEnvelope(rawText: string): AgentAuthoredEnvelope | 
 
 export function isAgentAuthoredPrompt(text: string): boolean {
   return agentAuthoredEnvelope(text) !== null;
+}
+
+/**
+ * Whether a stored evidence context was written by an agent. A context
+ * handoff that still carries its final user message is not counted: before
+ * handoffs were parsed, the whole prompt was stored as evidence, and the rule
+ * may have come from that user message. Such a memory keeps its standing. A
+ * handoff with no recoverable user message, for example one truncated before
+ * it, is agent-written.
+ */
+export function isAgentAuthoredEvidenceContext(context: string): boolean {
+  const envelope = agentAuthoredEnvelope(context);
+  if (envelope === null) return false;
+  return envelope !== "t3_context_handoff" || userAuthoredPortion(context) === null;
 }
 
 /**

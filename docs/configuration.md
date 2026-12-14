@@ -122,22 +122,24 @@ evidence consists only of generated, agent-written, task-limited, or fixed-
 reply contexts are excluded from compilation. Preview their reversible
 quarantine with
 `recall maintenance quarantine-generated`; add `--apply` to persist it.
-That manual command covers every kind of non-durable provenance except UMP
-source records, which are never demoted.
+That command covers every kind of non-durable provenance except UMP source
+records, which are never demoted. A stored context handoff that still carries
+the user's own message is not counted as agent-written, so a rule taken from
+it keeps its standing.
 
-The daemon applies a narrower quarantine automatically on each deterministic
-cleanup tick. It selects only stored user corrections whose every correction
-context was written by an agent or generated. A confirmed rule, a rule with one
-genuine correction, task-limited and fixed-reply rules, imported or scanned
-memories, and UMP source records are left alone. The quarantine demotes a
-memory to `candidate`, disables `auto_inject`, caps confidence at `0.35`, and
-resets repetition count. It never rejects or deletes; a demoted memory then
-follows the ordinary candidate rules. Cleanup changes have before and after
+Nothing is demoted automatically. To tidy the store after upgrading, run
+`recall maintenance cleanup --only quarantine_non_durable` to preview and add
+`--apply` to persist. This narrower action selects only stored user corrections
+whose every correction context was written by an agent or generated. A
+confirmed rule, a rule with one genuine correction, task-limited and
+fixed-reply rules, imported or scanned memories, and UMP source records are
+left alone. It demotes a memory to `candidate`, disables `auto_inject`, caps
+confidence at `0.35`, and resets repetition count. The run has before and after
 snapshots and can be reverted with
-`recall maintenance cleanup --revert <run-id>`. A reverted quarantine is not
-applied again automatically. Reverting restores the stored state, but does not
-make a memory injectable while its evidence remains non-durable. Explicitly
-confirm the memory to add durable evidence and keep it.
+`recall maintenance cleanup --revert <run-id>`. A demoted memory follows the
+ordinary candidate rules afterwards, which can reject it; that is why the
+action never runs in a default cleanup or on the daemon's tick. Explicitly
+confirm a memory to add durable evidence and keep it.
 
 Doctor reports resolved and unknown outcomes together. A followed rate among
 resolved rows must not be interpreted as compliance across all sessions.

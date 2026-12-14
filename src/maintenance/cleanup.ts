@@ -19,11 +19,7 @@ import type {
 } from "./cleanup-types.js";
 import { applyDedupeExact, planDedupeExact } from "./cleanup-dedupe.js";
 import { applyRejectFragment, planRejectFragments } from "./cleanup-quality.js";
-import {
-  applyQuarantineNonDurable,
-  getRevertedQuarantineIds,
-  planQuarantineNonDurableMemories,
-} from "./provenance.js";
+import { applyQuarantineNonDurable, planQuarantineNonDurableMemories } from "./provenance.js";
 import {
   applyRejectGenericScannedTooling,
   applyRejectInvalidScope,
@@ -114,19 +110,16 @@ export function runDeterministicCleanup(
   if (!opts.only || opts.only === "reject_agent_authored") {
     plan.push(...planRejectAgentAuthored(db));
   }
-  if (!opts.only || opts.only === "quarantine_non_durable") {
-    // A memory another action in this run already touches waits for the next
-    // tick. Each quarantine snapshot is then the pre-run state, so reverting
-    // the run cannot replay a scope, merge or rejection made by that action.
-    const touched = touchedMemoryIds(plan);
-    plan.push(...planQuarantineNonDurableMemories(db)
-      .filter((item) => !touched.has(item.memory_id)));
+  // Explicit only: never part of a default run or the daemon's tick. Demoting
+  // an active rule exposes it to the candidate rejection rules above, and
+  // rejected memories are deleted after retention, so a person must ask.
+  if (opts.only === "quarantine_non_durable") {
+    plan.push(...planQuarantineNonDurableMemories(db));
   }
 
   const counts = summarize(plan);
 
   if (!opts.dryRun) {
-    const revertedQuarantineIds = getRevertedQuarantineIds(db);
     for (const item of plan) {
       switch (item.kind) {
         case "dedupe_exact_merge":
@@ -157,7 +150,7 @@ export function runDeterministicCleanup(
           applyRejectAgentAuthored(db, runId, item);
           break;
         case "quarantine_non_durable":
-          applyQuarantineNonDurable(db, item, { runId, revertedIds: revertedQuarantineIds });
+          applyQuarantineNonDurable(db, item, { runId });
           break;
       }
     }
@@ -171,16 +164,6 @@ export function runDeterministicCleanup(
     counts,
     plan,
   };
-}
-
-function touchedMemoryIds(plan: CleanupPlanItem[]): Set<string> {
-  const ids = new Set<string>();
-  for (const item of plan) {
-    if ("memory_id" in item) ids.add(item.memory_id);
-    if ("winner_id" in item) ids.add(item.winner_id);
-    if ("loser_ids" in item) for (const id of item.loser_ids) ids.add(id);
-  }
-  return ids;
 }
 
 function summarize(plan: CleanupPlanItem[]): CleanupReport["counts"] {

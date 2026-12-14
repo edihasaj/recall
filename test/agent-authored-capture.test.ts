@@ -119,6 +119,8 @@ describe("agent-authored prompt envelopes", () => {
     expect(agentAuthoredEnvelope("\u00a0[routed worker] Do this task yourself.")).toBe("routed_worker");
     expect(agentAuthoredEnvelope("\ufeff\n\tDelegated task node:delegated-task:x")).toBe("t3_delegated_result");
     expect(agentAuthoredEnvelope("\u2003ROLE: implementer\nDo the work yourself.")).toBe("delegation_brief");
+    expect(agentAuthoredEnvelope("\u200b[routed worker] Do this task yourself.")).toBe("routed_worker");
+    expect(agentAuthoredEnvelope("\u2060\u200d Context handoff (summary): x")).toBe("t3_context_handoff");
     expect(agentAuthoredEnvelope(envelopePrompts[6]!)).toBe("delegation_brief");
     expect(isNonUserCaptureContext(envelopePrompts[1]!)).toBe(true);
 

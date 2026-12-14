@@ -8,6 +8,7 @@ import {
   memoryInjections,
 } from "../db/schema.js";
 import { getMemory } from "../models/memory.js";
+import { hasNonDurableProvenance } from "../capture/provenance.js";
 import { recordAuditWithSnapshot } from "../audit/trail.js";
 import { DEFAULT_ACTOR, type DedupeExactPlan } from "./cleanup-types.js";
 
@@ -56,9 +57,17 @@ export function planDedupeExact(db: RecallDb): DedupeExactPlan[] {
   const plans: DedupeExactPlan[] = [];
   for (const [key, list] of groups) {
     if (list.length < 2) continue;
-    // Prefer active over candidate, then highest injection_count, then highest
+    // Prefer a row with durable provenance, so a rule the user confirmed or
+    // stated is never merged into a copy that cannot be injected. Then prefer
+    // active over candidate, then highest injection_count, then highest
     // confidence, then earliest created_at (stable choice).
+    const nonDurable = new Map(list.map((row) => {
+      const memory = getMemory(db, row.id);
+      return [row.id, memory ? hasNonDurableProvenance(memory) : false] as const;
+    }));
     const sorted = [...list].sort((a, b) => {
+      const dDurable = Number(nonDurable.get(a.id)) - Number(nonDurable.get(b.id));
+      if (dDurable !== 0) return dDurable;
       const statusRank = (s: string) => (s === "active" ? 0 : 1);
       const dStatus = statusRank(a.status) - statusRank(b.status);
       if (dStatus !== 0) return dStatus;

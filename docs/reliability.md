@@ -92,25 +92,22 @@ reactivation, other evidence, and sessions from another machine keep the rule.
 Each rejection is audited and reversible with
 `recall maintenance cleanup --revert <run-id>` or `reactivate`.
 
-The same cleanup tick also quarantines stored user corrections whose every
-correction context was written by an agent or generated
-(`quarantine_non_durable`). It does not select a confirmed rule, a rule with
-one genuine correction, task-limited or fixed-reply rules, imported or scanned
-memories, or UMP source records. A memory that another cleanup action touches
-in the same run waits for the next tick, so every snapshot is the state before
-the run. Quarantine demotes a memory to `candidate`, disables `auto_inject`,
-caps confidence at `0.35`, and resets its repetition count; it never rejects or
-deletes the memory. A demoted memory is then treated like any other candidate,
-so a later tick can still reject it under the existing candidate rules, for
-example as a low-quality fragment, and rejected memories are deleted after the
-rejected-retention period. Each change is logged with before and after
-snapshots and can be restored with
-`recall maintenance cleanup --revert <run-id>`. A reverted quarantine is left
-alone by later cleanup ticks. Confirm a rule to add explicit user evidence and
-keep it eligible for injection. The
-`recall maintenance quarantine-generated [--apply]` command remains available
-for every kind of non-durable provenance except UMP source records, and it
-applies even after an earlier revert.
+The cleanup tick does not demote rules whose only evidence is agent-written.
+They are already excluded from injection, and demoting an active rule exposes
+it to the candidate rejection rules, after which the rejected-retention sweep
+deletes it. Demotion is therefore an explicit action:
+`recall maintenance cleanup --only quarantine_non_durable [--apply]`. It
+selects stored user corrections whose every correction context was written by
+an agent or generated. It does not select a confirmed rule, a rule with one
+genuine correction, task-limited or fixed-reply rules, imported or scanned
+memories, or UMP source records. It demotes a memory to `candidate`, disables
+`auto_inject`, caps confidence at `0.35`, and resets its repetition count. Each
+change is logged with before and after snapshots and can be restored with
+`recall maintenance cleanup --revert <run-id>`. Confirm a rule to add explicit
+user evidence and keep it eligible for injection. The older
+`recall maintenance quarantine-generated [--apply]` command covers every kind
+of non-durable provenance except UMP source records; it records audit
+snapshots but no cleanup run.
 
 ## Disposable canary
 

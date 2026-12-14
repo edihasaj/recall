@@ -1,6 +1,6 @@
 import type { MemoryItem } from "../types.js";
 import { isFixedReplyInstruction } from "./fixed-reply.js";
-import { isAgentAuthoredPrompt } from "./agent-authored.js";
+import { isAgentAuthoredEvidenceContext } from "./agent-authored.js";
 
 // These are transport envelopes, not natural-language intent heuristics.
 // A generated message arriving on a user-prompt hook is still generated.
@@ -42,7 +42,7 @@ function hasOnlyTaskLimitedEvidence(memory: MemoryItem): boolean {
   const contexts = correctionEvidenceContexts(memory);
   return contexts.length > 0 && contexts.every((context) =>
     isGeneratedCaptureContext(context)
-    || isAgentAuthoredPrompt(context)
+    || isAgentAuthoredEvidenceContext(context)
     || isTaskLimitedRule(context)
     || isFixedReplyInstruction(context),
   );
@@ -55,7 +55,7 @@ export function hasOnlyGeneratedEvidence(memory: MemoryItem): boolean {
 
 export function hasOnlyAgentAuthoredEvidence(memory: MemoryItem): boolean {
   const contexts = correctionEvidenceContexts(memory);
-  return contexts.length > 0 && contexts.every(isAgentAuthoredPrompt);
+  return contexts.length > 0 && contexts.every(isAgentAuthoredEvidenceContext);
 }
 
 /**
@@ -69,7 +69,7 @@ export function isMisattributedCorrection(memory: MemoryItem): boolean {
   if (memory.source !== "user_correction" || isUmpSourceRecord(memory)) return false;
   const contexts = correctionEvidenceContexts(memory);
   return contexts.length > 0 && contexts.every((context) =>
-    isGeneratedCaptureContext(context) || isAgentAuthoredPrompt(context),
+    isGeneratedCaptureContext(context) || isAgentAuthoredEvidenceContext(context),
   );
 }
 

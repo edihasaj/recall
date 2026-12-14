@@ -10,22 +10,21 @@
   original instruction. Recall now recognizes these prompt envelopes and uses
   only the final user message from a context handoff. Workers still receive
   relevant memories. Stored memories supported only by agent-written evidence
-  stop being injected immediately. The daemon's deterministic cleanup tick now
-  also quarantines stored user corrections whose every correction context was
-  written by an agent or generated: it demotes them to candidates, disables
-  automatic injection, caps confidence at 0.35, and resets the repetition
-  count. The quarantine itself never rejects or deletes; a demoted memory then
-  follows the ordinary candidate rules. A confirmed rule, a rule with one
-  genuine correction, imported memories and UMP source records are never
-  selected, and a memory that another cleanup action touches in the same run
-  waits for the next tick. Each change has before and after snapshots and can
-  be reverted with `recall maintenance cleanup --revert <run-id>`; a reverted
-  quarantine is not applied again automatically. Reverting restores stored
-  state but does not make a memory injectable while its evidence remains
-  non-durable; confirm the rule to add durable evidence and keep it.
-  `recall maintenance quarantine-generated [--apply]` remains the manual
-  command for every kind of non-durable provenance, and it no longer demotes
-  UMP source records.
+  stop being injected immediately; a stored handoff that still carries the
+  user's own message keeps its standing. Nothing is demoted automatically.
+  `recall maintenance cleanup --only quarantine_non_durable --apply` demotes
+  stored user corrections whose every correction context was written by an
+  agent or generated: it makes them candidates, disables automatic injection,
+  caps confidence at 0.35, and resets the repetition count. The run is logged
+  with before and after snapshots and can be reverted with
+  `recall maintenance cleanup --revert <run-id>`. A demoted memory then follows
+  the ordinary candidate rules, which can reject it, so the action never runs
+  in a default cleanup or on the daemon's tick. Confirm a rule to add durable
+  evidence and keep it. `recall maintenance quarantine-generated [--apply]`
+  still covers every kind of non-durable provenance, and it no longer demotes
+  UMP source records. Exact-duplicate cleanup now keeps the copy with durable
+  provenance, so a confirmed rule is not merged into a copy that cannot be
+  injected.
 - LLM defaults moved to current provider models: the direct OpenAI default is
   now `gpt-6-luna` and the Anthropic default `claude-haiku-5-5` (was
   `gpt-4o-mini` / `claude-haiku-4-5-20251001`), with reasoning-model request
