@@ -9,6 +9,7 @@ import { hybridSearch, loadEmbeddingConfigFromEnv } from "../embeddings/embeddin
 import { isRerankerEnabled, rerankCompanionRatio, rerankMinScore } from "../embeddings/reranker.js";
 import { isLlmJudgeEnabled, judgeRelevance, llmJudgeCandidates, llmJudgeMinGrade } from "../embeddings/llm-judge.js";
 import { retrievalMatchScore } from "../text/match.js";
+import { retrievalText } from "../models/retrieval-text.js";
 import { hasDirectCorrectionEvidence, hasNonDurableProvenance } from "../capture/provenance.js";
 import { isHighRiskRule } from "../capture/correction.js";
 import { isEphemeralTaskConstraint, isNonUserEvidenceContext } from "../capture/context.js";
@@ -205,7 +206,7 @@ export async function compileContextHybridLocal(
         // floor, so this consults the distinctive-token score directly
         // instead of the fused FTS lexical rank.
         const hasStrongLexicalMatch =
-          retrievalMatchScore(effectiveQuery, memory.text).score >= QUERY_TEXT_MATCH_FLOOR;
+          retrievalMatchScore(effectiveQuery, retrievalText(memory)).score >= QUERY_TEXT_MATCH_FLOOR;
         if (
           embeddingConfig
           && retrievalItem.similarity < QUERY_VECTOR_RELEVANCE_FLOOR

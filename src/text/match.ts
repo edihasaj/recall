@@ -143,11 +143,12 @@ export function textMatchScore(left: string, right: string): TextMatchScore {
  * on negation tokens counting as matches.
  */
 export function retrievalMatchScore(query: string, text: string): TextMatchScore {
-  // The single-token boost is for short tool/product queries ("pnpm", "use
-  // pnpm"). Dropping filler can shrink a longer chat prompt ("ok let's do
-  // that and verify") to one word; that word is not the whole intent, so the
-  // boost only applies when the prompt itself had at most two content words.
-  const allowSingleTokenBoost = new Set(matchTokens(query)).size <= 2;
+  // The single-token boost is for one-word tool/product queries ("pnpm",
+  // "use pnpm"). Dropping filler can shrink a chat prompt ("ok thanks", "ok
+  // let's do that and verify") to one word; that word is not the whole
+  // intent, so the boost applies only when the prompt itself had a single
+  // content word before filler removal (negations aside).
+  const allowSingleTokenBoost = new Set(matchTokens(query).filter((token) => token !== "not")).size <= 1;
   return scoreTokenSets(retrievalTokens(query), retrievalTokens(text), allowSingleTokenBoost);
 }
 

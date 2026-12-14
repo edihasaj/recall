@@ -239,29 +239,37 @@ Same regex extractor + `qualityReasons` filter as before. Captures `always|never
 A correction captured with no repo context used to default to repo scope with
 no repo, which storage silently rewrote to `global` — a rule about one
 project's tooling could become an active rule in every repository after a few
-repeats. The capture layer now decides before storing:
+repeats. Both capture paths (regex and LLM extraction) now decide before
+storing:
 
 1. **Names a known repo** — if the correction text contains the exact
-   `owner/name` of a repo `recall repos` already knows, a path segment naming
-   it (`.../<name>/...`), or its short name used as a repo name (in backticks
-   or next to "repo", "repository", "project", "codebase" or "checkout";
+   `owner/name` of a repo `recall repos` already knows, or its short name next
+   to "repo", "repository", "project" or "codebase" ("in the widgets repo";
    unique among known repos, ≥4 characters), the memory is stored against
-   that repo. A bare word does not count, because many repos are named after
-   ordinary words. Several matches → no guess.
-2. **Repo-specific signal, no repo match** — a concrete signal (framework or
-   tooling name, file path, config file, recent tool path) with no known repo
-   in the text stores the memory as `global` but marks its capture context
-   with `scope_unresolved: true` plus the inference reason. Such memories stay
-   queryable as candidates but are skipped by every automatic promotion
-   (repeat-correction and evidence-score); `recall confirm` still promotes
-   them.
+   that repo. Bare words, backticked names and paths do not count: many repos
+   share their name with a tool or folder used everywhere, and a preference
+   about that tool must stay global. Several matches → no guess.
+2. **Repo-specific signal in the text, no repo match** — a file path,
+   framework or tooling name in the correction text itself stores the memory
+   as `global` but marks its capture context with `scope_unresolved: true`
+   plus the inference reason. The previous assistant turn and recent tool
+   calls do not count, because they describe what the agent was doing rather
+   than what the rule is about. Such memories stay queryable as candidates
+   but are skipped by every automatic promotion (repeat-correction on both
+   capture paths, daily repetition and evidence-score); a restatement keeps
+   the flag, and `recall confirm` still promotes them.
 3. **No signal at all** — plain personal preferences ("never add emojis to
    commit messages") stay plain global and promote normally, as before.
 
 An explicit global marker ("for all my projects", "everywhere") always wins:
-global, unflagged, even when the text names a known repo. A caller that
-passes `repo` (MCP `capture_correction`/`report_correction`, CLI `correct
---repo`) is stored unchanged.
+global, unflagged, even when the text names a known repo. Team-wide rules stay
+team-scoped. A caller that passes `repo` (MCP
+`capture_correction`/`report_correction`, CLI `correct --repo`) is stored
+unchanged.
+
+Capture never merges a correction into a UMP source record: duplicate lookup
+on both capture paths skips UMP rows, so their stored protocol record is not
+overwritten.
 
 ### Capture env vars
 

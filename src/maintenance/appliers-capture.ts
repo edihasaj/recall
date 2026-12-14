@@ -6,6 +6,7 @@ import {
   setMemoryNote,
   getMemory,
   incrementMemoryRepetition,
+  listRepos,
   promoteMemory,
   queryMemories,
   restoreAutoInject,
@@ -20,6 +21,8 @@ import type { RecentToolCall } from "../agents/types.js";
 import { isHighRiskRule } from "../capture/correction.js";
 import { isEphemeralTaskConstraint, isNonUserCaptureContext } from "../capture/context.js";
 import { isFixedReplyInstruction } from "../capture/fixed-reply.js";
+import { decideCaptureScope } from "../capture/scope.js";
+import { isUmpSourceRecord } from "../capture/provenance.js";
 import { getRepoQualityProfile, seedCandidateConfidence } from "../repo/quality.js";
 import type { ExtractedRule, ExtractRulesFromPromptResult } from "./tasks.js";
 import type { ApplyOutcome } from "./appliers-types.js";
@@ -76,6 +79,11 @@ export function applyExtractRulesFromPrompt(
     agent: payload.agent ?? undefined,
   };
 
+  // Same scope decision as the regex capture path: with no repo, a rule that
+  // names a known repo is stored there, and one with its own repo-specific
+  // signal is stored global but flagged so it never auto-promotes.
+  const knownRepos = repo ? [] : listRepos(db);
+
   const createdIds: string[] = [];
   const reinforcedIds: string[] = [];
   const sessionId = payload.session_id ?? "unknown";
@@ -104,7 +112,17 @@ export function applyExtractRulesFromPrompt(
     };
 
     const note = rule.affects ?? payload.affects ?? null;
-    const duplicate = findSimilar(db, repo, rule);
+    const decision = decideCaptureScope(knownRepos, repo, rule.text, rule.scope, rule.path_scope ?? null);
+    const ruleRepo = decision.repo;
+    const ruleProfile = ruleRepo === repo ? profile : getRepoQualityProfile(db, ruleRepo ?? undefined);
+    const ruleContext: CaptureContext = {
+      ...captureContext,
+      repo: ruleRepo,
+      ...(decision.scope_unresolved
+        ? { scope_unresolved: true, scope_reason: decision.scope_unresolved }
+        : {}),
+    };
+    const duplicate = findSimilar(db, ruleRepo, rule);
     // Similar is not the same: a rule that contradicts its match is a new
     // memory, and the contradiction is flagged rather than reinforced.
     const conflict = duplicate ? mergeConflict(duplicate, rule.text) : null;
@@ -116,8 +134,13 @@ export function applyExtractRulesFromPrompt(
       // Only replace stored context when this capture actually knows more.
       // capture_context is a plain overwrite, so a context-poor repeat would
       // otherwise erase the richer context of the original capture.
-      if (isRicherCaptureContext(captureContext, before?.capture_context ?? null)) {
-        updateMemoryCaptureContext(db, duplicate.id, captureContext);
+      if (isRicherCaptureContext(ruleContext, before?.capture_context ?? null)) {
+        // Keep an unresolved-scope flag: a restatement carries no new scope
+        // evidence, so only an explicit confirm may clear it.
+        const carried = before?.capture_context?.scope_unresolved
+          ? { scope_unresolved: true, scope_reason: before.capture_context.scope_reason }
+          : {};
+        updateMemoryCaptureContext(db, duplicate.id, { ...ruleContext, ...carried });
       }
       // Only distinct sessions count as repetition: one session restating the
       // same rule five times is one signal, not five.
@@ -132,9 +155,10 @@ export function applyExtractRulesFromPrompt(
       if (
         updated &&
         updated.status !== "active" &&
+        !updated.capture_context?.scope_unresolved &&
         !rule.is_destructive_risky &&
         !isHighRiskRule(updated.text) &&
-        countDistinctCorrectionSessions(updated) >= profile.repeat_sessions_required
+        countDistinctCorrectionSessions(updated) >= ruleProfile.repeat_sessions_required
       ) {
         promoteMemory(db, duplicate.id, "repeat_correction");
         const after = getMemory(db, duplicate.id);
@@ -157,13 +181,13 @@ export function applyExtractRulesFromPrompt(
     const id = createMemory(db, {
       type: memoryType,
       text: rule.text,
-      scope: rule.scope,
-      path_scope: rule.path_scope ?? null,
-      repo,
+      scope: decision.scope,
+      path_scope: decision.path_scope,
+      repo: ruleRepo,
       source: "user_correction",
-      confidence: seedCandidateConfidence(rule.confidence, profile),
+      confidence: seedCandidateConfidence(rule.confidence, ruleProfile),
       evidence: [evidence],
-      capture_context: captureContext,
+      capture_context: ruleContext,
       note,
     });
     createdIds.push(id);
@@ -235,7 +259,10 @@ function findSimilar(
     ...(ruleIsHighRisk ? {} : { type: rule.type as MemoryType }),
   })
     .filter((memory) => (repo ? true : memory.repo == null))
-    .filter((memory) => memory.status !== "rejected");
+    .filter((memory) => memory.status !== "rejected")
+    // Never reinforce a UMP source record from a capture: the overwrite would
+    // drop its stored protocol record.
+    .filter((memory) => !isUmpSourceRecord(memory));
   const normalized = rule.text.toLowerCase().trim();
   return candidates.find((memory) => {
     if (memory.text.toLowerCase().trim() === normalized) return true;

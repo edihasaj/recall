@@ -72,7 +72,7 @@ const SCOPE_MARKERS: Array<{
 // --- Language/framework indicators that suggest repo scope ---
 
 const FRAMEWORK_INDICATORS: RegExp[] = [
-  /\b(typescript|javascript|python|rust|go|java|swift|ruby)\b/i,
+  /\b(typescript|javascript|python|rust|golang|java|swift|ruby)\b/i,
   /\b(react|vue|angular|svelte|next\.?js|express|fastify|django|flask|rails)\b/i,
   /\b(eslint|prettier|biome|ruff|clippy|rubocop)\b/i,
   /\b(jest|vitest|pytest|cargo test|go test)\b/i,
@@ -234,15 +234,15 @@ export const EXPLICIT_GLOBAL_REASON = "explicit global/cross-repo scope marker";
 
 /**
  * Match a correction text against repositories Recall already knows (the
- * same set `recall repos` lists). A repo matches when the text contains its
- * exact `owner/name`, a filesystem path with a segment naming it, or its
- * short name used as a repo name: in backticks, or next to "repo",
- * "repository", "project", "codebase" or "checkout" ("in the widgets repo",
- * "`widgets`"). The short-name form also needs the name to be unique among
- * known repos and at least 4 characters. A bare word is not enough: many
- * repos are named after ordinary words ("agent", "recall"), and a personal
- * preference that merely uses the word must stay global. Returns the single
- * matching repo, or null when nothing or more than one matches (never guess).
+ * same set `recall repos` lists). A repo matches only when the text names it
+ * as a repository: its exact `owner/name`, or its short name next to "repo",
+ * "repository", "project" or "codebase" ("in the widgets repo", "project
+ * widgets"). The short-name form also needs the name to be unique among
+ * known repos and at least 4 characters. Bare words, backticked names and
+ * paths are not enough: many repos share their name with a tool or folder
+ * used everywhere ("`shotport`", ".../manager/tmp"), and a preference about
+ * that tool must stay global. Returns the single matching repo, or null when
+ * nothing or more than one matches (never guess).
  */
 export function resolveRepoFromText(
   text: string,
@@ -256,22 +256,22 @@ export function resolveRepoFromText(
   };
   const shortCounts = new Map<string, number>();
   for (const repo of knownRepos) {
-    const short = shortName(repo);
+    const short = shortName(repo).toLowerCase();
     shortCounts.set(short, (shortCounts.get(short) ?? 0) + 1);
   }
 
   const matches = new Set<string>();
   for (const repo of knownRepos) {
     const short = shortName(repo);
-    if (mentionsPhrase(text, repo)) {
+    if (repo.includes("/") && mentionsPhrase(text, repo)) {
       matches.add(repo);
       continue;
     }
-    if (hasPathSegmentNamed(text, short)) {
-      matches.add(repo);
-      continue;
-    }
-    if (short.length >= 4 && (shortCounts.get(short) ?? 0) === 1 && mentionsAsRepoName(text, short)) {
+    if (
+      short.length >= 4 &&
+      (shortCounts.get(short.toLowerCase()) ?? 0) === 1 &&
+      mentionsAsRepoName(text, short)
+    ) {
       matches.add(repo);
     }
   }
@@ -285,43 +285,54 @@ export interface CaptureScopeDecision {
   scope: MemoryScope;
   path_scope: string | null;
   /**
-   * Set when a concrete repo-specific signal was found but no known repo
-   * matched: the memory is stored global with its scope left unresolved, and
-   * automatic promotion must skip it until an explicit confirm.
+   * Set when the correction text itself carries a concrete repo-specific
+   * signal but names no known repo: the memory is stored global with its
+   * scope left unresolved, and automatic promotion must skip it until an
+   * explicit confirm.
    */
   scope_unresolved?: string;
 }
 
 /**
- * Decide the stored repo/scope for a fresh correction when the capture
- * carried no repo. An explicit caller-provided repo is always respected.
- * Otherwise: an explicit global marker stays global (unflagged); a mention
- * of exactly one known repo scopes the memory to it; a concrete repo-specific
- * signal (framework, file path, tooling) that names no known repo is stored
- * global but flagged as an unresolved scope; and a capture with no signal at
- * all keeps the old plain-global behavior — those are usually genuine
- * personal preferences.
+ * Decide the stored repo/scope for a fresh correction. A capture that
+ * carries a repo keeps today's behavior. With no repo:
+ * - a team-scoped rule stays team-scoped;
+ * - an explicit global marker in the text stays global (unflagged);
+ * - a text that names exactly one known repo is scoped to it;
+ * - a text with its own repo-specific signal (file path, framework or
+ *   tooling name) that names no known repo is stored global but flagged;
+ * - anything else is a plain global preference.
+ * Only the correction text decides the flag. The previous assistant turn and
+ * recent tool calls describe what the agent was doing, not what the rule is
+ * about, so they must not hold back a plain preference.
  */
 export function decideCaptureScope(
   knownRepos: readonly string[],
-  explicitRepo: string | undefined,
+  explicitRepo: string | null | undefined,
   correctionText: string,
-  inferred: ScopeInference,
+  scope: MemoryScope,
+  pathScope: string | null,
 ): CaptureScopeDecision {
-  if (explicitRepo) {
-    return { repo: explicitRepo, scope: inferred.scope, path_scope: inferred.path_scope };
-  }
-  if (inferred.reason === EXPLICIT_GLOBAL_REASON) {
+  if (explicitRepo) return { repo: explicitRepo, scope, path_scope: pathScope };
+  if (scope === "team") return { repo: null, scope: "team", path_scope: null };
+
+  const textSignal = inferScope(correctionText);
+  if (textSignal.reason === EXPLICIT_GLOBAL_REASON) {
     return { repo: null, scope: "global", path_scope: null };
   }
   const resolved = resolveRepoFromText(correctionText, knownRepos);
   if (resolved) {
-    return { repo: resolved, scope: inferred.scope, path_scope: inferred.path_scope };
+    return scope === "path" && pathScope
+      ? { repo: resolved, scope: "path", path_scope: pathScope }
+      : { repo: resolved, scope: "repo", path_scope: null };
   }
-  if (inferred.reason !== DEFAULT_SCOPE_REASON) {
-    return { repo: null, scope: "global", path_scope: null, scope_unresolved: inferred.reason };
+  if (
+    (textSignal.scope === "repo" || textSignal.scope === "path") &&
+    textSignal.reason !== DEFAULT_SCOPE_REASON
+  ) {
+    return { repo: null, scope: "global", path_scope: null, scope_unresolved: textSignal.reason };
   }
-  return { repo: null, scope: inferred.scope, path_scope: inferred.path_scope };
+  return { repo: null, scope: "global", path_scope: null };
 }
 
 // --- Helpers ---
@@ -334,25 +345,15 @@ function mentionsPhrase(text: string, phrase: string): boolean {
   return new RegExp(`(?<![\\w./-])${escapeRegExp(phrase)}(?![\\w-])`, "i").test(text);
 }
 
-const REPO_NOUN = "(?:repo|repository|project|codebase|checkout)";
+const REPO_NOUN = "(?:repo|repository|project|codebase)";
 
-/** The name in backticks, or next to a repo noun ("widgets repo", "project widgets"). */
+/** The name next to a repo noun ("widgets repo", "project widgets"). */
 function mentionsAsRepoName(text: string, name: string): boolean {
   const word = escapeRegExp(name);
   return new RegExp(
-    `\`${word}\`|(?<![\\w-])${word}\\s+${REPO_NOUN}\\b|\\b${REPO_NOUN}\\s+\`?${word}\`?(?![\\w-])`,
+    `(?<![\\w./-])${word}\\s+${REPO_NOUN}\\b|\\b${REPO_NOUN}\\s+${word}(?![\\w/-])`,
     "i",
   ).test(text);
-}
-
-/** True when a `/`-separated path-like token in the text has a segment equal to `name`. */
-function hasPathSegmentNamed(text: string, name: string): boolean {
-  const lowerName = name.toLowerCase();
-  for (const token of text.split(/[\s"'`,()[\]{}]+/)) {
-    if (!token.includes("/")) continue;
-    if (token.toLowerCase().split("/").some((segment) => segment === lowerName)) return true;
-  }
-  return false;
 }
 
 function inferPathScope(filePath: string): string {

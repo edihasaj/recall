@@ -171,7 +171,17 @@ export async function processCorrection(
     // authoritative in conversation context but must not become persistent
     // memory.
     if (inferredScope.scope === "session") continue;
-    const decision = decideCaptureScope(knownRepos, ctx.repo, correction.text, inferredScope);
+    const decision = decideCaptureScope(
+      knownRepos,
+      ctx.repo,
+      correction.text,
+      inferredScope.scope,
+      inferredScope.path_scope,
+    );
+    // Thresholds follow the repo the memory is stored under.
+    const scopedProfile = (decision.repo ?? undefined) === (ctx.repo ?? undefined)
+      ? profile
+      : getRepoQualityProfile(db, decision.repo ?? undefined);
 
     const evidence: EvidenceEntry = correction.type === "review_pattern"
       ? {
@@ -192,7 +202,7 @@ export async function processCorrection(
       decision.repo ?? undefined,
       correction.type,
       correction.text,
-      profile.dedup_similarity_threshold,
+      scopedProfile.dedup_similarity_threshold,
     );
 
     // A similar memory is only a duplicate when the capture restates it. A
@@ -224,7 +234,7 @@ export async function processCorrection(
         updated.status !== "active" &&
         !updated.capture_context?.scope_unresolved &&
         !isHighRiskRule(updated.text) &&
-        countDistinctCorrectionSessions(updated) >= profile.repeat_sessions_required
+        countDistinctCorrectionSessions(updated) >= scopedProfile.repeat_sessions_required
       ) {
         promoteMemory(db, duplicate.id, "repeat_correction");
         const after = getMemory(db, duplicate.id);
@@ -258,7 +268,7 @@ export async function processCorrection(
           : "user_correction",
       confidence: seedCandidateConfidence(
         Math.min(1, correction.confidence + inferredScope.confidence_modifier),
-        profile,
+        scopedProfile,
       ),
       evidence: [evidence],
       capture_context: mergeScopeDecision(captureContext, decision),

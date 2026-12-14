@@ -14,6 +14,31 @@ import { processCorrection } from "../src/capture/correction.js";
 import { qualityReasons } from "../src/maintenance/cleanup.js";
 import { evaluatePromotionCandidates, planPromotions } from "../src/maintenance/promote.js";
 import { flushEmbeddingJobs } from "../src/embeddings/embeddings.js";
+import { applyExtractRulesFromPrompt } from "../src/maintenance/appliers.js";
+import type { MaintenanceTask } from "../src/types.js";
+
+function extractTask(sessionId: string): MaintenanceTask {
+  const now = new Date().toISOString();
+  return {
+    id: `task-${sessionId}`,
+    kind: "extract_rules_from_prompt",
+    status: "submitted",
+    priority: 14,
+    repo: null,
+    target_key: `prompt:${sessionId}`,
+    payload: { repo: null, path: null, session_id: sessionId, raw_prompt: "x" },
+    result: null,
+    failure_reason: null,
+    claimed_by: "test",
+    claimed_at: now,
+    claim_expires_at: null,
+    submitted_at: now,
+    completed_at: null,
+    created_at: now,
+    attempts: 1,
+    max_attempts: 3,
+  };
+}
 
 // A correction said in a session with no repo context used to fall through
 // to scope "repo" with repo=null, which createMemory silently rewrote to
@@ -76,18 +101,56 @@ describe("correction capture without repo context", () => {
     expect(mem?.capture_context?.scope_unresolved).toBeUndefined();
   });
 
-  it("resolves a repo from a path segment in the correction text", async () => {
+  it("does not resolve a repo from a path or a backticked tool name", async () => {
     const db = freshDb();
     registerRepo(db, "acme/widgets");
-    registerRepo(db, "acme/gadgets");
+    registerRepo(db, "acme/shotgrab");
+    registerRepo(db, "acme/docs");
 
-    const { ids } = await processCorrection(
-      db,
-      "Always use uv for installs under Projects/widgets/src.",
-      { sessionId: "s1" },
-    );
+    for (const text of [
+      "Never write scratch files under Projects/widgets/tmp, even from another repository.",
+      "Always capture screenshots with `shotgrab`.",
+      "Always keep docs/README.md short.",
+    ]) {
+      const { ids } = await processCorrection(db, text, { sessionId: `s-${text.length}` });
+      const mem = getMemory(db, ids[0]);
+      expect(mem?.repo, text).toBeNull();
+      expect(mem?.scope, text).toBe("global");
+    }
+  });
+
+  it("flags only on signals in the correction text, not in the previous turn or tools", async () => {
+    const db = freshDb();
+    registerRepo(db, "acme/widgets");
+
+    for (const [i, prev] of [
+      "I'll go ahead and commit.",
+      "Updated src/index.ts and ran pnpm test.",
+    ].entries()) {
+      const { ids } = await processCorrection(db, "Never add emojis to commit messages.", {
+        sessionId: `prev-${i}`,
+        prev_assistant_turn: prev,
+        recent_tool_calls: [{ name: "Edit", path: "src/index.ts" }],
+      });
+      const mem = getMemory(db, ids[0]);
+      expect(mem?.scope).toBe("global");
+      expect(mem?.capture_context?.scope_unresolved, prev).toBeUndefined();
+    }
+
+    const { ids } = await processCorrection(db, "Don't go ahead and push without asking.", {
+      sessionId: "go-ahead",
+    });
+    expect(getMemory(db, ids[0])?.capture_context?.scope_unresolved).toBeUndefined();
+  });
+
+  it("keeps a team-wide rule team-scoped", async () => {
+    const db = freshDb();
+    const { ids } = await processCorrection(db, "Team-wide, always squash merge pull requests.", {
+      sessionId: "team",
+    });
     const mem = getMemory(db, ids[0]);
-    expect(mem?.repo).toBe("acme/widgets");
+    expect(mem?.scope).toBe("team");
+    expect(mem?.capture_context?.scope_unresolved).toBeUndefined();
   });
 
   it("keeps a plain preference global when it only uses a repo name as an ordinary word", async () => {
@@ -101,17 +164,6 @@ describe("correction capture without repo context", () => {
     const mem = getMemory(db, ids[0]);
     expect(mem?.repo).toBeNull();
     expect(mem?.scope).toBe("global");
-  });
-
-  it("resolves a short name in backticks", async () => {
-    const db = freshDb();
-    registerRepo(db, "acme/widgets");
-    registerRepo(db, "acme/gadgets");
-
-    const { ids } = await processCorrection(db, "Always run pnpm builds in `widgets`.", {
-      sessionId: "s1",
-    });
-    expect(getMemory(db, ids[0])?.repo).toBe("acme/widgets");
   });
 
   it("does not guess when the short name is shared by several known repos", async () => {
@@ -231,5 +283,34 @@ describe("correction capture without repo context", () => {
     expect(mem?.scope).toBe("repo");
     expect(mem?.capture_context?.scope_unresolved).toBeUndefined();
     expect(mem?.capture_context?.repo).toBe("acme/gadgets");
+  });
+
+  it("applies the same decision on the LLM capture path and keeps the flag through reinforcement", async () => {
+    const db = freshDb();
+    registerRepo(db, "acme/widgets");
+    const rule = {
+      text: "Always use pnpm for installs, never npm.",
+      type: "rule" as const,
+      scope: "repo" as const,
+      path_scope: null,
+      confidence: 0.95,
+    };
+
+    const { ids } = await processCorrection(db, rule.text, { sessionId: "s1" });
+    expect(getMemory(db, ids[0])?.capture_context?.scope_unresolved).toBe(true);
+
+    for (const session of ["s2", "s3", "s4"]) {
+      applyExtractRulesFromPrompt(db, extractTask(session), { rules: [rule] });
+    }
+    const after = getMemory(db, ids[0]);
+    expect(after?.status).toBe("candidate");
+    expect(after?.capture_context?.scope_unresolved).toBe(true);
+
+    applyExtractRulesFromPrompt(db, extractTask("s5"), {
+      rules: [{ ...rule, text: "Always run vitest with coverage in the widgets repo." }],
+    });
+    const resolved = queryMemories(db, { repo: "acme/widgets" })
+      .find((memory) => memory.text.startsWith("Always run vitest"));
+    expect(resolved?.repo).toBe("acme/widgets");
   });
 });

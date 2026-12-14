@@ -28,6 +28,7 @@ import { flushEmbeddingJobs } from "../src/embeddings/embeddings.js";
 import { makeRecallBackend } from "../src/ump/backend.js";
 import { createRecallUmpServer } from "../src/ump/serve.js";
 import type { MaintenanceTask } from "../src/types.js";
+import { processCorrection } from "../src/capture/correction.js";
 
 let dbCounter = 0;
 
@@ -244,6 +245,30 @@ describe("UMP source records are excluded from duplicate cleanup", () => {
       // The UMP record is still served (a native rejection would surface as a
       // tombstone and hide it at every validity instant).
       expect(april.some((r) => r.record.id === remembered.id)).toBe(true);
+    } finally {
+      await client.close();
+      await mcp.close();
+      db.$client.close();
+    }
+  });
+
+  it("never merges a captured correction into a UMP record with the same text", async () => {
+    const { client, db, mcp, owner } = await connectedUmp();
+    try {
+      const text = "Always use pnpm for package installs.";
+      await remember(client, draft(owner, text, "2026-01-01T00:00:00Z"));
+      const nativeId = queryMemories(db, { repo: "owner/service" })
+        .find((row) => row.capture_context?.ump_record)?.id;
+      expect(nativeId).toBeDefined();
+
+      for (const session of ["c1", "c2", "c3"]) {
+        await processCorrection(db, text, { sessionId: session, repo: "owner/service" });
+      }
+
+      const native = getMemory(db, nativeId!);
+      expect(native?.capture_context?.ump_record).toBeDefined();
+      expect(native?.auto_inject).toBe(false);
+      expect(native?.evidence.some((entry) => entry.type === "session_correction")).toBe(false);
     } finally {
       await client.close();
       await mcp.close();

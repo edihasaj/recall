@@ -19,9 +19,11 @@ filler words common in chat prompts (`these`, `other`, `one`, `well`, `fix`,
 A conversational prompt such as "fix these other ones not fixed as well"
 therefore carries a memory no further, while a query that names the subject
 still matches, including single tool names via the token boost. That boost
-applies only when the prompt itself has at most two content words, so a longer
-prompt that filler removal shrinks to one word ("ok let's do that and verify")
-does not match every memory containing that word. The floor
+applies only when the prompt itself has one content word, so a chat prompt that
+filler removal shrinks to one word ("ok thanks", "ok let's do that and verify")
+does not match every memory containing that word. The strong-match check that
+lets a lexical hit past the vector floor scores the full retrieval text, note
+included. The floor
 values are unchanged, and `textMatchScore` itself — used by correction
 matching, dedupe and contradiction logic, where negation words must count —
 is untouched.

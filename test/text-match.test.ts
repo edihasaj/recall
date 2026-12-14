@@ -111,8 +111,17 @@ describe("retrieval match score", () => {
     const rule = "Always verify a reported problem before changing code.";
     expect(retrievalMatchScore("ok let's do that and verify", rule).score).toBeLessThan(0.45);
     expect(retrievalMatchScore("verify", rule).score).toBeGreaterThanOrEqual(0.45);
-    expect(retrievalMatchScore("use pnpm now", "Use pnpm as the package manager for installs.").score)
+    expect(retrievalMatchScore("use pnpm", "Use pnpm as the package manager for installs.").score)
       .toBeGreaterThanOrEqual(0.45);
+  });
+
+  it("does not boost two-word chat replies that shrink to one word", () => {
+    expect(retrievalMatchScore("ok thanks", "Thank the contributor in CHANGELOG.md when merging.").score)
+      .toBeLessThan(0.45);
+    expect(retrievalMatchScore("yes continue", "Continue CI reruns until checks are green.").score)
+      .toBeLessThan(0.45);
+    expect(retrievalMatchScore("fix tests", "Add a regression test for every bug fix.").score)
+      .toBeLessThan(0.45);
   });
 
   it("keeps tool names that look like filler", () => {
