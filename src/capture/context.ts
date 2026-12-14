@@ -1,4 +1,4 @@
-import { isGeneratedCaptureContext, isTaskLimitedRule } from "./provenance.js";
+import { isAgentAuthoredEvidenceContext, isGeneratedCaptureContext, isTaskLimitedRule } from "./provenance.js";
 import { isFixedReplyInstruction } from "./fixed-reply.js";
 import { isAgentAuthoredPrompt } from "./agent-authored.js";
 
@@ -144,6 +144,15 @@ export function isNonUserCaptureContextBeforeAgentPrompts(text: string): boolean
     CODEX_INTERNAL_PROMPT_RE.test(text) ||
     looksLikeQuestionContext(text)
   );
+}
+
+/**
+ * Non-user check for text that is already stored, such as an evidence context
+ * or a rule. It uses the stricter evidence rule for agent envelopes, so a
+ * stored memory is not disowned on a wording heuristic.
+ */
+export function isNonUserEvidenceContext(text: string): boolean {
+  return isAgentAuthoredEvidenceContext(text) || isNonUserCaptureContextBeforeAgentPrompts(text);
 }
 
 /** Full prompt-time non-user check, including T3 and routed agent envelopes. */

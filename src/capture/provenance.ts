@@ -1,6 +1,6 @@
 import type { MemoryItem } from "../types.js";
 import { isFixedReplyInstruction } from "./fixed-reply.js";
-import { isAgentAuthoredEvidenceContext } from "./agent-authored.js";
+import { agentAuthoredEnvelope, handoffUserMessages, hasAgentTransportEnvelope } from "./agent-authored.js";
 
 // These are transport envelopes, not natural-language intent heuristics.
 // A generated message arriving on a user-prompt hook is still generated.
@@ -18,6 +18,31 @@ export function containsGeneratedHistory(text: string): boolean {
   return text.split("\n").some((line) => isGeneratedCaptureContext(
     line.replace(/^\s*(?:[-*]\s*)?(?:\(\d+\)\s*)?/, ""),
   )) || isGeneratedCaptureContext(text);
+}
+
+/**
+ * Whether a stored evidence context was certainly written by an agent. This
+ * judges history, so it is stricter than the capture-time check: when the
+ * author cannot be established, the memory keeps its standing.
+ *
+ * - Only transport envelopes count. A prompt that merely reads like a
+ *   delegation brief does not.
+ * - Before handoffs were parsed, the whole handoff was stored as evidence and
+ *   the rule may have come from its final user message. A handoff counts only
+ *   when no user message survived (for example it was truncated first), or
+ *   when its single user message is itself generated or agent-written. Several
+ *   separators are ambiguous and keep the memory.
+ */
+export function isAgentAuthoredEvidenceContext(context: string): boolean {
+  if (!hasAgentTransportEnvelope(context)) return false;
+  if (agentAuthoredEnvelope(context) !== "t3_context_handoff") return true;
+  const userMessages = handoffUserMessages(context);
+  if (userMessages.length === 0) return true;
+  if (userMessages.length > 1) return false;
+  const userMessage = userMessages[0]!;
+  return userMessage.length === 0
+    || hasAgentTransportEnvelope(userMessage)
+    || isGeneratedCaptureContext(userMessage);
 }
 
 export function isTaskLimitedRule(text: string): boolean {

@@ -12,7 +12,9 @@ import {
   reactivateMemory,
   rejectMemory,
 } from "../src/models/memory.js";
-import { hasNonDurableProvenance } from "../src/capture/provenance.js";
+import { hasNonDurableProvenance, isAgentAuthoredEvidenceContext } from "../src/capture/provenance.js";
+import { isAgentAuthoredPrompt } from "../src/capture/agent-authored.js";
+import { isNonUserEvidenceContext } from "../src/capture/context.js";
 import {
   applyQuarantineNonDurable,
   planQuarantineNonDurableMemories,
@@ -400,7 +402,47 @@ describe("quarantine_non_durable cleanup", () => {
     expect(getMemory(db, withUserMessageId)).toMatchObject({ status: "active", auto_inject: true });
   });
 
-  it("makes dedupe keep the copy with durable provenance", () => {
+  it("judges stored handoffs conservatively", () => {
+    const body = "Context handoff (summary): synthetic history of an earlier thread.";
+    const separator = "\n\nUser message:\n";
+    const rule = "Always use the sample formatter for fixture output.";
+
+    // No user message survived, or the only one is itself agent-written.
+    expect(isAgentAuthoredEvidenceContext(body)).toBe(true);
+    expect(isAgentAuthoredEvidenceContext(`${body}${separator}`)).toBe(true);
+    expect(isAgentAuthoredEvidenceContext(`${body}${separator}[routed worker] Do this task yourself.`)).toBe(true);
+    expect(isAgentAuthoredEvidenceContext(`${body}${separator}<system-reminder> synthetic note`)).toBe(true);
+    // A user message survived, or the separators are ambiguous: keep the rule.
+    expect(isAgentAuthoredEvidenceContext(`${body}${separator}${rule}`)).toBe(false);
+    expect(isAgentAuthoredEvidenceContext(`${body}${separator}${rule}${separator}${rule}`)).toBe(false);
+    expect(isNonUserEvidenceContext(`${body}${separator}${rule}`)).toBe(false);
+    expect(isNonUserEvidenceContext(body)).toBe(true);
+  });
+
+  it("does not disown a stored rule because its prompt reads like a delegation brief", () => {
+    const db = freshDb();
+    const context = "Do the work yourself. Do not start subagents. Always use the sample formatter for fixture output.";
+    expect(isAgentAuthoredPrompt(context)).toBe(true);
+    expect(isAgentAuthoredEvidenceContext(context)).toBe(false);
+    const id = createMemory(db, {
+      type: "rule",
+      text: ruleText,
+      scope: "repo",
+      repo: "fixture/quarantine",
+      source: "user_correction",
+      confidence: 0.95,
+      dedupe: false,
+      evidence: [{ type: "session_correction", session: "synthetic-brief-session", timestamp, context }],
+    });
+    expect(getMemory(db, id)?.status).toBe("active");
+
+    expect(hasNonDurableProvenance(getMemory(db, id)!)).toBe(false);
+    expect(cleanupOnly(db).plan).toEqual([]);
+    expect(quarantineGeneratedMemories(db, true)).toEqual([]);
+    expect(getMemory(db, id)).toMatchObject({ status: "active", auto_inject: true });
+  });
+
+  it("does not let dedupe merge a durable copy into one that cannot be injected", () => {
     const db = freshDb();
     const agentOnlyId = createAgentOnlyRule(db);
     db.update(memories).set({ injection_count: 9 }).where(eq(memories.id, agentOnlyId)).run();
@@ -410,6 +452,22 @@ describe("quarantine_non_durable cleanup", () => {
     expect(getMemory(db, confirmedId)).toMatchObject({ status: "active", injection_count: 0 });
     expect(hasNonDurableProvenance(getMemory(db, agentOnlyId)!)).toBe(true);
     expect(hasNonDurableProvenance(getMemory(db, confirmedId)!)).toBe(false);
+
+    const report = runDeterministicCleanup(db, { dryRun: false, only: "dedupe_exact_merge" });
+
+    expect(report.plan).toEqual([]);
+    expect(getMemory(db, confirmedId)?.status).toBe("active");
+    expect(getMemory(db, agentOnlyId)?.status).toBe("active");
+  });
+
+  it("still merges duplicates when the survivor has durable provenance", () => {
+    const db = freshDb();
+    const confirmedId = createAgentOnlyRule(db);
+    expect(confirmMemory(db, confirmedId)).toBe(true);
+    db.update(memories).set({ injection_count: 9 }).where(eq(memories.id, confirmedId)).run();
+    const agentOnlyId = createAgentOnlyRule(db);
+    expect(getMemory(db, confirmedId)?.status).toBe("active");
+    expect(getMemory(db, agentOnlyId)?.status).toBe("active");
 
     const report = runDeterministicCleanup(db, { dryRun: false, only: "dedupe_exact_merge" });
 

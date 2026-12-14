@@ -57,17 +57,9 @@ export function planDedupeExact(db: RecallDb): DedupeExactPlan[] {
   const plans: DedupeExactPlan[] = [];
   for (const [key, list] of groups) {
     if (list.length < 2) continue;
-    // Prefer a row with durable provenance, so a rule the user confirmed or
-    // stated is never merged into a copy that cannot be injected. Then prefer
-    // active over candidate, then highest injection_count, then highest
+    // Prefer active over candidate, then highest injection_count, then highest
     // confidence, then earliest created_at (stable choice).
-    const nonDurable = new Map(list.map((row) => {
-      const memory = getMemory(db, row.id);
-      return [row.id, memory ? hasNonDurableProvenance(memory) : false] as const;
-    }));
     const sorted = [...list].sort((a, b) => {
-      const dDurable = Number(nonDurable.get(a.id)) - Number(nonDurable.get(b.id));
-      if (dDurable !== 0) return dDurable;
       const statusRank = (s: string) => (s === "active" ? 0 : 1);
       const dStatus = statusRank(a.status) - statusRank(b.status);
       if (dStatus !== 0) return dStatus;
@@ -77,6 +69,10 @@ export function planDedupeExact(db: RecallDb): DedupeExactPlan[] {
     });
     const winner = sorted[0];
     const losers = sorted.slice(1);
+    // A survivor with non-durable provenance is never injected. Merging a
+    // copy with durable provenance into it would silently retire a rule the
+    // user stated or confirmed, so such a group is left as it is.
+    if (wouldDiscardDurableCopy(db, winner.id, losers.map((l) => l.id))) continue;
     const total = list.reduce((acc, r) => acc + r.injection_count, 0);
     plans.push({
       kind: "dedupe_exact_merge",
@@ -88,6 +84,15 @@ export function planDedupeExact(db: RecallDb): DedupeExactPlan[] {
     });
   }
   return plans;
+}
+
+function wouldDiscardDurableCopy(db: RecallDb, winnerId: string, loserIds: string[]): boolean {
+  const winner = getMemory(db, winnerId);
+  if (!winner || !hasNonDurableProvenance(winner)) return false;
+  return loserIds.some((id) => {
+    const loser = getMemory(db, id);
+    return loser != null && !hasNonDurableProvenance(loser);
+  });
 }
 
 export function applyDedupeExact(db: RecallDb, runId: string, plan: DedupeExactPlan) {

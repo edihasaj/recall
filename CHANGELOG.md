@@ -9,9 +9,11 @@
   injected into unrelated sessions, sometimes garbled into the opposite of the
   original instruction. Recall now recognizes these prompt envelopes and uses
   only the final user message from a context handoff. Workers still receive
-  relevant memories. Stored memories supported only by agent-written evidence
-  stop being injected immediately; a stored handoff that still carries the
-  user's own message keeps its standing. Nothing is demoted automatically.
+  relevant memories. Stored memories whose every correction context is a
+  recognized agent transport envelope stop being injected immediately. Stored
+  memories are judged more strictly than new prompts: a stored prompt that
+  only reads like a delegation brief, and a stored handoff that still carries a
+  user message, keep their standing. Nothing is demoted automatically.
   `recall maintenance cleanup --only quarantine_non_durable --apply` demotes
   stored user corrections whose every correction context was written by an
   agent or generated: it makes them candidates, disables automatic injection,
@@ -22,9 +24,9 @@
   in a default cleanup or on the daemon's tick. Confirm a rule to add durable
   evidence and keep it. `recall maintenance quarantine-generated [--apply]`
   still covers every kind of non-durable provenance, and it no longer demotes
-  UMP source records. Exact-duplicate cleanup now keeps the copy with durable
-  provenance, so a confirmed rule is not merged into a copy that cannot be
-  injected.
+  UMP source records. Exact-duplicate cleanup now leaves a group alone when
+  merging would discard a copy with durable provenance in favour of one that
+  cannot be injected.
 - LLM defaults moved to current provider models: the direct OpenAI default is
   now `gpt-6-luna` and the Anthropic default `claude-haiku-5-5` (was
   `gpt-4o-mini` / `claude-haiku-4-5-20251001`), with reasoning-model request

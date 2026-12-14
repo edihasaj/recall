@@ -61,17 +61,29 @@ export function isAgentAuthoredPrompt(text: string): boolean {
 }
 
 /**
- * Whether a stored evidence context was written by an agent. A context
- * handoff that still carries its final user message is not counted: before
- * handoffs were parsed, the whole prompt was stored as evidence, and the rule
- * may have come from that user message. Such a memory keeps its standing. A
- * handoff with no recoverable user message, for example one truncated before
- * it, is agent-written.
+ * A transport envelope only an agent or tool produces. The delegation-brief
+ * heuristic is excluded: it is a judgement about wording, good enough to skip
+ * one capture but not to disown a rule that is already stored.
  */
-export function isAgentAuthoredEvidenceContext(context: string): boolean {
-  const envelope = agentAuthoredEnvelope(context);
-  if (envelope === null) return false;
-  return envelope !== "t3_context_handoff" || userAuthoredPortion(context) === null;
+export function hasAgentTransportEnvelope(text: string): boolean {
+  const envelope = agentAuthoredEnvelope(text);
+  return envelope !== null && envelope !== "delegation_brief";
+}
+
+/**
+ * Every text that follows a `User message:` separator in a context handoff,
+ * one entry per separator. Empty when the text is not a handoff or carries no
+ * separator, for example because it was truncated before the user message.
+ */
+export function handoffUserMessages(text: string): string[] {
+  if (agentAuthoredEnvelope(text) !== "t3_context_handoff") return [];
+  const delimiters = [...text.matchAll(/\r?\n\r?\nUser message:\r?\n/g)];
+  if (delimiters.length > 0) {
+    return delimiters.map((delimiter) => text.slice(delimiter.index! + delimiter[0].length).trim());
+  }
+  const lines = text.split(/\r?\n/);
+  return lines.flatMap((line, index) =>
+    line === "User message:" ? [lines.slice(index + 1).join("\n").trim()] : []);
 }
 
 /**

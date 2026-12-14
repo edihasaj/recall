@@ -123,17 +123,26 @@ reply contexts are excluded from compilation. Preview their reversible
 quarantine with
 `recall maintenance quarantine-generated`; add `--apply` to persist it.
 That command covers every kind of non-durable provenance except UMP source
-records, which are never demoted. A stored context handoff that still carries
-the user's own message is not counted as agent-written, so a rule taken from
-it keeps its standing.
+records, which are never demoted.
+
+Stored evidence is judged more strictly than a new prompt, because the author
+of an old prompt cannot always be established. Only the transport envelopes
+listed under "Agent-authored prompt handling" count as agent-written evidence;
+a stored prompt that merely reads like a delegation brief does not. A stored
+context handoff counts only when no user message survived in it, for example
+because it was truncated first, or when its single user message is itself
+generated or agent-written. A handoff with a user message, or with several
+`User message:` separators, keeps the memory's standing, although the stored
+text cannot show which part produced the rule.
 
 Nothing is demoted automatically. To tidy the store after upgrading, run
 `recall maintenance cleanup --only quarantine_non_durable` to preview and add
 `--apply` to persist. This narrower action selects only stored user corrections
-whose every correction context was written by an agent or generated. A
-confirmed rule, a rule with one genuine correction, task-limited and
-fixed-reply rules, imported or scanned memories, and UMP source records are
-left alone. It demotes a memory to `candidate`, disables `auto_inject`, caps
+whose every correction context was written by an agent or generated, by the
+stored-evidence rule above. A confirmed rule, a rule with one genuine
+correction, imported or scanned memories, and UMP source records are left
+alone. Task-limited or fixed-reply wording alone does not select a rule; such
+a rule is selected only when its evidence also meets that criterion. It demotes a memory to `candidate`, disables `auto_inject`, caps
 confidence at `0.35`, and resets repetition count. The run has before and after
 snapshots and can be reverted with
 `recall maintenance cleanup --revert <run-id>`. A demoted memory follows the
