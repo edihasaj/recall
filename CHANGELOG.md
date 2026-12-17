@@ -6,6 +6,9 @@
   GitHub release archive. The runtime code is the same. Installs now need only
   the npm registry for JavaScript packages, so automated review checks can
   install Recall in their restricted sandbox.
+- The test suite uses at most one worker per CPU and allows 20 seconds per test
+  by default, so it passes on small review runners. The managed-worker test also
+  recognizes an exited process that a container without an init has not reaped.
 
 ## 2.0.32 - 2026-12-17
 
