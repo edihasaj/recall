@@ -2,7 +2,7 @@ import { and, desc, eq, getTableColumns, gte, inArray, or } from "drizzle-orm";
 import type { RecallDb } from "../db/client.js";
 import { memories, memoryValueEvents } from "../db/schema.js";
 import { getMemory } from "../models/memory.js";
-import { textMatchScore } from "../text/match.js";
+import { retrievalMatchScore } from "../text/match.js";
 import type { RetrievalEvalFile as RetrievalEvalFileType } from "../types.js";
 import { runRetrievalEval } from "./retrieval-run.js";
 import type { RetrievalEvalProvider, ValueRetrievalEvalReport } from "./retrieval-types.js";
@@ -81,7 +81,7 @@ export async function runValueRetrievalEval(
     }
     if (
       row.event_type === "used" &&
-      textMatchScore(queryText, memory.text).score < 0.45 &&
+      retrievalMatchScore(queryText, memory.text).score < 0.45 &&
       !(typeof evidence.semantic_similarity === "number" &&
         evidence.semantic_similarity >= 0.78)
     ) {

@@ -114,7 +114,10 @@ snapshots but no cleanup run.
 Exact-duplicate cleanup leaves a group of identical memories alone when its
 survivor would have non-durable provenance and another copy has durable
 provenance. Merging them would retire a rule the user stated or confirmed in
-favour of a copy that is never injected.
+favour of a copy that is never injected. UMP source records are excluded from
+duplicate cleanup altogether, as survivor or loser: exact-text dedupe,
+cross-repo globalization, and the semantic merge tasks all skip them, because a
+rejected UMP row would read as tombstoned and be deleted by retention.
 
 ## Disposable canary
 

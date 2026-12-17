@@ -4,6 +4,7 @@ import { auditTrail } from "../db/schema.js";
 import { findSemanticDuplicates, findSimilarRejectedExemplar, loadEmbeddingConfigFromEnv } from "../embeddings/embeddings.js";
 import { getMemory, queryMemories } from "../models/memory.js";
 import type { MemoryItem, MemoryType } from "../types.js";
+import { isUmpSourceRecord } from "./provenance.js";
 
 // --- Text similarity (simple word overlap) ---
 
@@ -112,7 +113,10 @@ export async function findDuplicateMemory(
   // fresh memory the user has to reject again.
   const existing = queryMemories(db, repo ? { repo } : {})
     .filter((m) => (repo ? true : m.repo == null))
-    .filter((m) => m.status !== "rejected" && m.type === type);
+    .filter((m) => m.status !== "rejected" && m.type === type)
+    // A UMP source record is a protocol assertion, not a capture target:
+    // merging a correction into it would overwrite its stored record.
+    .filter((m) => !isUmpSourceRecord(m));
 
   let best: MemoryItem | undefined;
   let bestScore = 0;
@@ -144,6 +148,7 @@ export async function findDuplicateMemory(
     const memory = getMemory(db, hit.id);
     if (!memory) continue;
     if (!repo && memory.repo != null) continue;
+    if (isUmpSourceRecord(memory)) continue;
     return memory;
   }
   return undefined;

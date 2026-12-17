@@ -96,6 +96,10 @@ function planRepetitionPromotions(
     const memory = getMemory(db, row.id);
     if (!memory || hasNonDurableProvenance(memory)) continue;
     if (row.scope === "session") continue;
+    // A global row whose scope signal never resolved to a known repo stays a
+    // candidate until an explicit confirm; auto-promoting it would inject a
+    // possibly repo-specific rule into every repository.
+    if (memory.capture_context?.scope_unresolved) continue;
     // Skip rows that the fragment filter would also match — let it reject them
     // first so we don't flip-flop.
     if (fragmentReasons(text).length > 0) continue;
@@ -197,6 +201,8 @@ function applyLiveContradictionCheck(
 export function applyPromoteRepeat(db: RecallDb, runId: string, plan: PromoteRepeatPlan): void {
   const before = getMemory(db, plan.memory_id);
   if (!before || before.status !== "candidate" || hasNonDurableProvenance(before)) return;
+  // Re-check at apply time: an unresolved-scope global never auto-promotes.
+  if (before.capture_context?.scope_unresolved) return;
   if (plan.matched_pattern === "evidence_score" && isDestructiveRisky(before.text)) return;
 
   const now = new Date().toISOString();

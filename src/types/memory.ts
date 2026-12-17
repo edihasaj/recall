@@ -101,6 +101,17 @@ export const CaptureContext = z.object({
   // UMP performs its own strict record validation at its API boundary. This
   // typed escape hatch preserves the complete validated record in JSON.
   ump_record: z.custom<MemoryRecord>().optional(),
+  /**
+   * Set when a correction was captured with no repo context but carried a
+   * concrete repo-specific scope signal (framework/tooling name, file path,
+   * config file, recent tool path) that could not be resolved to a known
+   * repository. The memory is stored global so it stays retrievable, and the
+   * flag marks the scope as unverified: automatic promotion skips these rows
+   * until an explicit confirm resolves them.
+   */
+  scope_unresolved: z.boolean().optional(),
+  /** The scope-inference reason that triggered the unresolved flag. */
+  scope_reason: z.string().optional(),
 });
 export type CaptureContext = z.infer<typeof CaptureContext>;
 
