@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.0.32 - 2026-12-17
 
 - Short chat prompts no longer pull in unrelated memories. The lexical
   relevance check counted filler words ("fix", "one", "these") and negations
