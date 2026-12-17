@@ -55,7 +55,7 @@
     "@huggingface/transformers": "4.3.1",
     "@modelcontextprotocol/sdk": "1.32.1",
     "@sentry/node": "10.65.0",
-    "@universalmemoryprotocol/core": "https://github.com/edihasaj/universal-memory-protocol/releases/download/v1.0.4/universalmemoryprotocol-core-1.0.4.tgz",
+    "@universalmemoryprotocol/core": "1.0.5",
     "better-sqlite3": "11.10.0",
     "commander": "13.1.0",
     "drizzle-orm": "0.45.2",

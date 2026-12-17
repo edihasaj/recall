@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Install `@universalmemoryprotocol/core` 1.0.5 from npm instead of the 1.0.4
+  GitHub release archive. The runtime code is the same. Installs now need only
+  the npm registry for JavaScript packages, so automated review checks can
+  install Recall in their restricted sandbox.
+
 ## 2.0.32 - 2026-12-17
 
 - Short chat prompts no longer pull in unrelated memories. The lexical
