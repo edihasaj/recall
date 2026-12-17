@@ -37,8 +37,8 @@ importers:
         specifier: 10.65.0
         version: 10.65.0(@opentelemetry/core@2.9.0(@opentelemetry/api@1.9.1))
       '@universalmemoryprotocol/core':
-        specifier: https://github.com/edihasaj/universal-memory-protocol/releases/download/v1.0.4/universalmemoryprotocol-core-1.0.4.tgz
-        version: https://github.com/edihasaj/universal-memory-protocol/releases/download/v1.0.4/universalmemoryprotocol-core-1.0.4.tgz(zod@4.6.7)
+        specifier: 1.0.5
+        version: 1.0.5(zod@4.6.7)
       better-sqlite3:
         specifier: 11.10.0
         version: 11.10.0
@@ -749,9 +749,8 @@ packages:
   '@types/node@22.19.17':
     resolution: {integrity: sha512-wGdMcf+vPYM6jikpS/qhg6WiqSV/OhG+jeeHT/KlVqxYfD40iYJf9/AE1uQxVWFvU7MipKRkRv8NSHiCGgPr8Q==}
 
-  '@universalmemoryprotocol/core@https://github.com/edihasaj/universal-memory-protocol/releases/download/v1.0.4/universalmemoryprotocol-core-1.0.4.tgz':
-    resolution: {integrity: sha512-tfrwtZ1zc6n4zHp2MMYVO3fv5MYNniYiD9qbvfFfn0MkVTgYIuzjrYkMv6amxojK+tMYyy/L67fKBQ5gMyMkAg==, tarball: https://github.com/edihasaj/universal-memory-protocol/releases/download/v1.0.4/universalmemoryprotocol-core-1.0.4.tgz}
-    version: 1.0.4
+  '@universalmemoryprotocol/core@1.0.5':
+    resolution: {integrity: sha512-dTGeC4akrCjqo9air705FEUmyZIfyeqm/VJGJ4FJTVmnhMcrxm0Rc1YmpCrbbJXII8wR+gUvEozCMSNvYqPhcg==}
     engines: {node: '>=20'}
     hasBin: true
 
@@ -784,6 +783,11 @@ packages:
 
   ajv-formats@3.0.1:
     resolution: {integrity: sha512-8iUql50EUR+uUcdRQ3HDqa6EVyo3docL8g5WJ3FNcWmu62IbkGUue/pEyLBW8VGKKucTPgqeks4fIU1DA4yowQ==}
+    peerDependencies:
+      ajv: ^8.0.0
+    peerDependenciesMeta:
+      ajv:
+        optional: true
 
   ajv@8.18.0:
     resolution: {integrity: sha512-PlXPeEWMXMZ7sPYOHqmDyCJzcfNrUr3fGNKtezX14ykXOEIvyK81d+qydx89KY5O71FKMPaQ2vBfBFI5NHR63A==}
@@ -2189,7 +2193,7 @@ snapshots:
     dependencies:
       '@hono/node-server': 2.1.3(hono@4.13.13)
       ajv: 8.18.0
-      ajv-formats: 3.0.1
+      ajv-formats: 3.0.1(ajv@8.18.0)
       content-type: 1.0.5
       cors: 2.8.6
       cross-spawn: 7.0.6
@@ -2426,7 +2430,7 @@ snapshots:
     dependencies:
       undici-types: 6.21.0
 
-  '@universalmemoryprotocol/core@https://github.com/edihasaj/universal-memory-protocol/releases/download/v1.0.4/universalmemoryprotocol-core-1.0.4.tgz(zod@4.6.7)':
+  '@universalmemoryprotocol/core@1.0.5(zod@4.6.7)':
     dependencies:
       '@modelcontextprotocol/sdk': 1.32.1(zod@4.6.7)
       '@noble/curves': 1.9.7
@@ -2457,8 +2461,8 @@ snapshots:
 
   adm-zip@0.6.1: {}
 
-  ajv-formats@3.0.1:
-    dependencies:
+  ajv-formats@3.0.1(ajv@8.18.0):
+    optionalDependencies:
       ajv: 8.18.0
 
   ajv@8.18.0:
