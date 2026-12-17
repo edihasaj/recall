@@ -1,5 +1,5 @@
 import { fork, type ChildProcess } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { Socket } from "node:net";
 import { tmpdir } from "node:os";
@@ -22,7 +22,13 @@ function scratch(): string {
   return dir;
 }
 
-const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+// A container without an init process never reaps an orphan that exited, so the
+// signal check still finds its pid. Linux reports that state as "Z".
+const exitedUnreaped = (pid: number) => {
+  if (process.platform !== "linux") return false;
+  try { return /\) Z /.test(readFileSync(`/proc/${pid}/stat`, "utf8")); } catch { return false; }
+};
+const alive = (pid: number) => { try { process.kill(pid, 0); return !exitedUnreaped(pid); } catch { return false; } };
 async function waitFor(check: () => boolean, ms = 5000) {
   const end = Date.now() + ms;
   while (Date.now() < end) { if (check()) return true; await new Promise((r) => setTimeout(r, 25)); }
