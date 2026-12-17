@@ -99,6 +99,21 @@ export function isMisattributedCorrection(memory: MemoryItem): boolean {
 }
 
 /**
+ * The single predicate for the persisted UMP source marker. Cleanup and
+ * maintenance code that has a raw row (not a decoded `MemoryItem`) calls this
+ * with the stored `capture_context` directly instead of reimplementing the
+ * key check per feature.
+ */
+export function isUmpSourceCaptureContext(context: unknown): boolean {
+  return (
+    context != null &&
+    typeof context === "object" &&
+    !Array.isArray(context) &&
+    Object.prototype.hasOwnProperty.call(context, "ump_record")
+  );
+}
+
+/**
  * Faithful UMP writes are source assertions for the UMP query surface. They
  * are not ordinary Recall instructions, even when their native status is
  * active. A present record marker is fail-closed: an interrupted or corrupted
@@ -106,8 +121,7 @@ export function isMisattributedCorrection(memory: MemoryItem): boolean {
  * record can no longer be decoded. `ump_kind` alone remains legacy metadata.
  */
 export function isUmpSourceRecord(memory: MemoryItem): boolean {
-  const context = memory.capture_context;
-  return context != null && Object.prototype.hasOwnProperty.call(context, "ump_record");
+  return isUmpSourceCaptureContext(memory.capture_context);
 }
 
 export function hasDirectCorrectionEvidence(memory: MemoryItem): boolean {

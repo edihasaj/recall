@@ -21,6 +21,7 @@ import {
 } from "./task-queue.js";
 import type { EnqueueConfig, EnqueueCounts } from "./task-queue.js";
 import type { MaintenanceTaskKind } from "../types.js";
+import { isUmpSourceCaptureContext } from "../capture/provenance.js";
 
 // --- Producers ---
 
@@ -188,6 +189,11 @@ export async function produceMergeDuplicateTasks(
   for (const mem of seedMemories) {
     if (visited.has(mem.id)) continue;
     if (!mem.repo) continue;
+    // A UMP source record is a protocol assertion whose duplicates are
+    // intentional (same text, distinct validity windows). It never joins a
+    // merge cluster: rejecting it would read as a UMP tombstone, and editing
+    // it would rewrite the stored protocol record. Peers are filtered below.
+    if (isUmpSourceCaptureContext(mem.capture_context)) continue;
 
     // Commands often differ only in punctuation/backticks ("test: vitest run"
     // vs "test: `vitest run`"), so cosine similarity at the default 0.9 misses
@@ -208,7 +214,13 @@ export async function produceMergeDuplicateTasks(
     const peers = duplicates.filter((d) => d.id !== mem.id);
     if (peers.length === 0) continue;
 
-    const cluster = [mem.id, ...peers.map((p) => p.id)].sort();
+    const peerRows = db.select().from(memories)
+      .where(inArray(memories.id, peers.map((p) => p.id)))
+      .all()
+      .filter((row) => !isUmpSourceCaptureContext(row.capture_context));
+    if (peerRows.length === 0) continue;
+
+    const cluster = [mem.id, ...peerRows.map((r) => r.id)].sort();
     // Dedupe symmetric clusters: only act from the anchor.
     if (cluster[0] !== mem.id) {
       for (const id of cluster) visited.add(id);

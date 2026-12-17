@@ -85,7 +85,7 @@ function baseEvidence(overrides: Partial<PromotionEvidence> = {}): PromotionEvid
     active_contradiction_ids: [], age_days: 1, stale: false,
     guards: {
       destructive_risky: false, trigger_template: false, non_user_capture: false,
-      non_durable_provenance: false, session_scope: false, fragment_reasons: [],
+      non_durable_provenance: false, session_scope: false, scope_unresolved: false, fragment_reasons: [],
     },
     ...overrides,
   };

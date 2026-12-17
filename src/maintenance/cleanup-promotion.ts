@@ -10,6 +10,7 @@ import { getMemory, queryMemories } from "../models/memory.js";
 import { memoryDedupeKey } from "../models/dedupe.js";
 import { recordAuditWithSnapshot } from "../audit/trail.js";
 import { checkContradiction } from "../contradictions/detector.js";
+import { isUmpSourceCaptureContext } from "../capture/provenance.js";
 import { planPromotions, type PromoteRepeatPlan } from "./promote.js";
 import {
   DEFAULT_ACTOR,
@@ -135,10 +136,15 @@ export function planGlobalizeCrossRepo(db: RecallDb): GlobalizeCrossRepoPlan[] {
     injection_count: memories.injection_count,
     confidence: memories.confidence,
     created_at: memories.created_at,
+    capture_context: memories.capture_context,
   })
     .from(memories)
     .where(and(eq(memories.status, "active"), inArray(memories.type, ["command", "rule"])))
-    .all();
+    .all()
+    // A UMP source record stays out of the cluster. Globalizing would rewrite
+    // the winner's scope and repo and reject the losers, which UMP reports as
+    // tombstoned. Ordinary rows still globalize among themselves.
+    .filter((row) => !isUmpSourceCaptureContext(row.capture_context));
 
   const groups = new Map<string, typeof rows>();
   for (const row of rows) {
