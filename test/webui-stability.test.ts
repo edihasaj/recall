@@ -52,7 +52,7 @@ describe("dashboard failure isolation", () => {
     vi.mocked(createReadStream).mockImplementationOnce(() => {
       const stream = new PassThrough();
       queueMicrotask(() => stream.destroy(new Error("simulated file replacement during update")));
-      return stream as ReturnType<typeof createReadStream>;
+      return stream as unknown as ReturnType<typeof createReadStream>;
     });
     const response = await fetch(`http://127.0.0.1:${port}/`);
     expect(response.status).toBe(503);
@@ -73,7 +73,7 @@ describe("dashboard failure isolation", () => {
     const port = await pickPort();
     await start({ port, distDir: bundle() });
     const stream = new PassThrough();
-    vi.mocked(createReadStream).mockReturnValueOnce(stream as ReturnType<typeof createReadStream>);
+    vi.mocked(createReadStream).mockReturnValueOnce(stream as unknown as ReturnType<typeof createReadStream>);
     const request = fetch(`http://127.0.0.1:${port}/`);
     const timer = setInterval(() => stream.write("partial"), 10);
     try {
@@ -89,7 +89,7 @@ describe("dashboard failure isolation", () => {
     const port = await pickPort();
     await start({ port, distDir: bundle() });
     const stream = new PassThrough();
-    vi.mocked(createReadStream).mockReturnValueOnce(stream as ReturnType<typeof createReadStream>);
+    vi.mocked(createReadStream).mockReturnValueOnce(stream as unknown as ReturnType<typeof createReadStream>);
     const controller = new AbortController();
     const closed = new Promise<void>((resolve) => stream.once("close", resolve));
     const request = fetch(`http://127.0.0.1:${port}/`, { signal: controller.signal });

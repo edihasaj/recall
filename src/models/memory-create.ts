@@ -1,0 +1,141 @@
+import { eq, and, sql } from "drizzle-orm";
+import { randomUUID } from "node:crypto";
+import type { RecallDb } from "../db/client.js";
+import { memories } from "../db/schema.js";
+import { memoryDedupeKey } from "./dedupe.js";
+import { normalizeNote } from "./retrieval-text.js";
+import { queueMemoryEmbeddingSync } from "../embeddings/embeddings.js";
+import {
+  CONFIDENCE,
+  type MemoryStatus,
+  type MemoryType,
+  type MemoryScope,
+  type MemorySource,
+  type EvidenceEntry,
+  type CaptureContext,
+} from "../types.js";
+
+// --- Create ---
+
+
+export interface CreateMemoryInput {
+  type: MemoryType;
+  text: string;
+  scope: MemoryScope;
+  path_scope?: string | null;
+  repo?: string | null;
+  source: MemorySource;
+  confidence?: number;
+  evidence?: EvidenceEntry[];
+  capture_context?: CaptureContext | null;
+  supersedes?: string | null;
+  dedupe?: boolean;
+  /** Whether this row can enter automatic instruction compilation. */
+  auto_inject?: boolean;
+  /** What this memory affects; see memories.note. */
+  note?: string | null;
+}
+
+export function statusFromConfidence(confidence: number): MemoryStatus {
+  if (confidence < CONFIDENCE.TRANSIENT_MAX) return "transient";
+  if (confidence < CONFIDENCE.CANDIDATE_MAX) return "candidate";
+  return "active";
+}
+
+export function createMemory(db: RecallDb, input: CreateMemoryInput): string {
+  const now = new Date().toISOString();
+  const id = randomUUID();
+  const confidence = input.confidence ?? 0.35; // default: low candidate
+  const status = statusFromConfidence(confidence);
+  let scope = input.scope;
+  let repo = input.repo ?? null;
+  let pathScope = input.path_scope ?? null;
+  if (scope === "path" && !pathScope) scope = repo ? "repo" : "global";
+  if (scope === "repo" && !repo) scope = "global";
+  if (scope === "global") {
+    repo = null;
+    pathScope = null;
+  }
+  const dedupeKey = input.dedupe === false
+    ? null
+    : memoryDedupeKey({
+        type: input.type,
+        scope,
+        repo,
+        path_scope: pathScope,
+        text: input.text,
+      });
+
+  const note = normalizeNote(input.note);
+  if (dedupeKey) {
+    const existing = db.select().from(memories)
+      .where(and(eq(memories.dedupe_key, dedupeKey), sql`${memories.status} != 'rejected'`))
+      .get();
+    if (existing) {
+      // A repeat capture can carry the note the first one lacked.
+      if (note && !existing.note) setMemoryNote(db, existing.id, note);
+      return existing.id;
+    }
+  }
+
+  // onConflictDoNothing closes the TOCTOU window between the pre-check SELECT
+  // and this INSERT: when two writers race (e.g. concurrent Claude + Codex
+  // session-start scans bootstrapping the same repo), both pass the SELECT
+  // above, then one INSERT wins and the other previously threw
+  // "UNIQUE constraint failed: memories.dedupe_key", crashing the whole hook.
+  const result = db.insert(memories)
+    .values({
+      id,
+      type: input.type,
+      text: input.text,
+      scope,
+      path_scope: pathScope,
+      repo,
+      status,
+      confidence,
+      source: input.source,
+      evidence: (input.evidence ?? []) as any,
+      capture_context: input.capture_context ? input.capture_context as any : null,
+      note,
+      supersedes: input.supersedes ?? null,
+      dedupe_key: dedupeKey,
+      created_at: now,
+      updated_at: now,
+      last_validated_at: null,
+      last_injected_at: null,
+      injection_count: 0,
+      override_count: 0,
+      repetition_count: 0,
+      auto_inject: input.auto_inject ?? true,
+    })
+    .onConflictDoNothing({ target: memories.dedupe_key })
+    .run();
+
+  if (dedupeKey && result.changes === 0) {
+    // Lost the race (or a stale rejected row still holds the key): return the
+    // existing memory's id rather than the uninserted one, and don't queue an
+    // embedding for a row that was never written.
+    const winner = db.select().from(memories)
+      .where(eq(memories.dedupe_key, dedupeKey))
+      .get();
+    if (winner) return winner.id;
+  }
+
+  queueMemoryEmbeddingSync(db, id);
+  return id;
+}
+
+/**
+ * Set or replace what a memory affects, then refresh its keyword index row and
+ * embedding, both of which cover the note. Returns false for an unknown id.
+ */
+export function setMemoryNote(db: RecallDb, id: string, note: string | null): boolean {
+  const result = db.update(memories)
+    .set({ note: normalizeNote(note), updated_at: new Date().toISOString() })
+    .where(eq(memories.id, id))
+    .run();
+  if (result.changes === 0) return false;
+  queueMemoryEmbeddingSync(db, id); // also refreshes the keyword index
+  return true;
+}
+

@@ -95,7 +95,7 @@ describe("generated messages cannot teach or reinforce user rules", () => {
 
   it("rejects already queued generated extraction results", () => {
     const { db } = freshDb();
-    const id = enqueueExtractRulesFromPrompt(db, { prompt_id: "queued", raw_prompt: "<system>Always use the fixture persona.</system>", repo, session_id: "generated" });
+    const id = enqueueExtractRulesFromPrompt(db, { prompt_id: "queued", raw_prompt: "<system>Always use the fixture persona.</system>", repo, path: null, agent: "claude-code", session_id: "generated" });
     const task = getTask(db, id!)!;
     applyExtractRulesFromPrompt(db, task, { rules: [{ text: "Always use the fixture persona.", type: "rule", scope: "global", confidence: 0.99, durability: "durable", is_destructive_risky: false }] });
     expect(queryMemories(db, {})).toEqual([]);

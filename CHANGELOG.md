@@ -2,6 +2,194 @@
 
 ## Unreleased
 
+- Install `@universalmemoryprotocol/core` 1.0.5 from npm instead of the 1.0.4
+  GitHub release archive. The runtime code is the same. Installs now need only
+  the npm registry for JavaScript packages, so automated review checks can
+  install Recall in their restricted sandbox.
+- The test suite uses at most one worker per CPU and allows 20 seconds per test
+  by default, so it passes on small review runners. The managed-worker test also
+  recognizes an exited process that a container without an init has not reaped.
+
+## 2.0.32 - 2026-12-17
+
+- Short chat prompts no longer pull in unrelated memories. The lexical
+  relevance check counted filler words ("fix", "one", "these") and negations
+  ("never", "no") as matches, so a prompt such as "fix these other ones not
+  fixed as well" reached the floor against an unrelated rule. Query relevance
+  now ignores those words and needs at least one shared topic word; the
+  one-word boost applies only to prompts that are one word. Correction
+  matching, dedupe and contradiction checks are unchanged.
+- A correction captured outside a repository no longer becomes an active
+  global rule just because no repository was known. If the text names a known
+  repository (its `owner/name`, or "the <name> repo"), the rule is stored
+  there. If the text names files or tooling but no known repository, the rule
+  is stored global, flagged as unresolved, and only an explicit confirm can
+  activate it. Plain personal preferences stay global as before. Both the
+  regex and the LLM capture paths follow these rules.
+- UMP source records are no longer rejected or rewritten by duplicate
+  handling. Exact-text dedupe, cross-repo globalization, semantic merge tasks
+  and capture-time duplicate lookup now skip them, so records with identical
+  text and distinct validity windows all survive cleanup.
+
+## 2.0.31 - 2026-12-14
+
+- Prompts written by agents no longer teach Recall rules. Delegated-task
+  results, routed-worker briefs, context handoffs, agent-to-thread messages and
+  unwrapped delegation briefs arrive on the same hook as the user's own
+  messages, so their instructions were stored as the user's corrections and
+  injected into unrelated sessions, sometimes garbled into the opposite of the
+  original instruction. Recall now recognizes these prompt envelopes and uses
+  only the final user message from a context handoff. Workers still receive
+  relevant memories. Stored memories whose every correction context is a
+  recognized agent transport envelope stop being injected immediately. Stored
+  memories are judged more strictly than new prompts: a stored prompt that
+  only reads like a delegation brief, and a stored handoff that still carries a
+  user message, keep their standing. Nothing is demoted automatically.
+  `recall maintenance cleanup --only quarantine_non_durable --apply` demotes
+  stored user corrections whose every correction context was written by an
+  agent or generated: it makes them candidates, disables automatic injection,
+  caps confidence at 0.35, and resets the repetition count. The run is logged
+  with before and after snapshots and can be reverted with
+  `recall maintenance cleanup --revert <run-id>`. A demoted memory then follows
+  the ordinary candidate rules, which can reject it, so the action never runs
+  in a default cleanup or on the daemon's tick. Confirm a rule to add durable
+  evidence and keep it. `recall maintenance quarantine-generated [--apply]`
+  still covers every kind of non-durable provenance, and it no longer demotes
+  UMP source records. Exact-duplicate cleanup now leaves a group alone when
+  merging would discard a copy with durable provenance in favour of one that
+  cannot be injected.
+- LLM defaults moved to current provider models: the direct OpenAI default is
+  now `gpt-6-luna` and the Anthropic default `claude-haiku-5-5` (was
+  `gpt-4o-mini` / `claude-haiku-4-5-20251001`), with reasoning-model request
+  handling for the gpt-6 family (no `temperature`, `reasoning_effort: low`)
+  and sampling parameters omitted for `claude-opus-5-5` / `claude-sonnet-5-5`,
+  which reject them. Azure OpenAI stays as a bring-your-own provider option.
+
+## 2.0.30 - 2026-12-11
+
+- The stdio MCP server no longer opens SQLite before answering the MCP
+  handshake. `initDb()` can wait up to 15 seconds per step behind the daemon's
+  maintenance write lock, a large WAL checkpoint, or migrations, and Codex
+  gives up on an MCP client whose `initialize` reply takes longer than its
+  30-second default, reporting `MCP client for recall timed out after 30
+  seconds`. The server now registers its tools and answers `initialize` and
+  `tools/list` without touching the database, and opens it on the first real
+  tool call. `recall setup` also ensures `startup_timeout_sec = 60` in the
+  `[mcp_servers.recall]` block of each Codex home's `config.toml`, because
+  `codex mcp add` has no flag for it and wipes the block on every
+  re-registration. A value you raised higher is left alone, and the HTTP
+  transport is untouched.
+
+## 2.0.29 - 2026-12-10
+
+- Republishes 2.0.28 with a macOS app. The 2.0.28 Mac build failed because
+  cloud query tests required a worker thread to start within the 150 ms
+  production grace window, which loaded release runners miss. Those tests now
+  check the enrichment logic with a wider window, while the timeout tests keep
+  the real 150 ms. Recall's behavior is unchanged from 2.0.28.
+
+## 2.0.28 - 2026-12-10
+
+- `recall setup` now writes the Codex hooks feature flag as `hooks = true`.
+  Codex 0.137 renamed it from `codex_hooks`, and Codex 0.174 reports the old
+  name as a deprecation error item on every run, which tools that parse Codex's
+  JSON output can mistake for a failure. Setup also renames an existing
+  `codex_hooks = true` line in place. Only a Codex CLI older than 0.137 still
+  gets the old name, because it does not understand the new one.
+
+## 2.0.27 - 2026-12-08
+
+- The daemon no longer stops answering for about a minute after each cleanup
+  run. 2.0.26 analysed both texts of every memory pair during the background
+  contradiction scan, and that analysis was quadratic in text length, so on a
+  store with 1,400 candidates the scan held the event loop for up to a minute.
+  Codex then reported `MCP client for recall timed out after 30 seconds`. Each
+  text is now analysed once and cached, which brings the scan on that store
+  from about 55 seconds to under one second with identical results.
+- The macOS LaunchAgent now runs the daemon as an `Interactive` job. Without a
+  `ProcessType`, launchd throttled its CPU and I/O, and on a busy Mac the daemon
+  got about 1% of a core, so health checks took up to 28 seconds and MCP
+  clients timed out at startup. `recall daemon start`, which the app updater
+  runs, adds the key to an existing plist and keeps a value you already set.
+- `/health` no longer walks the embedding model folder on every request. The
+  desktop app polls it, and each walk kept the daemon's only thread busy. The
+  folder size is now cached for a minute.
+- The daemon answers 400 with the missing field names when `/feedback`,
+  `/signal`, `/eval/start`, `/eval/increment`, `/correct` or `/review` gets a
+  body without its required fields. These requests used to fail inside the
+  handler with a 500, which also reached Sentry as a false error.
+- `recall setup` now registers the Recall MCP server in named Claude Code
+  profiles (`~/.claude-*` homes used through `CLAUDE_CONFIG_DIR`), not only in
+  `~/.claude.json`. Profiles kept old stdio registrations, so every chat in them
+  started its own `mcp.js`; on one Mac that was 27 processes using 3.5 GB while
+  the default profile shared the daemon over HTTP.
+- The source is reorganized into smaller modules: the CLI, daemon, MCP tools,
+  agent hooks, maintenance, capture, retrieval and shared types now live in
+  one file per concern instead of files of up to 2,900 lines. Commands, MCP
+  tools, daemon routes and exports are unchanged; snapshots of each were
+  compared before and after.
+
+## 2.0.26 - 2026-12-05
+
+- `recall correct` and other explicit captures keep the whole statement. The
+  rule extractor kept only the text after `always`, `never` or `must`, so
+  "On macbook-work, edi-aios stays the default gh account; never switch the
+  active gh account" was stored as "never switch the active gh account". A
+  meaningful clause before the modal is now kept, and an explicit one-line
+  capture is stored in the caller's own words.
+- Deduplication no longer merges a rule into a similar memory it contradicts.
+  A new rule making edi-aios the default on macbook-work was folded into an
+  older rule that said to switch away from edi-aios, counted as a repeat, and
+  promoted the old text to active. A capture that endorses a host, account,
+  path or tool the match excludes (or the reverse) now becomes its own
+  candidate with an unresolved contradiction.
+  The same guard covers LLM-extracted rules and review feedback.
+- `recall correct` reports a capture blocked by a previously rejected memory
+  instead of printing "No correction pattern detected".
+
+## 2.0.25 - 2026-12-04
+
+- `recall setup` now also wires the Codex homes GateFox runs desktop chats in
+  (`desktop-generations/*/desktop-engine` under GateFox's Application Support
+  folder, in `state` or `.state`). Before, it found them only when `CODEX_HOME` happened to point at
+  one, so `recall setup --mcp-transport http` run over SSH left Codex app chats
+  on the MacBooks starting one `mcp.js` per chat.
+
+## 2.0.24 - 2026-12-04
+
+- Ships 2.0.23's shared HTTP MCP transport with a macOS app. The 2.0.23 macOS
+  build failed three times on wall-clock deadline backstops in
+  `test/cloud-query-enrichment.test.ts` (749-1,043 ms against 300 ms) on loaded
+  hosted Macs, so 2.0.23 has only its npm package and Windows assets. The
+  backstops now allow 1,200 ms on CI; each deadline is still proven by the
+  returned `pending`, `timeout` or `unavailable` status.
+
+## 2.0.23 - 2026-12-04
+
+- Codex and Claude Code can reach Recall through the daemon instead of starting
+  one `mcp.js` per chat. On the Mac Studio, 16 copies used about 1 GB.
+  `recall setup --mcp-transport http` registers `http://127.0.0.1:7890/mcp`,
+  and re-running setup or `recall doctor --fix` keeps the chosen transport.
+  The daemon's `/mcp` endpoint now keeps a session per chat, so activity stays
+  tagged with the client's name: the stateless endpoint built a new server for
+  every request and recorded every call as plain `mcp`. Sessions close after
+  24 hours unused and are capped at 256. stdio remains the default. See
+  `docs/inspecting-recall.md`.
+
+## 2.0.22 - 2026-12-02
+
+- Run local embedding and re-ranking models on one thread and stop idle model
+  threads from spinning. ONNX Runtime previously sized its pool to every core,
+  so on a busy 24-core Mac each query embedding used 2.4 to 3 cores and the
+  daemon showed 170 to 376 percent CPU. A query embedding now uses at most one
+  core, about 0.4 of a core on average during back-to-back queries, and
+  finishes in about 215 ms instead of 530 to 690 ms. `RECALL_ONNX_THREADS`
+  raises the thread count.
+- Update the bundled image library sharp to 0.35.6. A fresh install selected
+  this patch release, and the release check stops when the published
+  dependencies differ from the lock.
+- 2.0.21 was tagged but never published; this release contains its changes.
+
 ## 2.0.20 - 2026-10-29
 
 - Treat a small retrieval evidence sample as a warning rather than a failure.

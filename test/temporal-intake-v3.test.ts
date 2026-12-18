@@ -3,8 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { initStandaloneDb, type RecallDb } from "../src/db/client.js";
-import { captureTemporalSource, type TemporalLanguageSource, type TemporalTextModel } from "../src/temporal/intake-v3.js";
-import { stableTemporalKey } from "../src/temporal/intake-contract.js";
+import { captureTemporalSource, type TemporalLanguageSource, type TemporalTextModel } from "../benchmark/temporal/intake-v3.js";
+import { stableTemporalKey } from "../benchmark/temporal/intake-contract.js";
 import { appendTemporalFact } from "../src/temporal/store.js";
 
 let number = 0;

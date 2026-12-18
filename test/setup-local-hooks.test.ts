@@ -41,7 +41,7 @@ describe("runLocalSetup installs both MCP and hooks globally", () => {
     delete process.env.RECALL_CODEX_HOMES;
     // Only a stub `codex` is on PATH so the version probe sees a supported
     // build but real `claude mcp add` / `codex mcp add` still fail cleanly.
-    const stubDir = makeCodexStub("0.122.0");
+    const stubDir = makeCodexStub("0.174.0");
     process.env.PATH = `${stubDir}:/usr/bin:/bin`;
     try {
       const result = runLocalSetup({ appPath });
@@ -56,7 +56,7 @@ describe("runLocalSetup installs both MCP and hooks globally", () => {
       expect(claudeSettings).toMatch(/UserPromptSubmit/);
 
       const codexConfig = readFileSync(join(home, ".codex", "config.toml"), "utf-8");
-      expect(codexConfig).toMatch(/codex_hooks\s*=\s*true/);
+      expect(codexConfig).toMatch(/^hooks\s*=\s*true/m);
       expect(existsSync(join(home, ".codex", "hooks.json"))).toBe(true);
       const codexHooks = readFileSync(join(home, ".codex", "hooks.json"), "utf-8");
       expect(codexHooks).toContain("recall:managed:codex");

@@ -1,3 +1,11 @@
+---
+summary: "Every runtime environment variable, hook injection, capture path, LLM maintenance, Cloud sync, and retrieval tuning."
+read_when:
+  - Adding or changing an environment variable or daemon setting.
+  - Changing hook injection, capture, or LLM-assisted maintenance.
+  - Tuning retrieval or configuring Recall Cloud sync.
+---
+
 # Configuration
 
 Everything Recall reads at runtime from the environment, plus how to wire up LLM-assisted memory maintenance.
@@ -26,6 +34,43 @@ language; words such as `never`, `from now on`, or `for this repo` are useful
 evidence, not required syntax. New durable correction memories remain
 candidates until repeated in distinct sessions or explicitly confirmed;
 feedback on other rules never promotes a new candidate.
+
+### Agent-authored prompt handling
+
+Recall recognizes these agent-written prompt prefixes:
+
+- Delegated results beginning `Delegated task node:delegated-task:`. A title,
+  child-thread ID, result, and terminal status line are optional; titles may
+  contain brackets, parentheses, or newlines, and results may end mid-prefix.
+- Routed worker prompts beginning `[routed worker]`.
+- T3 sender notes beginning `[T3 Code: the agent in T3 thread ...`, including
+  the linked-environment form; `[T3 Code: scheduled task ...`; and `[T3 Code:
+  this message came through T3 Code's tools, ...`.
+- Context handoffs beginning `Context handoff (`. Both the strategy header
+  and the compact summary form (`Context handoff (a, b). N handoff records;`)
+  are recognized without requiring a following provider-context line.
+- Unwrapped delegation briefs with at least two structural markers, such as
+  `Worktree:`, `Work only there.`, `Do the work yourself`, `do not start
+  agents`, `ROLE:`, `Implement exactly the spec/ticket`, `Owned files:`,
+  `Acceptance commands:`, `Acceptance checks:`, and `Forbidden actions:`.
+
+Agent-written prompt text does not resolve pending injection outcomes, record
+retrieval misses, or create correction memories. Per-prompt retrieval still
+runs, so workers continue to receive relevant memories. A brief-shaped prompt
+with two structural markers is not auto-captured, even when a person typed it.
+The brief heuristic is exempt when the text explicitly says `remember this`,
+`save this`, `make this a rule`, `make it a rule`, `from now on`, or `going
+forward`; `always` and `never` alone do not exempt it. Use the explicit
+`capture_correction` tool with the rule itself to store a rule.
+
+T3 renders a context handoff's final message after the exact separator
+`\n\nUser message:\n`. Recall extracts that portion from the full prompt before
+truncation, then redacts and truncates the portion for capture. If that
+separator is absent, Recall accepts a portion only when the prompt has exactly
+one line equal to `User message:`; missing or repeated markers fail closed.
+Outcome resolution, miss detection, and capture run on that portion alone, and
+captured evidence contains only that text. A portion that is itself generated
+or agent-written is also ignored.
 
 Routine app launch, daemon start, and daemon restart do not restore removed hooks or repo instruction files. Reinstalling agent integrations is explicit: run `recall setup --yes`, `recall doctor --fix`, or use the app's Install + Start action.
 
@@ -71,10 +116,39 @@ They remain candidates and never authorize actions. Explicit
 `include_candidates: false` disables this path. Startup packs still contain
 active rules only.
 
-Generated system messages and subagent envelopes cannot teach or reinforce
-user rules. Existing memories whose correction evidence is entirely generated
-are excluded from compilation. Preview their reversible quarantine with
+Generated system messages, subagent envelopes, and agent-written prompts
+cannot teach or reinforce user rules. Memories whose correction/review
+evidence consists only of generated, agent-written, task-limited, or fixed-
+reply contexts are excluded from compilation. Preview their reversible
+quarantine with
 `recall maintenance quarantine-generated`; add `--apply` to persist it.
+That command covers every kind of non-durable provenance except UMP source
+records, which are never demoted.
+
+Stored evidence is judged more strictly than a new prompt, because the author
+of an old prompt cannot always be established. Only the transport envelopes
+listed under "Agent-authored prompt handling" count as agent-written evidence;
+a stored prompt that merely reads like a delegation brief does not. A stored
+context handoff counts only when no user message survived in it, for example
+because it was truncated first, or when its single user message is itself
+generated or agent-written. A handoff with a user message, or with several
+`User message:` separators, keeps the memory's standing, although the stored
+text cannot show which part produced the rule.
+
+Nothing is demoted automatically. To tidy the store after upgrading, run
+`recall maintenance cleanup --only quarantine_non_durable` to preview and add
+`--apply` to persist. This narrower action selects only stored user corrections
+whose every correction context was written by an agent or generated, by the
+stored-evidence rule above. A confirmed rule, a rule with one genuine
+correction, imported or scanned memories, and UMP source records are left
+alone. Task-limited or fixed-reply wording alone does not select a rule; such
+a rule is selected only when its evidence also meets that criterion. It demotes a memory to `candidate`, disables `auto_inject`, caps
+confidence at `0.35`, and resets repetition count. The run has before and after
+snapshots and can be reverted with
+`recall maintenance cleanup --revert <run-id>`. A demoted memory follows the
+ordinary candidate rules afterwards, which can reject it; that is why the
+action never runs in a default cleanup or on the daemon's tick. Explicitly
+confirm a memory to add durable evidence and keep it.
 
 Doctor reports resolved and unknown outcomes together. A followed rate among
 resolved rows must not be interpreted as compliance across all sessions.
@@ -90,6 +164,18 @@ upstream Codex normally omits its session id.
 `RECALL_RUNTIME_DIR` pins CLI/MCP/hook setup to an explicitly deployed runtime
 directory containing `bin/node` and `dist`. The launcher sets it to its own
 runtime so repair installations do not silently rewire to an older app bundle.
+
+## Codex MCP startup
+
+For the stdio transport, `recall setup` ensures `startup_timeout_sec = 60` in
+the `[mcp_servers.recall]` block of each Codex home's `config.toml` (`codex mcp
+add` has no flag for it and rewrites the block on every registration). Setup
+inserts the key when missing and raises a smaller value to 60, but leaves a
+larger value you set alone. The HTTP transport is untouched. The stdio MCP
+server opens the database lazily on the first tool call, so `initialize` and
+`tools/list` answer in milliseconds even while the daemon holds a SQLite write
+lock. The raised timeout leaves headroom for slow cold starts, such as the
+first launch after an app update.
 
 ## Runtimes without lifecycle hooks
 
@@ -132,7 +218,7 @@ The hook does **not** try to extract rules with regex. Instead:
 2. Prompts that pass the screen enqueue an `extract_rules_from_prompt` task (priority 14, top of queue).
 3. The hook calls `POST /dispatch/wake` on the local daemon (debounced 3 s) so the dispatcher fires within seconds instead of waiting for its scheduled tick.
 4. The LLM extracts zero or more durable rules from the prompt, in any language, and returns one canonical English sentence per rule with confidence and scope. Empty list is a valid answer ("nothing worth saving here").
-5. The applier creates one candidate memory per rule with semantic dedup against existing same-repo memories. Duplicate hook deliveries for the same prompt share one extraction task, and near-identical high-risk candidates are deduped even when the LLM varies the rule type. Promotion still flows through repetition or explicit confirm — the LLM judges, never auto-activates.
+5. The applier creates one candidate memory per rule with semantic dedup against existing same-repo memories. A similar memory counts as a duplicate only when the new rule restates it: if the rule endorses a host, account, path or tool that the match excludes (or the reverse), it becomes a separate candidate, and a contradiction is recorded for `recall contradictions` review. Duplicate hook deliveries for the same prompt share one extraction task, and near-identical high-risk candidates are deduped even when the LLM varies the rule type. Promotion still flows through repetition or explicit confirm — the LLM judges, never auto-activates.
 6. History snippets can supplement prompt-time memory only when they have a lexical match or clear vector relevance. Weak semantic matches are dropped so stale summaries do not steer unrelated turns.
 7. Strong normalized lexical matches remain eligible when embeddings are
    enabled, including global memories outside the repo-filtered vector slice.
@@ -147,6 +233,43 @@ Same regex extractor + `qualityReasons` filter as before. Captures `always|never
 - You haven't set an LLM credential yet.
 - You're running tests (vitest pins this path on automatically).
 - You explicitly want the cheap zero-cost path on a particular shell.
+
+### Repo resolution when the session has no repo
+
+A correction captured with no repo context used to default to repo scope with
+no repo, which storage silently rewrote to `global` — a rule about one
+project's tooling could become an active rule in every repository after a few
+repeats. Both capture paths (regex and LLM extraction) now decide before
+storing:
+
+1. **Names a known repo** — if the correction text contains the exact
+   `owner/name` of a repo `recall repos` already knows, or its short name next
+   to "repo", "repository", "project" or "codebase" ("in the widgets repo";
+   unique among known repos, ≥4 characters), the memory is stored against
+   that repo. Bare words, backticked names and paths do not count: many repos
+   share their name with a tool or folder used everywhere, and a preference
+   about that tool must stay global. Several matches → no guess.
+2. **Repo-specific signal in the text, no repo match** — a file path,
+   framework or tooling name in the correction text itself stores the memory
+   as `global` but marks its capture context with `scope_unresolved: true`
+   plus the inference reason. The previous assistant turn and recent tool
+   calls do not count, because they describe what the agent was doing rather
+   than what the rule is about. Such memories stay queryable as candidates
+   but are skipped by every automatic promotion (repeat-correction on both
+   capture paths, daily repetition and evidence-score); a restatement keeps
+   the flag, and `recall confirm` still promotes them.
+3. **No signal at all** — plain personal preferences ("never add emojis to
+   commit messages") stay plain global and promote normally, as before.
+
+An explicit global marker ("for all my projects", "everywhere") always wins:
+global, unflagged, even when the text names a known repo. Team-wide rules stay
+team-scoped. A caller that passes `repo` (MCP
+`capture_correction`/`report_correction`, CLI `correct --repo`) is stored
+unchanged.
+
+Capture never merges a correction into a UMP source record: duplicate lookup
+on both capture paths skips UMP rows, so their stored protocol record is not
+overwritten.
 
 ### Capture env vars
 
@@ -227,7 +350,7 @@ Give Recall an API key and it will run maintenance itself on a schedule, with no
    # or Azure OpenAI (deployment-scoped):
    recall maintenance credentials set azure \
      --endpoint https://myresource.openai.azure.com \
-     --deployment gpt-4o-mini \
+     --deployment gpt-6-luna \
      --api-version 2024-10-21 \
      az-...
    ```
@@ -569,12 +692,13 @@ and conversational-haystack workloads.
 | `RECALL_SYNONYMS` | `true` | Set to `false` to skip query-time synonym expansion. |
 | `RECALL_SYNONYMS_PATH` | unset | Optional path to a JSON file with `{ "groups": [["a","b",...], ...] }` to extend the bundled English dictionary. |
 | `RECALL_HYDE` | `false` | Set to `true` to embed a LLM-generated hypothetical answer instead of the question for chat-style queries. Requires a configured provider. |
-| `RECALL_HYDE_MODEL` | provider default | Override the HyDE model (e.g. `gpt-4o-mini`, `claude-haiku-4-5-20251001`). |
+| `RECALL_HYDE_MODEL` | provider default | Override the HyDE model (e.g. `gpt-6-luna`, `claude-haiku-5-5`). |
 | `RECALL_HYDE_CACHE_PATH` | unset | Persist HyDE results to a JSON file for reproducible benchmarks. |
 | `RECALL_RERANK` | `false` | Set to `true` to cross-encoder re-rank the top-50 hybrid candidates. |
 | `RECALL_RERANK_MODEL` | `Xenova/ms-marco-MiniLM-L-6-v2` | Re-ranker model: a Hugging Face id, or an absolute path to a local model directory (config, tokenizer, `onnx/model_quantized.onnx`). |
 | `RECALL_RERANK_TOP_K` | `50` | Window pulled into the re-rank stage. |
 | `RECALL_RERANK_MAX_LENGTH` | `256` | Tokens per (query, memory) pair. The longer sequence is shortened first, before adding the model's separator tokens, so a long query cannot crowd the entire memory out. |
+| `RECALL_ONNX_THREADS` | `1` | Threads each local embedding or re-ranking model may use. Idle threads sleep instead of spinning. The ONNX Runtime default used every core and kept idle threads spinning: on a busy 24-core Mac one query embedding then used 2.4 to 3 cores and took 530 to 690 ms. One thread takes about 215 ms and uses the least CPU per embedding; more threads cut latency slightly at a higher total CPU cost. Values above the core count are capped; invalid values use the default. |
 | `RECALL_RERANK_MIN_SCORE` | per model | Relevance probability a re-ranked memory needs before a query-driven pack may include it without also passing the vector-similarity floor. Defaults to `0.0003` for the default ms-marco model, to `recall_rerank_min_score` in a local model's `config.json`, else `0.5`. A model's `config.json` may give a curve instead, from store size to cutoff (`{"180": 0.69, "1000": 0.855, "2000": 0.92}`): the cutoff then follows the number of memories the query can inject, linear in the log of the size between points and flat beyond them. Setting this variable gives a fixed cutoff. Re-rankers score on very different scales, so set it together with `RECALL_RERANK_MODEL`. |
 | `RECALL_RELEVANCE_LLM` | `false` | Opt-in. With a connected provider (`recall credentials`, or the `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` or `AZURE_OPENAI_*` variables), one call per query-driven pack asks that model which of the top 8 candidates would change what the agent does; only memories it grades 3 ("handling the request without it would be wrong") are injected. Without a provider, on a timeout or on any error, the local decision stands. |
 | `RECALL_RELEVANCE_LLM_CANDIDATES` | `8` | How many top candidates the judge grades (1-32). More finds more in large stores at the cost of a longer prompt. |
@@ -636,7 +760,8 @@ the request's memory or another memory that a hand check confirmed applies.
 The ms-marco row comes from the same benchmark scored outside Recall, with
 its best cutoff for each size. Every setup needs notes on the memories to
 find links that share no words with the request. The connected-provider setup
-costs one call per query-driven request (about $0.001 with gpt-5-mini) and
+costs one call per query-driven request (small/fast tier; exact cost
+depends on the connected provider's rate for that model) and
 adds about 4 seconds. The local relevance model adds about 0.5 to 0.8
 seconds per pack on an M2 Ultra CPU (it re-ranks the top 50 candidates;
 `RECALL_RERANK_TOP_K` lowers that), against 17 to 120 ms for default

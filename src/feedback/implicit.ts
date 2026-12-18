@@ -11,7 +11,7 @@ import { eq } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import type { RecallDb } from "../db/client.js";
-import { implicitSignals, memories } from "../db/schema.js";
+import { implicitSignals } from "../db/schema.js";
 import { promoteMemory, demoteMemory } from "../models/memory.js";
 
 type SignalType =

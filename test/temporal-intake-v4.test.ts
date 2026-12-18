@@ -3,8 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { initStandaloneDb, type RecallDb } from "../src/db/client.js";
-import { captureTemporalSource, type TemporalLanguageSource, type TemporalTextModel } from "../src/temporal/intake-v4.js";
-import { stableTemporalKey } from "../src/temporal/intake-contract.js";
+import { captureTemporalSource, type TemporalLanguageSource, type TemporalTextModel } from "../benchmark/temporal/intake-v4.js";
+import { stableTemporalKey } from "../benchmark/temporal/intake-contract.js";
 import { appendTemporalFact } from "../src/temporal/store.js";
 
 let number = 0;
@@ -245,11 +245,12 @@ describe("temporal language intake v4", () => {
       repo: source.repo, event_id: "old", subject: "acme", predicate: "primary_database",
       value: "RillDB", valid_from: "2026-01-01", observed_at: "2026-01-01", evidence: "old",
     });
-    for (const [event_id, target, accepted] of [
+    const replacementCases: Array<[string, string, boolean]> = [
       ["exact-old-id", "old", true],
       ["gold-substring", "gold", false],
       ["old-copy-suffix", "old-copy", false],
-    ]) {
+    ];
+    for (const [event_id, target, accepted] of replacementCases) {
       const text = `On 2026-01-25, Acme changed its primary database from RillDB to CedarSQL. This replaces ${target}.`;
       const result = await capture(store, { event_id, text }, fact({
         subject: "acme", predicate: "primary_database", value: "CedarSQL", valid_from: "2026-01-25",
@@ -263,10 +264,11 @@ describe("temporal language intake v4", () => {
       repo: source.repo, event_id: "ossa-old", subject: "ossa marten", predicate: "employer",
       value: "Maple Thread", valid_from: "2026-01-01", observed_at: "2026-01-01", evidence: "old",
     });
-    for (const [event_id, successor, accepted] of [
+    const anaphoraCases: Array<[string, string, boolean]> = [
       ["property-anaphora", "The new employer replaces the earlier Maple Thread state from that date.", true],
       ["wrong-property-anaphora", "The new home city replaces the earlier Maple Thread state from that date.", false],
-    ]) {
+    ];
+    for (const [event_id, successor, accepted] of anaphoraCases) {
       const text = `Ossa Marten changed employer from Maple Thread to Wren Assembly on 2026-01-26. ${successor}`;
       const result = await capture(store, { event_id, text }, fact({
         subject: "ossa marten", predicate: "employer", value: "Wren Assembly", valid_from: "2026-01-26",

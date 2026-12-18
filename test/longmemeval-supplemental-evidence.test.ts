@@ -206,7 +206,7 @@ describe("LongMemEval supplemental evidence", () => {
       expect(result.sources[10]!.used_chars).toBeGreaterThan(0);
       expect(result.chars).toBeLessThanOrEqual(cap);
     }
-  }, 10_000);
+  }, 30_000);
 
   it("keeps a whole short source at its exact framed capacity but not one character below", () => {
     for (const includeGuidance of [false, true]) {

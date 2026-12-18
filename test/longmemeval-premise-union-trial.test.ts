@@ -204,7 +204,7 @@ describe("premise union check-only screen", () => {
     const probe = await runTrial({ ...fixture().options, live: false });
     const target = probe.cohort.answerable_ids[0]!;
     const { options } = fixture();
-    const thrower: ModelCall = async (kind, prompt) => {
+    const thrower: ModelCall = async (_kind, prompt) => {
       const id = /QID-(\w+)-END/.exec(prompt)![1]!;
       if (id === target && prompt.includes(CATEGORY_UNION_SENTENCE)) throw new Error("socket exploded");
       return call(JSON.stringify({ correct: !id.endsWith("_abs"), reason: "r" }), null);

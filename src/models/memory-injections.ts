@@ -96,7 +96,7 @@ export function resolveMemoryInjectionOutcome(
 
 export function listToolCallsSince(
   db: RecallDb,
-  sessionId: string,
+  _sessionId: string,
   injectedAt: string,
 ): RecentToolCall[] {
   const rows = db.select()

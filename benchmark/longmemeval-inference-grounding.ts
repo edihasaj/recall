@@ -1,6 +1,6 @@
 /** Pure masking and validation for the locked LongMemEval grounding review. */
 import { answerGenerationClock } from "./longmemeval-answer-review.js";
-import { sha256, type Case } from "./longmemeval-qa-support.js";
+import { sha256 } from "./longmemeval-qa-support.js";
 import type { ContextReplayInput } from "./longmemeval-context-replay-input.js";
 
 type Arm = "control" | "comparison";

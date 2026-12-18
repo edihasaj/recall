@@ -7,7 +7,7 @@ import { memories } from "../src/db/schema.js";
 import { initStandaloneDb, type RecallDb } from "../src/db/client.js";
 import { hybridSearch } from "../src/embeddings/embeddings.js";
 import { upsertMemoryFtsRow } from "../src/vector/sqlite-fts.js";
-import { captureTemporalSource, queryTemporalLanguage } from "../src/temporal/intake.js";
+import { captureTemporalSource, queryTemporalLanguage } from "./temporal/intake.js";
 import { callQwenLocal } from "./temporal-model.js";
 import { createModelSemaphore, normalizeDatasetDate } from "./temporal-public.js";
 import { REAL_ARMS, bootstrapDifference, clusterIds, defaultPaths, fullEvidence, isCompleteAbstention, opaqueId, parseJson, prepareCases, readExposureIds, sanitizeError, seededShuffle, sha256, sharedEvidence, sourceAssertions, temporalEvidence, validAnswer, validJudge, type AssertionAudit, type LocalModelAnswerer, type ModelResult, type PreparedCase, type RealArm, type RealEntry, type RealModelKind } from "./temporal-real-support.js";
@@ -24,7 +24,6 @@ export interface RealReport { status: "prepared" | "partial" | "complete"; start
 
 function answerPrompt(question: string, date: string, evidence: string) { return `Answer using only supplied evidence. Return JSON {"answer":string,"source_session_ids":string[]}. Cite only source_session_ids printed in evidence. If unsupported, answer exactly "unknown" with [].\nquestion_date_utc: ${date}\nquestion: ${question}\nevidence:\n${evidence}`; }
 function judgePrompt(entry: RealEntry, candidates: Array<{ id: string; answer: string }>) { return `Judge semantic equivalence. Return JSON {"scores":[{"id":string,"correct":boolean}]}, exactly once for every candidate id and no other ids. Check required entities, dates, numbers, and answer parts; ignore casing/presentation unless meaning changes. Preference references are rubrics: a different recommendation can be correct if it incorporates the stated preferences.\nquestion_type: ${entry.question_type}\nquestion_date_utc: ${normalizeDatasetDate(entry.question_date)}\nquestion: ${entry.question}\nreference: ${entry.answer}\ncandidates:\n${candidates.map((candidate) => `${candidate.id}: ${candidate.answer}`).join("\n")}`; }
-function emptyCall(kind: RealModelKind): Call { return { call_id: `not_called:${kind}`, kind, prompt_sha256: sha256("not_called"), raw_output: null, model_call: null, error: null }; }
 function callRecord(id: string, kind: RealModelKind, system: string, user: string, result: ModelResult | null, error: unknown): Call { return { call_id: id, kind, prompt_sha256: sha256(`${system}\n${user}`), raw_output: result?.text ?? null, model_call: result ? { provider: result.provider, model: result.model, duration_ms: result.duration_ms, usage: result.usage } : null, error: error ? sanitizeError(error) : null }; }
 async function request(id: string, kind: RealModelKind, system: string, user: string, answerer: LocalModelAnswerer | undefined, semaphore: ReturnType<typeof createModelSemaphore>): Promise<Call> {
   try { const result = await semaphore(() => answerer ? answerer({ kind, system, user }) : callQwenLocal({ system, user, reasoning_effort: "none" })); return callRecord(id, kind, system, user, result, null); }

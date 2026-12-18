@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { answerPrompt, createModelCall, judgePrompt, sha256, type Call, type ModelCall } from "../benchmark/longmemeval-qa-support.js";
+import { answerPrompt, createModelCall, sha256, type Call, type ModelCall } from "../benchmark/longmemeval-qa-support.js";
 import { CONTEXT_REPLAY_MODEL_CONFIG } from "../benchmark/longmemeval-context-replay.js";
 import { MINIMAL_ANSWER_POLICY } from "../benchmark/longmemeval-minimal-answer-policy.js";
 import { canonicalMinimalPolicyJson, MINIMAL_POLICY_TRIAL_CONFIGS, parseMinimalPolicyTrialArgs, runMinimalPolicyTrial, type MinimalPolicyTrialCalls, type MinimalPolicyTrialSelection } from "../benchmark/longmemeval-minimal-policy-trial.js";

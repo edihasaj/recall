@@ -92,6 +92,33 @@ reactivation, other evidence, and sessions from another machine keep the rule.
 Each rejection is audited and reversible with
 `recall maintenance cleanup --revert <run-id>` or `reactivate`.
 
+The cleanup tick does not demote rules whose only evidence is agent-written.
+They are already excluded from injection, and demoting an active rule exposes
+it to the candidate rejection rules, after which the rejected-retention sweep
+deletes it. Demotion is therefore an explicit action:
+`recall maintenance cleanup --only quarantine_non_durable [--apply]`. It
+selects stored user corrections whose every correction context was written by
+an agent or generated. Only transport envelopes count for stored evidence; a
+stored prompt that merely reads like a delegation brief, and a stored handoff
+that still carries a user message, do not. It does not select a confirmed rule,
+a rule with one genuine correction, imported or scanned memories, or UMP source
+records, and task-limited or fixed-reply wording alone does not select a rule. It demotes a memory to `candidate`, disables
+`auto_inject`, caps confidence at `0.35`, and resets its repetition count. Each
+change is logged with before and after snapshots and can be restored with
+`recall maintenance cleanup --revert <run-id>`. Confirm a rule to add explicit
+user evidence and keep it eligible for injection. The older
+`recall maintenance quarantine-generated [--apply]` command covers every kind
+of non-durable provenance except UMP source records; it records audit
+snapshots but no cleanup run.
+
+Exact-duplicate cleanup leaves a group of identical memories alone when its
+survivor would have non-durable provenance and another copy has durable
+provenance. Merging them would retire a rule the user stated or confirmed in
+favour of a copy that is never injected. UMP source records are excluded from
+duplicate cleanup altogether, as survivor or loser: exact-text dedupe,
+cross-repo globalization, and the semantic merge tasks all skip them, because a
+rejected UMP row would read as tombstoned and be deleted by retention.
+
 ## Disposable canary
 
 The canary creates a temporary database, teaches one synthetic rule, starts a

@@ -57,7 +57,7 @@ describe("webui websocket", () => {
     const messages: string[] = [];
     const done = new Promise<void>((resolve, reject) => {
       const socket = createConnection({ host: "127.0.0.1", port });
-      let buf = Buffer.alloc(0);
+      let buf: Buffer = Buffer.alloc(0);
       let upgraded = false;
       const timeout = setTimeout(() => {
         socket.destroy();

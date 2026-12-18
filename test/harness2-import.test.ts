@@ -59,7 +59,7 @@ process.once("message", (message) => {
     env: { ...process.env, RECALL_EMBEDDINGS_DISABLED: "true" },
   });
   let stderr = "";
-  child.stderr.on("data", (chunk) => { stderr += String(chunk); });
+  child.stderr!.on("data", (chunk) => { stderr += String(chunk); });
   let resolveReady!: () => void;
   let rejectReady!: (error: Error) => void;
   let resolveResult!: (result: { created: boolean; status: string }) => void;
@@ -213,7 +213,9 @@ describe("Harness2 EXPERIENCE.md importer", () => {
     expect(new Set([a.id, b.id, c.id]).size).toBe(3);
   });
 
-  it("serializes simultaneous imports from separate database processes", async () => {
+  // Spawns two CLI processes that each load the full runtime; on a hosted Mac
+  // runner that alone can exceed the 5 s default.
+  it("serializes simultaneous imports from separate database processes", { timeout: 30_000 }, async () => {
     const directory = mkdtempSync(join(tmpdir(), "recall-harness2-concurrent-db-"));
     const database = join(directory, "recall.db");
     const bootstrap = initStandaloneDb(database);

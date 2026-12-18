@@ -7,7 +7,11 @@ import { initStandaloneDb } from "../src/db/client.js";
 import { historySnippetEmbeddings, historySnippets } from "../src/db/schema.js";
 import { createActivityEvent } from "../src/models/activity.js";
 import { createHistorySnippet, listHistorySnippets } from "../src/history/snippets.js";
-import { runMaintenanceCycle } from "../src/maintenance/lifecycle.js";
+import {
+  runMaintenanceCycle,
+  loadMaintenanceConfigFromEnv,
+  type MaintenanceConfig,
+} from "../src/maintenance/lifecycle.js";
 import { bootstrapHistoryEmbeddings, searchHistorySnippets } from "../src/history/retrieval.js";
 import { flushEmbeddingJobs, loadEmbeddingConfigFromEnv } from "../src/embeddings/embeddings.js";
 import { installMockEmbeddingProvider } from "./helpers/mock-embedding-provider.js";
@@ -20,6 +24,30 @@ function freshDb() {
   process.env.RECALL_EMBEDDINGS_DISABLED = "true";
   const dir = mkdtempSync(join(tmpdir(), "recall-history-phase6-"));
   return initStandaloneDb(join(dir, `test-${dbCounter++}.db`));
+}
+
+/**
+ * `runMaintenanceCycle` takes the full `MaintenanceConfig`. This fixture was
+ * written before the newer fields existed, so take the env defaults and keep
+ * the subsystems that the old partial config left switched off by omission.
+ */
+function maintenanceConfig(): MaintenanceConfig {
+  return {
+    ...loadMaintenanceConfigFromEnv(),
+    enabled: true,
+    interval_seconds: 300,
+    stale_days: 90,
+    min_health_score: 0.2,
+    activity_retention_days: 90,
+    feedback_retention_days: 180,
+    signal_retention_days: 180,
+    history_session_retention_days: 30,
+    llm_tasks_enabled: false,
+    sqlite_analyze_enabled: false,
+    sqlite_optimize_enabled: false,
+    sqlite_wal_checkpoint_enabled: false,
+    sqlite_vacuum_enabled: false,
+  };
 }
 
 function installEmbeddingMock() {
@@ -84,16 +112,7 @@ describe("phase 6 history retrieval", () => {
       result: { exit_code: 0 },
     });
 
-    const result = await runMaintenanceCycle(db, {
-      enabled: true,
-      interval_seconds: 300,
-      stale_days: 90,
-      min_health_score: 0.2,
-      activity_retention_days: 90,
-      feedback_retention_days: 180,
-      signal_retention_days: 180,
-      history_session_retention_days: 30,
-    });
+    const result = await runMaintenanceCycle(db, maintenanceConfig());
 
     expect(result.history_snippets_created).toBe(1);
     expect(result.history_summaries_created).toBeGreaterThanOrEqual(1);
@@ -138,16 +157,7 @@ describe("phase 6 history retrieval", () => {
       result: { exit_code: 0 },
     });
 
-    const result = await runMaintenanceCycle(db, {
-      enabled: true,
-      interval_seconds: 300,
-      stale_days: 90,
-      min_health_score: 0.2,
-      activity_retention_days: 90,
-      feedback_retention_days: 180,
-      signal_retention_days: 180,
-      history_session_retention_days: 30,
-    });
+    const result = await runMaintenanceCycle(db, maintenanceConfig());
 
     expect(result.history_snippets_created).toBe(1);
     expect(result.history_summaries_created).toBeGreaterThanOrEqual(1);
@@ -200,16 +210,7 @@ describe("phase 6 history retrieval", () => {
       result: { exit_code: 0 },
     });
 
-    await runMaintenanceCycle(db, {
-      enabled: true,
-      interval_seconds: 300,
-      stale_days: 90,
-      min_health_score: 0.2,
-      activity_retention_days: 90,
-      feedback_retention_days: 180,
-      signal_retention_days: 180,
-      history_session_retention_days: 30,
-    });
+    await runMaintenanceCycle(db, maintenanceConfig());
 
     const results = await searchHistorySnippets(db, "pnpm", {
       repo: "test/repo",
@@ -279,16 +280,7 @@ describe("phase 6 history retrieval", () => {
       result: { exit_code: 0 },
     });
 
-    await runMaintenanceCycle(db, {
-      enabled: true,
-      interval_seconds: 300,
-      stale_days: 90,
-      min_health_score: 0.2,
-      activity_retention_days: 90,
-      feedback_retention_days: 180,
-      signal_retention_days: 180,
-      history_session_retention_days: 30,
-    });
+    await runMaintenanceCycle(db, maintenanceConfig());
 
     const session = listHistorySnippets(db, {
       repo: "test/repo",
@@ -301,16 +293,7 @@ describe("phase 6 history retrieval", () => {
       .where(eq(historySnippets.id, session.id))
       .run();
 
-    const result = await runMaintenanceCycle(db, {
-      enabled: true,
-      interval_seconds: 300,
-      stale_days: 90,
-      min_health_score: 0.2,
-      activity_retention_days: 90,
-      feedback_retention_days: 180,
-      signal_retention_days: 180,
-      history_session_retention_days: 30,
-    });
+    const result = await runMaintenanceCycle(db, maintenanceConfig());
 
     expect(result.history_session_deleted).toBe(1);
     const activeSessions = listHistorySnippets(db, {
@@ -344,16 +327,7 @@ describe("phase 6 history retrieval", () => {
       result: { exit_code: 0 },
     });
 
-    await runMaintenanceCycle(db, {
-      enabled: true,
-      interval_seconds: 300,
-      stale_days: 90,
-      min_health_score: 0.2,
-      activity_retention_days: 90,
-      feedback_retention_days: 180,
-      signal_retention_days: 180,
-      history_session_retention_days: 30,
-    });
+    await runMaintenanceCycle(db, maintenanceConfig());
 
     const snippetIds = listHistorySnippets(db, { repo: "test/repo", limit: 10 }).map((snippet) => snippet.id);
     expect(snippetIds.length).toBeGreaterThan(1);

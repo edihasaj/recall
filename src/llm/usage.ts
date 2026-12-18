@@ -1,4 +1,4 @@
-import { and, desc, gte, sql } from "drizzle-orm";
+import { desc, gte, sql } from "drizzle-orm";
 import type { RecallDb } from "../db/client.js";
 import { llmUsage } from "../db/schema.js";
 

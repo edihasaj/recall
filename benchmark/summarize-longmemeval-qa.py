@@ -1,4 +1,5 @@
 """Compare completed local QA reports with the pinned published Hindsight artifact."""
+
 import argparse
 import datetime
 import gzip
@@ -28,7 +29,8 @@ def score(rows: list[Json]) -> Json:
     judged = [row for row in rows if row["error"] is None]
     correct = sum(row["correct"] is True for row in rows)
     return {
-        "questions": len(rows), "correct": correct,
+        "questions": len(rows),
+        "correct": correct,
         "accuracy": correct / len(rows) if rows else None,
         "request_or_format_errors": len(rows) - len(judged),
         "successfully_judged": len(judged),
@@ -40,7 +42,12 @@ def summarize(report: Json) -> Json:
     rows = cast(list[Json], report["results"])
     start = datetime.datetime.fromisoformat(str(report["started_at"]).replace("Z", "+00:00"))
     finish = datetime.datetime.fromisoformat(str(report["finished_at"]).replace("Z", "+00:00"))
-    calls = [cast(Json, row[kind]) for row in rows for kind in ["ledger_call", "answer_call", "review_call", "judge_call"] if row.get(kind)]
+    calls = [
+        cast(Json, row[kind])
+        for row in rows
+        for kind in ["ledger_call", "answer_call", "review_call", "judge_call"]
+        if row.get(kind)
+    ]
     tokens = {"input": 0, "output": 0, "total": 0}
     missing_usage = 0
     for call in calls:
@@ -48,7 +55,11 @@ def summarize(report: Json) -> Json:
         if usage is None:
             missing_usage += 1
             continue
-        for key, aliases in {"input": ["input_tokens", "prompt_tokens", "promptTokenCount"], "output": ["output_tokens", "completion_tokens", "candidatesTokenCount"], "total": ["total_tokens", "totalTokenCount"]}.items():
+        for key, aliases in {
+            "input": ["input_tokens", "prompt_tokens", "promptTokenCount"],
+            "output": ["output_tokens", "completion_tokens", "candidatesTokenCount"],
+            "total": ["total_tokens", "totalTokenCount"],
+        }.items():
             value = next((usage[name] for name in aliases if name in usage), None)
             if type(value) is int:
                 tokens[key] += cast(int, value)
@@ -56,19 +67,30 @@ def summarize(report: Json) -> Json:
     source_context_chars = sum(cast(int, cast(Json, row["evidence"])["chars"]) for row in rows if row["evidence"])
     ledger_context_chars = sum(
         cast(int, row.get("ledger_chars", 0))
-        for row in rows if type(row.get("ledger_chars", 0)) is int and cast(int, row.get("ledger_chars", 0)) >= 0
+        for row in rows
+        if type(row.get("ledger_chars", 0)) is int and cast(int, row.get("ledger_chars", 0)) >= 0
     )
     return {
-        **score(rows), "elapsed_seconds": (finish - start).total_seconds(),
+        **score(rows),
+        "elapsed_seconds": (finish - start).total_seconds(),
         "models": sorted({str(call["model"]) for call in calls}),
-        "by_type": {category: score([row for row in rows if row["question_type"] == category]) for category in sorted({str(row["question_type"]) for row in rows})},
+        "by_type": {
+            category: score([row for row in rows if row["question_type"] == category])
+            for category in sorted({str(row["question_type"]) for row in rows})
+        },
         "abstention": score([row for row in rows if row["is_abstention"]]),
         "errors_by_kind": {error: sum(row["error"] == error for row in rows) for error in errors},
-        "observed_tokens": tokens, "calls_with_missing_usage": missing_usage, "cost_usd": None,
+        "observed_tokens": tokens,
+        "calls_with_missing_usage": missing_usage,
+        "cost_usd": None,
         "source_evidence_chars_mean": source_context_chars / len(rows),
         "derived_ledger_chars_mean": ledger_context_chars / len(rows),
         "answer_context_chars_mean": (source_context_chars + ledger_context_chars) / len(rows),
-        "truncated_questions": sum(any(source["truncated"] for source in cast(list[Json], cast(Json, row["evidence"])["sources"])) for row in rows if row["evidence"]),
+        "truncated_questions": sum(
+            any(source["truncated"] for source in cast(list[Json], cast(Json, row["evidence"])["sources"]))
+            for row in rows
+            if row["evidence"]
+        ),
         "cached_ambiguous_questions": sum(bool(row.get("cached_ambiguous_session_ids", [])) for row in rows),
     }
 
@@ -105,10 +127,16 @@ def main() -> None:
         by_id = {str(row["question_id"]): row for row in lexical_subset}
         output["cached_hybrid_reconstruction"] = summarize(cached)
         output["same_cached_questions"] = {
-            "questions": len(ids), "published_hindsight_correct": sum(hindsight[key]["correct"] for key in ids),
-            "fresh_lexical": score(lexical_subset), "cached_hybrid": score(cached_rows),
-            "hybrid_only_correct": sum(row["correct"] is True and by_id[str(row["question_id"])]["correct"] is False for row in cached_rows),
-            "lexical_only_correct": sum(row["correct"] is False and by_id[str(row["question_id"])]["correct"] is True for row in cached_rows),
+            "questions": len(ids),
+            "published_hindsight_correct": sum(hindsight[key]["correct"] for key in ids),
+            "fresh_lexical": score(lexical_subset),
+            "cached_hybrid": score(cached_rows),
+            "hybrid_only_correct": sum(
+                row["correct"] is True and by_id[str(row["question_id"])]["correct"] is False for row in cached_rows
+            ),
+            "lexical_only_correct": sum(
+                row["correct"] is False and by_id[str(row["question_id"])]["correct"] is True for row in cached_rows
+            ),
         }
     with args.out.open("x") as destination:
         json.dump(output, destination, indent=2)

@@ -115,7 +115,11 @@ and portability design before broader product integration.
 
 ## Experimental UMP structured capture
 
-`src/temporal/ump.ts` provides explicitly invoked
+The UMP and intake modules below are research arms. They live in
+`benchmark/temporal/` because only benchmarks and their tests call them; the
+shipped daemon uses `src/temporal/store.ts` and `src/temporal/mcp.ts` alone.
+
+`benchmark/temporal/ump.ts` provides explicitly invoked
 `captureUmpTemporalRecord` and `queryUmpTemporalRecords` functions. This pilot
 uses the existing UMP draft format and a narrow application profile,
 `body.structured.profile: "recall.temporal.v1"`. It does not change the UMP
@@ -253,7 +257,7 @@ source-language capture still fails the integration hurdles.
 
 ## Experimental language adapter
 
-`src/temporal/intake.ts` adds explicitly invoked development helpers over the
+`benchmark/temporal/intake.ts` adds explicitly invoked development helpers over the
 existing store. `captureTemporalSource` accepts source text, its repository,
 stable source event ID and observation timestamp. A caller supplies a model
 callback and optional predicate policies. `queryTemporalLanguage` accepts a
@@ -298,7 +302,7 @@ semantic scores to the shared raw control on 434 questions, with only one
 actual augmentation. The full-budget raw control scored higher, so this
 candidate remains experimental.
 
-The separate `src/temporal/intake-v3.ts` candidate corrects tested grounding,
+The separate `benchmark/temporal/intake-v3.ts` candidate corrects tested grounding,
 uncertainty-scope, date-association and replay-identity defects. Its capture
 input optionally accepts `speaker_spans` with integer `[start, end)` offsets,
 `role: "user" | "assistant"` and a canonical `subject`. Callers must derive

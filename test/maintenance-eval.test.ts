@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { eq } from "drizzle-orm";
 import { initStandaloneDb } from "../src/db/client.js";
 import { memories } from "../src/db/schema.js";
-import { createMemory, getMemory } from "../src/models/memory.js";
+import { createMemory } from "../src/models/memory.js";
 import {
   claimTask,
   insertTaskIdempotent,

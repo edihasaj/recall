@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import * as azureAnswerAdapter from "../benchmark/longmemeval-azure-answer.js";
 import { composeAzureAnswerCall, prepareAzureAnswer } from "../benchmark/longmemeval-azure-qa.js";
 import { evaluateCase, parseArgs, runEvaluation, type Options } from "../benchmark/longmemeval-qa.js";
-import { answerPrompt, cachedRank, sha256, type Call, type Case, type ModelCall } from "../benchmark/longmemeval-qa-support.js";
+import { answerPrompt, sha256, type Call, type Case } from "../benchmark/longmemeval-qa-support.js";
 
 const endpoint = "https://recall-benchmark.openai.azure.com/";
 const deployment = "azure-deployment";

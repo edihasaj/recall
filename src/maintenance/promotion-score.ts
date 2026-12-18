@@ -22,7 +22,7 @@ import {
 } from "../db/schema.js";
 import { getMemory } from "../models/memory.js";
 import { isDestructiveRisky, isTriggerTemplateRule } from "../capture/correction.js";
-import { isNonUserCaptureContext } from "../capture/context.js";
+import { isNonUserCaptureContextBeforeAgentPrompts } from "../capture/context.js";
 import { hasNonDurableProvenance } from "../capture/provenance.js";
 import type { MemoryItem } from "../types.js";
 
@@ -56,6 +56,12 @@ export interface PromotionGuards {
   non_user_capture: boolean;
   non_durable_provenance: boolean;
   session_scope: boolean;
+  /**
+   * Global memory whose scope signal could not be resolved to a known repo
+   * at capture time. Auto-promotion would inject a possibly repo-specific
+   * rule everywhere; only an explicit confirm may promote it.
+   */
+  scope_unresolved: boolean;
   /** Fragment-shape reasons (user_correction only); non-empty suppresses. */
   fragment_reasons: string[];
 }
@@ -181,6 +187,7 @@ export function suppressionGuardReasons(g: PromotionGuards): string[] {
   if (g.non_user_capture) reasons.push("non_user_capture");
   if (g.non_durable_provenance) reasons.push("non_durable_provenance");
   if (g.session_scope) reasons.push("session_scope");
+  if (g.scope_unresolved) reasons.push("scope_unresolved");
   if (g.fragment_reasons.length > 0) reasons.push(`fragment:${g.fragment_reasons.join("+")}`);
   return reasons;
 }
@@ -354,6 +361,7 @@ function guardsFor(memory: MemoryItem, fragmentReasons?: (text: string) => strin
     non_user_capture: hasNonUserEvidenceContext(memory),
     non_durable_provenance: hasNonDurableProvenance(memory),
     session_scope: memory.scope === "session",
+    scope_unresolved: memory.capture_context?.scope_unresolved === true,
     // Same rule as the repetition path: user_correction rows that the
     // fragment filter would reject must not promote first (no flip-flop).
     fragment_reasons: memory.source === "user_correction" && fragmentReasons ? fragmentReasons(text) : [],
@@ -365,7 +373,7 @@ function hasNonUserEvidenceContext(memory: MemoryItem): boolean {
   return memory.evidence.some((entry) => {
     if (!entry || typeof entry !== "object") return false;
     const context = (entry as { context?: unknown }).context;
-    return typeof context === "string" && isNonUserCaptureContext(context);
+    return typeof context === "string" && isNonUserCaptureContextBeforeAgentPrompts(context);
   });
 }
 

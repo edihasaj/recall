@@ -7,6 +7,7 @@ import { loadCloudQueryConnection } from "./query-settings.js";
 import type { CompiledContext, CompileRequest } from "../compiler/context.js";
 
 const LOCAL_GRACE_MS = 150;
+let graceOverrideMs: number | null = null;
 const MAX_CLOUD_TOKENS = 500;
 const MAX_CLOUD_RECORDS = 3;
 type CloudStatus = NonNullable<CompiledContext["cloud_enrichment"]>["status"];
@@ -182,7 +183,7 @@ export async function withCloudQueryEnrichment(
   try { local = await compileLocal(); }
   catch (error) { lookup.cancel?.(); throw error; }
   if (!isSameConnection(loadCloudQueryConnection(db), connection)) return local;
-  const tailDeadline = performance.now() + LOCAL_GRACE_MS;
+  const tailDeadline = performance.now() + (graceOverrideMs ?? LOCAL_GRACE_MS);
   const remainingTail = () => Math.max(0, Math.floor(tailDeadline - performance.now()));
   const threshold = local.confidence_threshold ?? req.config?.confidence_threshold ?? 0.6;
   const seen = new Set<string>();
@@ -235,7 +236,19 @@ export async function withCloudQueryEnrichment(
   }
 }
 
+/**
+ * Test-only override for the post-local grace window. Success-path tests use a
+ * generous window so they prove the join/dedupe/append logic rather than that a
+ * worker thread spawns within 150 ms of wall time on a loaded runner.
+ * Production always runs with the default; resetCloudQueryEnrichmentForTests
+ * restores it.
+ */
+export function setCloudQueryGraceMsForTests(milliseconds: number | null): void {
+  graceOverrideMs = milliseconds;
+}
+
 /** Test-only reset; production calls use process-lifetime concurrency limits. */
 export function resetCloudQueryEnrichmentForTests(): void {
+  graceOverrideMs = null;
   resetCloudLookupsForTests();
 }

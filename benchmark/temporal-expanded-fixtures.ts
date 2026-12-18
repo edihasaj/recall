@@ -173,7 +173,7 @@ function unknown(world: World, random: Random) {
   ]);
 }
 
-function make(world: World, category: string, events: TemporalSourceEvent[], questions: ExpandedQuestion[]) { return { events, questions: questions.map((item) => ({ ...item, category })) }; }
+function make(_world: World, category: string, events: TemporalSourceEvent[], questions: ExpandedQuestion[]) { return { events, questions: questions.map((item) => ({ ...item, category })) }; }
 function event(world: World, suffix: string, predicate: string, value: string, validOffset: number, observedOffset: number, evidence: string, extra: Partial<TemporalSourceEvent> = {}): TemporalSourceEvent {
   return { event_id: `${world.id}-${suffix}`, repo: world.repo, subject: world.name, predicate, value, valid_from: date(world.start + validOffset), observed_at: date(world.start + observedOffset), evidence, confidence: 0.4 + ((world.start + validOffset + observedOffset) % 6) / 10, ...extra };
 }

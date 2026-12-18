@@ -2,6 +2,7 @@ import { pipeline, type FeatureExtractionPipeline, type Tensor } from "@huggingf
 import type { EmbeddingConfig } from "../../types.js";
 import { ensureEmbeddingCachePath } from "../cache.js";
 import { configureTransformersCache } from "../transformers-cache.js";
+import { onnxSessionOptions } from "../onnx-session.js";
 import type { EmbeddingPurpose, EmbeddingProvider } from "./types.js";
 
 const MULTILINGUAL_E5_MODEL = "Xenova/multilingual-e5-small";
@@ -42,6 +43,7 @@ async function getExtractor(config: EmbeddingConfig): Promise<FeatureExtractionP
   extractorPromise ??= pipeline("feature-extraction", getModel(config), {
     cache_dir: cacheDir,
     dtype: "q8",
+    session_options: onnxSessionOptions(),
   });
   return extractorPromise;
 }

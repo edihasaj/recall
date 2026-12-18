@@ -1,4 +1,5 @@
 ---
+summary: "Open cross-platform parity and end-to-end verification work."
 status: active
 read_when: "Planning platform parity or release verification"
 ---

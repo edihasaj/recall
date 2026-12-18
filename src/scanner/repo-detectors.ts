@@ -1,0 +1,378 @@
+import { existsSync } from "node:fs";
+import { join, basename } from "node:path";
+import { execFileSync } from "node:child_process";
+import type { CreateMemoryInput } from "../models/memory.js";
+import { readUtf8FileIfExists } from "../security/atomic-file.js";
+
+export const LOCKFILES: [string, string][] = [
+  ["pnpm", "pnpm-lock.yaml"],
+  ["yarn", "yarn.lock"],
+  ["bun", "bun.lockb"],
+  ["bun", "bun.lock"],
+  ["npm", "package-lock.json"],
+];
+
+/**
+ * The package manager a repo's lockfiles point to, or null when they
+ * disagree. Several lockfiles are common: a stray `pnpm-lock.yaml` that
+ * .gitignore hides next to the real `bun.lock`. Only git-tracked lockfiles
+ * count then, and a repo that still tracks two gets no fact rather than a
+ * guess.
+ */
+export function lockfileManager(repoPath: string): string | null {
+  const present = LOCKFILES.filter(([, file]) => existsSync(join(repoPath, file)));
+  const managers = (files: [string, string][]) => [...new Set(files.map(([manager]) => manager))];
+  if (managers(present).length <= 1) return managers(present)[0] ?? null;
+  let tracked: Set<string>;
+  try {
+    tracked = new Set(execFileSync("git", ["ls-files", "--", ...present.map(([, file]) => file)], {
+      cwd: repoPath,
+      encoding: "utf-8",
+      stdio: ["ignore", "pipe", "ignore"],
+    }).split("\n").filter(Boolean));
+  } catch {
+    return null;
+  }
+  const trackedManagers = managers(present.filter(([, file]) => tracked.has(file)));
+  return trackedManagers.length === 1 ? trackedManagers[0] : null;
+}
+
+export function isUnparseableJson(path: string): boolean {
+  try {
+    const raw = readUtf8FileIfExists(path);
+    if (raw === null) return false;
+    JSON.parse(raw);
+    return false;
+  } catch {
+    return true;
+  }
+}
+
+// --- Scanners ---
+
+export function scanPackageJson(
+  repoPath: string,
+  repo: string,
+): CreateMemoryInput[] {
+  const pkgPath = join(repoPath, "package.json");
+
+  const results: CreateMemoryInput[] = [];
+  try {
+    const raw = readUtf8FileIfExists(pkgPath);
+    if (raw === null) return [];
+    const pkg = JSON.parse(raw);
+
+    // Package manager detection
+    if (pkg.packageManager) {
+      const pm = pkg.packageManager.split("@")[0];
+      results.push(makeCommand(
+        `Use ${pm} as the package manager (lockfile: ${pm === "pnpm" ? "pnpm-lock.yaml" : pm === "yarn" ? "yarn.lock" : "package-lock.json"})`,
+        repo,
+        "package.json",
+      ));
+    } else {
+      const manager = lockfileManager(repoPath);
+      if (manager) results.push(makeCommand(`Use ${manager} as the package manager`, repo, "package.json"));
+    }
+
+    // Key scripts
+    const scripts = pkg.scripts ?? {};
+    const importantScripts = ["test", "build", "lint", "dev", "start", "typecheck", "check"];
+    for (const name of importantScripts) {
+      if (scripts[name]) {
+        results.push({
+          type: "command",
+          text: `${name}: \`${scripts[name]}\``,
+          scope: "repo",
+          repo,
+          source: "config_parse",
+          confidence: 0.65,
+          evidence: [
+            { type: "repo_scan", file: "package.json", timestamp: now() },
+          ],
+        });
+      }
+    }
+
+    // Framework detection
+    const allDeps = {
+      ...pkg.dependencies,
+      ...pkg.devDependencies,
+    };
+    if (allDeps.next) results.push(makeGotcha("Next.js project", repo, "package.json"));
+    if (allDeps.react && !allDeps.next) results.push(makeGotcha("React project (no Next.js)", repo, "package.json"));
+    if (allDeps.vue) results.push(makeGotcha("Vue.js project", repo, "package.json"));
+    if (allDeps.svelte) results.push(makeGotcha("Svelte project", repo, "package.json"));
+    if (allDeps.express || allDeps.fastify || allDeps.hono)
+      results.push(makeGotcha(`Server framework: ${allDeps.express ? "Express" : allDeps.fastify ? "Fastify" : "Hono"}`, repo, "package.json"));
+
+  } catch {
+    // bad JSON, skip
+  }
+
+  return results;
+}
+
+export function scanMakefile(
+  repoPath: string,
+  repo: string,
+): CreateMemoryInput[] {
+  const mkPath = join(repoPath, "Makefile");
+
+  const results: CreateMemoryInput[] = [];
+  try {
+    const content = readUtf8FileIfExists(mkPath);
+    if (content === null) return [];
+    const targets = content.match(/^([a-zA-Z_-]+):/gm);
+    if (targets) {
+      const key = targets
+        .map((t) => t.replace(":", ""))
+        .filter((t) =>
+          ["test", "build", "lint", "dev", "run", "deploy", "install", "setup", "clean"].includes(t),
+        );
+      if (key.length > 0) {
+        results.push({
+          type: "command",
+          text: `Makefile targets: ${key.map((t) => `\`make ${t}\``).join(", ")}`,
+          scope: "repo",
+          repo,
+          source: "config_parse",
+          confidence: 0.65,
+          evidence: [{ type: "repo_scan", file: "Makefile", timestamp: now() }],
+        });
+      }
+    }
+  } catch {}
+
+  return results;
+}
+
+export function scanCIConfig(
+  repoPath: string,
+  repo: string,
+): CreateMemoryInput[] {
+  const results: CreateMemoryInput[] = [];
+
+  // GitHub Actions
+  const ghDir = join(repoPath, ".github", "workflows");
+  if (existsSync(ghDir)) {
+    results.push({
+      type: "gotcha",
+      text: "CI: GitHub Actions (check .github/workflows/ for pipeline config)",
+      scope: "repo",
+      repo,
+      source: "repo_scan",
+      confidence: 0.6,
+      evidence: [{ type: "repo_scan", file: ".github/workflows/", timestamp: now() }],
+    });
+  }
+
+  // GitLab CI
+  if (existsSync(join(repoPath, ".gitlab-ci.yml"))) {
+    results.push(makeGotcha("CI: GitLab CI", repo, ".gitlab-ci.yml"));
+  }
+
+  return results;
+}
+
+export const INSTRUCTION_FILES = [
+  "CLAUDE.md",
+  "AGENTS.md",
+  ".github/copilot-instructions.md",
+  ".cursorrules",
+];
+
+export function scanInstructionFiles(
+  repoPath: string,
+  repo: string,
+): CreateMemoryInput[] {
+  const results: CreateMemoryInput[] = [];
+  for (const file of INSTRUCTION_FILES) {
+    const fPath = join(repoPath, file);
+
+    try {
+      const content = readUtf8FileIfExists(fPath);
+      if (content === null) continue;
+      // Extract key rules (lines with "always", "never", "must", "don't")
+      const rules = content
+        .split("\n")
+        .filter((line) =>
+          /\b(always|never|must|don't|do not|required|forbidden)\b/i.test(line),
+        )
+        .map((l) => l.replace(/^[-*#>\s]+/, "").trim())
+        .filter((l) => l.length > 10 && l.length < 200);
+
+      for (const rule of rules.slice(0, 5)) {
+        results.push({
+          type: "rule",
+          text: rule,
+          scope: "repo",
+          repo,
+          source: "repo_scan",
+          confidence: 0.7, // high — explicit instruction files
+          evidence: [{ type: "repo_scan", file, timestamp: now() }],
+        });
+      }
+    } catch {}
+  }
+
+  return results;
+}
+
+export function scanLinterConfigs(
+  repoPath: string,
+  repo: string,
+): CreateMemoryInput[] {
+  const results: CreateMemoryInput[] = [];
+
+  const configs: [string, string][] = [
+    [".eslintrc.json", "ESLint"],
+    [".eslintrc.js", "ESLint"],
+    [".eslintrc.cjs", "ESLint"],
+    ["eslint.config.js", "ESLint (flat config)"],
+    ["eslint.config.mjs", "ESLint (flat config)"],
+    [".prettierrc", "Prettier"],
+    ["prettier.config.js", "Prettier"],
+    ["biome.json", "Biome"],
+    ["biome.jsonc", "Biome"],
+    [".rustfmt.toml", "rustfmt"],
+    ["ruff.toml", "Ruff"],
+    ["pyproject.toml", "Python project (pyproject.toml)"],
+  ];
+
+  const found: string[] = [];
+  for (const [file, name] of configs) {
+    if (existsSync(join(repoPath, file))) {
+      found.push(name);
+    }
+  }
+
+  if (found.length > 0) {
+    results.push({
+      type: "rule",
+      text: `Linting/formatting: ${[...new Set(found)].join(", ")}`,
+      scope: "repo",
+      repo,
+      source: "config_parse",
+      confidence: 0.65,
+      evidence: [{ type: "repo_scan", file: "config files", timestamp: now() }],
+    });
+  }
+
+  return results;
+}
+
+export function scanReadme(
+  repoPath: string,
+  repo: string,
+): CreateMemoryInput[] {
+  const results: CreateMemoryInput[] = [];
+  const readmePath = join(repoPath, "README.md");
+
+  try {
+    const content = readUtf8FileIfExists(readmePath);
+    if (content === null) return [];
+
+    // Look for setup/install/getting-started sections
+    const setupMatch = content.match(
+      /^##\s*(setup|install|getting.started|quick.start|development)\s*\n([\s\S]*?)(?=^##\s|\z)/im,
+    );
+
+    if (setupMatch) {
+      // Extract code blocks from setup section
+      const codeBlocks = setupMatch[2].match(/```(?:sh|bash|shell|zsh)?\n([\s\S]*?)```/g);
+      if (codeBlocks && codeBlocks.length > 0) {
+        const commands = codeBlocks
+          .map((b) => b.replace(/```(?:sh|bash|shell|zsh)?\n?/, "").replace(/```$/, "").trim())
+          .join("\n");
+
+        if (commands.length < 500) {
+          results.push({
+            type: "command",
+            text: `Setup commands from README:\n${commands}`,
+            scope: "repo",
+            repo,
+            source: "repo_scan",
+            confidence: 0.5,
+            evidence: [{ type: "repo_scan", file: "README.md", timestamp: now() }],
+          });
+        }
+      }
+    }
+  } catch {}
+
+  return results;
+}
+
+export function scanPythonProject(
+  repoPath: string,
+  repo: string,
+): CreateMemoryInput[] {
+  const results: CreateMemoryInput[] = [];
+
+  if (existsSync(join(repoPath, "pyproject.toml"))) {
+    // Check for uv
+    if (existsSync(join(repoPath, "uv.lock"))) {
+      results.push(makeCommand("Use `uv` for Python dependency management", repo, "uv.lock"));
+    } else if (existsSync(join(repoPath, "poetry.lock"))) {
+      results.push(makeCommand("Use `poetry` for Python dependency management", repo, "poetry.lock"));
+    }
+
+    // Check for alembic
+    if (existsSync(join(repoPath, "alembic.ini")) || existsSync(join(repoPath, "alembic"))) {
+      results.push(makeGotcha("Uses Alembic for database migrations", repo, "alembic.ini"));
+    }
+  }
+
+  return results;
+}
+
+// --- Helpers ---
+
+function now(): string {
+  return new Date().toISOString();
+}
+
+export function inferRepoName(repoPath: string): string {
+  try {
+    const remote = execFileSync("git", ["remote", "get-url", "origin"], {
+      cwd: repoPath,
+      encoding: "utf-8",
+      stdio: ["pipe", "pipe", "pipe"],
+    }).trim();
+    const repo = extractRepoSlugFromRemote(remote);
+    if (repo) return repo;
+  } catch {}
+  return basename(repoPath);
+}
+
+function extractRepoSlugFromRemote(remote: string): string | null {
+  const trimmed = remote.trim().replace(/\.git$/, "");
+  const parts = trimmed.split(/[:/]/).filter(Boolean);
+  if (parts.length < 2) return null;
+  return `${parts.at(-2)}/${parts.at(-1)}`;
+}
+
+function makeCommand(text: string, repo: string, file: string): CreateMemoryInput {
+  return {
+    type: "command",
+    text,
+    scope: "repo",
+    repo,
+    source: "config_parse",
+    confidence: 0.65,
+    evidence: [{ type: "repo_scan", file, timestamp: now() }],
+  };
+}
+
+function makeGotcha(text: string, repo: string, file: string): CreateMemoryInput {
+  return {
+    type: "gotcha",
+    text,
+    scope: "repo",
+    repo,
+    source: "repo_scan",
+    confidence: 0.6,
+    evidence: [{ type: "repo_scan", file, timestamp: now() }],
+  };
+}

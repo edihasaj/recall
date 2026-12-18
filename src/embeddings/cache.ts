@@ -40,6 +40,20 @@ export function getDirectorySize(path: string): number {
   return total;
 }
 
+// `/health` reports the model cache size and the desktop app polls it, so a
+// recursive walk per request kept the daemon's only thread busy. The size only
+// changes when a model downloads; a short-lived cached value is accurate enough.
+const DIRECTORY_SIZE_TTL_MS = 60_000;
+const directorySizeCache = new Map<string, { bytes: number; at: number }>();
+
+export function getDirectorySizeCached(path: string, now: number = Date.now()): number {
+  const cached = directorySizeCache.get(path);
+  if (cached && now - cached.at < DIRECTORY_SIZE_TTL_MS) return cached.bytes;
+  const bytes = getDirectorySize(path);
+  directorySizeCache.set(path, { bytes, at: now });
+  return bytes;
+}
+
 export function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 ** 2) return `${(bytes / 1024).toFixed(1)} KB`;

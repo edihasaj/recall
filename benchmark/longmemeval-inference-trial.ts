@@ -2,7 +2,7 @@
 import { appendFileSync, existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { COMPARISON_INSTRUCTIONS, generateComparedAnswer, type DraftOrder } from "./longmemeval-answer-comparison.js";
-import { CONTEXT_REPLAY_CAP, type ContextReplayInput, type ReplayCase } from "./longmemeval-context-replay-input.js";
+import { CONTEXT_REPLAY_CAP, type ContextReplayInput } from "./longmemeval-context-replay-input.js";
 import { answerPrompt, createModelCall, judgePrompt, parseAnswer, parseJudge, safeError, sha256, type Call, type ModelCall } from "./longmemeval-qa-support.js";
 import { longRequestFetch } from "./longmemeval-qa-transport.js";
 import { HISTORY_EVIDENCE_POLICY } from "../src/history/evidence-policy.js";
@@ -134,7 +134,7 @@ export async function runInferenceTrial(options: TrialOptions, injectedCalls?: C
   const tasks = taskPlan(input), rows: Array<TrialRow | undefined> = new Array(120), latch: Latch = { error: null }; let next = 0;
   const journal: Journal = (task, stage, kind, prompt, call) => { appendFileSync(output.calls, `${JSON.stringify({ task_index: task.task_index, case_index: task.case.index, question_id: task.case.question_id, arm: task.arm, stage, kind, prompt_sha256: sha256(prompt), call })}\n`); if (latch.error) throw latch.error; };
   const workers = Array.from({ length: concurrency }, async () => { for (;;) { if (latch.error) throw latch.error; const nextTask = next++; if (nextTask >= tasks.length) return; try { const row = await execute(tasks[nextTask]!, calls, live, journal, latch); rows[row.task_index] = row; appendFileSync(output.jsonl, `${JSON.stringify(row)}\n`); const recorded = rows.filter((value): value is TrialRow => value !== undefined); writeFileSync(output.progress, `${JSON.stringify({ status: live ? "partial" : "prepared", completed_tasks: recorded.length, elapsed_ms: Date.now() - started, summary: summary(recorded, input) })}\n`); } catch (error) { latch.error ??= error; throw error; } } });
-  const settled = await Promise.allSettled(workers);
+  await Promise.allSettled(workers);
   if (latch.error) { report.status = "partial"; report.results = rows.filter((value): value is TrialRow => value !== undefined); report.summary = summary(report.results, input); report.finished_at = new Date().toISOString(); report.elapsed_ms = Date.now() - started; writeFileSync(output.out, `${JSON.stringify(report)}\n`); writeFileSync(output.progress, `${JSON.stringify({ status: "partial", completed_tasks: report.results.length, elapsed_ms: report.elapsed_ms, summary: report.summary })}\n`); throw latch.error; }
   report.results = rows.filter((value): value is TrialRow => value !== undefined); report.summary = summary(report.results, input); report.status = live ? "complete" : "prepared"; report.finished_at = new Date().toISOString(); report.elapsed_ms = Date.now() - started;
   writeFileSync(output.out, `${JSON.stringify(report)}\n`); writeFileSync(output.progress, `${JSON.stringify({ status: report.status, completed_tasks: 120, elapsed_ms: report.elapsed_ms, summary: report.summary })}\n`); return report;

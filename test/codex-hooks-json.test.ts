@@ -89,7 +89,7 @@ describe("Codex hooks.json adapter", () => {
     expect(config).toMatch(/^hooks\s*=\s*true/m);
   });
 
-  it("enables codex_hooks feature flag under [features] when already present", () => {
+  it("enables the hooks feature flag under [features] when already present", () => {
     const { configPath, hooksPath } = makeConfigDir();
     installCodexHooks({
       configPath,
@@ -100,7 +100,8 @@ describe("Codex hooks.json adapter", () => {
     });
 
     const config = readFileSync(configPath, "utf-8");
-    expect(config).toMatch(/codex_hooks\s*=\s*true/);
+    expect(config).toMatch(/^hooks\s*=\s*true/m);
+    expect(config).not.toMatch(/codex_hooks/);
     // should have been injected under the existing [features] block, not duplicated
     expect(config.match(/\[features\]/g)?.length ?? 0).toBe(1);
     expect(config).toContain("# recall:managed:codex:feature");
@@ -123,7 +124,7 @@ describe("Codex hooks.json adapter", () => {
     });
 
     const config = readFileSync(configPath, "utf-8");
-    expect(config).toMatch(/\[features\]\ncodex_hooks = true/);
+    expect(config).toMatch(/\[features\]\nhooks = true/);
   });
 
   it("is idempotent on repeated installs", () => {
@@ -164,7 +165,7 @@ describe("Codex hooks.json adapter", () => {
     expect(parsed.hooks ?? {}).toEqual({});
 
     const config = readFileSync(configPath, "utf-8");
-    expect(config).not.toMatch(/codex_hooks\s*=\s*true/);
+    expect(config).not.toMatch(/^(?:codex_)?hooks\s*=\s*true/m);
   });
 
   it("migrates off legacy notify bridge on install", () => {
@@ -187,7 +188,7 @@ describe("Codex hooks.json adapter", () => {
 
     const config = readFileSync(configPath, "utf-8");
     expect(config).not.toContain("codex-notify");
-    expect(config).toMatch(/codex_hooks\s*=\s*true/);
+    expect(config).toMatch(/^hooks\s*=\s*true/m);
   });
 
   it("preserves user hooks in hooks.json that aren't managed by Recall", () => {

@@ -106,7 +106,7 @@ struct StoreServiceTab: View {
                 Text("Optional hooks let Recall receive corrections and provide context at session start and on each prompt. Merge the hook configuration into your agent’s settings. In Codex, review and trust the hooks with /hooks.")
                 if agent != "other" {
                     Button("Copy hook configuration") { copy(hookConfiguration) }
-                    Text(agent == "codex" ? "Use hooks.json in your Codex profile and enable codex_hooks in its features."
+                    Text(agent == "codex" ? "Use hooks.json in your Codex profile and enable hooks in its features."
                          : "Merge into ~/.claude/settings.json.")
                         .font(.callout).foregroundStyle(.secondary)
                 }

@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { initStandaloneDb, type RecallDb } from "../src/db/client.js";
-import { captureTemporalSource, queryTemporalLanguage, type TemporalTextModel } from "../src/temporal/intake.js";
+import { captureTemporalSource, queryTemporalLanguage, type TemporalTextModel } from "../benchmark/temporal/intake.js";
 import { appendTemporalFact, queryTemporalFacts } from "../src/temporal/store.js";
 
 let number = 0;
@@ -18,7 +18,7 @@ describe("temporal language intake v2", () => {
     const firstText = "Acme production hosting provider is Azure on 2026-01-01.";
     const first = await captureTemporalSource(store, { ...source, text: firstText }, { model: model({ route: "temporal", facts: [temporalFact({ value: "Azure", valid_from: "2026-01-01", quote: firstText, subject: "Acme Production", predicate: "hosting_provider" })] }) });
     expect(first.stored).toHaveLength(1);
-    const keyId = (await import("../src/temporal/intake-contract.js")).stableTemporalKey(source.repo, "acme production", "hosting_provider");
+    const keyId = (await import("../benchmark/temporal/intake-contract.js")).stableTemporalKey(source.repo, "acme production", "hosting_provider");
     for (const [event_id, value] of [["s2", "Cloudflare"], ["s3", "Azure"]]) {
       const text = "Acme Production hosting provider is " + value + " on 2026-02-01.";
       await captureTemporalSource(store, { ...source, event_id, text }, { model: model({ route: "temporal", facts: [temporalFact({ value, subject: "acme  production", predicate: "hosting_provider", quote: text })] }) });
@@ -29,7 +29,7 @@ describe("temporal language intake v2", () => {
 
   it("links only explicit replacements and preserves source cutoffs", async () => {
     const store = db(); const old = appendTemporalFact(store, { repo: source.repo, event_id: "old", subject: "production", predicate: "hosting_provider", value: "Azure", valid_from: "2026-01-01", observed_at: "2026-01-01", evidence: "old" });
-    const key = (await import("../src/temporal/intake-contract.js")).stableTemporalKey(source.repo, "production", "hosting_provider");
+    const key = (await import("../benchmark/temporal/intake-contract.js")).stableTemporalKey(source.repo, "production", "hosting_provider");
     const text = "Correction: production hosting provider moved to Cloudflare on 2026-02-01.";
     const captured = await captureTemporalSource(store, { ...source, text }, { model: model({ route: "temporal", facts: [temporalFact({ subject: "production", predicate: "hosting_provider", supersedes_event_id: "old", replacement_quote: text, quote: text })] }) });
     expect(captured.stored[0]?.supersedes_id).toBe(old.id);
@@ -57,7 +57,7 @@ describe("temporal language intake v2", () => {
   it("uses same-day now for both query defaults and blocks unknown or future-only keys", async () => {
     const store = db();
     appendTemporalFact(store, { repo: source.repo, event_id: "today", subject: "production", predicate: "hosting_provider", value: "Azure", valid_from: "2026-02-01", observed_at: "2026-02-01", evidence: "evidence" });
-    const key = (await import("../src/temporal/intake-contract.js")).stableTemporalKey(source.repo, "production", "hosting_provider");
+    const key = (await import("../benchmark/temporal/intake-contract.js")).stableTemporalKey(source.repo, "production", "hosting_provider");
     const current = await queryTemporalLanguage(store, { repo: source.repo, text: "current host", now: "2026-02-01" }, { model: model({ route: "temporal", key_id: key }) });
     expect(current.result?.as_of).toBe("2026-02-01T00:00:00.000Z"); expect(current.result?.observed_before).toBe("2026-02-01T00:00:00.000Z");
     const unknown = await queryTemporalLanguage(store, { repo: source.repo, text: "unknown", now: "2026-02-01" }, { model: model({ route: "temporal", key_id: "not-listed" }) });
@@ -101,7 +101,7 @@ describe("temporal language intake v2", () => {
   it("does not expose a key at an earlier source cutoff or transmit sensitive query text", async () => {
     const store = db();
     appendTemporalFact(store, { repo: source.repo, event_id: "future-key", subject: "future", predicate: "hosting_provider", value: "Azure", valid_from: "2026-02-02", observed_at: "2026-02-02", evidence: "evidence" });
-    const key = (await import("../src/temporal/intake-contract.js")).stableTemporalKey(source.repo, "future", "hosting_provider");
+    const key = (await import("../benchmark/temporal/intake-contract.js")).stableTemporalKey(source.repo, "future", "hosting_provider");
     const cutoff = await queryTemporalLanguage(store, { repo: source.repo, text: "host", now: "2026-03-01" }, { model: model({ route: "temporal", key_id: key, observed_before: "2026-02-01" }) });
     expect(cutoff).toMatchObject({ route: "fallback", error: "unsupported_query" });
     const calls = vi.fn(async () => "{}");

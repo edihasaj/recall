@@ -33,7 +33,7 @@ overrides:
   "protobufjs": "7.6.5"
   "proxy-addr": "2.0.8"
   "qs": "6.16.1"
-  "sharp": "0.35.5"
+  "sharp": "0.35.6"
   "source-map-js": "1.2.2"
   "tinypool": "2.1.2"
   "vite": "7.3.7"

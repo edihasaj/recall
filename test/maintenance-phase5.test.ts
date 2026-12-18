@@ -15,6 +15,7 @@ import {
   pruneOldHookCalls,
   loadMaintenanceConfigFromEnv,
   runSqliteMaintenance,
+  type MaintenanceConfig,
 } from "../src/maintenance/lifecycle.js";
 import { hookCalls } from "../src/db/schema.js";
 import { activityEvents, feedbackEvents } from "../src/db/schema.js";
@@ -28,6 +29,30 @@ function freshDb() {
   process.env.RECALL_EMBEDDINGS_DISABLED = "true";
   const dir = mkdtempSync(join(tmpdir(), "recall-maintenance-phase5-"));
   return initStandaloneDb(join(dir, `test-${dbCounter++}.db`));
+}
+
+/**
+ * `runMaintenanceCycle` takes the full `MaintenanceConfig`. This fixture was
+ * written before the newer fields existed, so take the env defaults and keep
+ * the subsystems that the old partial config left switched off by omission.
+ */
+function maintenanceConfig(): MaintenanceConfig {
+  return {
+    ...loadMaintenanceConfigFromEnv(),
+    enabled: true,
+    interval_seconds: 300,
+    stale_days: 90,
+    min_health_score: 0.2,
+    activity_retention_days: 90,
+    feedback_retention_days: 180,
+    signal_retention_days: 180,
+    history_session_retention_days: 30,
+    llm_tasks_enabled: false,
+    sqlite_analyze_enabled: false,
+    sqlite_optimize_enabled: false,
+    sqlite_wal_checkpoint_enabled: false,
+    sqlite_vacuum_enabled: false,
+  };
 }
 
 function installEmbeddingMock() {
@@ -106,16 +131,7 @@ describe("phase 5 maintenance lifecycle", () => {
     expect(before.index_drift).toBe(1);
     expect(before.lexical_drift).toBe(1);
 
-    const result = await runMaintenanceCycle(db, {
-      enabled: true,
-      interval_seconds: 300,
-      stale_days: 90,
-      min_health_score: 0.2,
-      activity_retention_days: 90,
-      feedback_retention_days: 180,
-      signal_retention_days: 180,
-      history_session_retention_days: 30,
-    });
+    const result = await runMaintenanceCycle(db, maintenanceConfig());
 
     expect(result.vector_rows_rebuilt).toBe(1);
     expect(result.lexical_rows_rebuilt).toBe(1);

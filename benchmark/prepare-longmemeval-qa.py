@@ -1,12 +1,13 @@
 """Freeze AMB's literal prompt templates and the existing public corpus; no external code execution."""
+
 import argparse
 import ast
 import datetime
 import gzip
 import hashlib
 import json
-from pathlib import Path
 import urllib.request
+from pathlib import Path
 
 COMMIT = "aef3702e0586a959c845cc2c61f10d5e8ff0f94a"
 BASE = f"https://raw.githubusercontent.com/vectorize-io/agent-memory-benchmark/{COMMIT}/"
@@ -34,7 +35,7 @@ def parse_date(value: str) -> str:
     cleaned = value.split("(")[0].strip() if "(" in value else value
     for fmt in ["%Y/%m/%d %H:%M", "%Y-%m-%d %H:%M:%S", "%Y-%m-%d", "%Y/%m/%d"]:
         try:
-            return datetime.datetime.strptime(cleaned, fmt).replace(tzinfo=datetime.timezone.utc).isoformat()
+            return datetime.datetime.strptime(cleaned, fmt).replace(tzinfo=datetime.UTC).isoformat()
         except ValueError:
             pass
     return datetime.datetime.fromisoformat(value.replace("Z", "+00:00")).isoformat()
@@ -62,8 +63,18 @@ def main() -> None:
     rag = next(n for n in cls.body if isinstance(n, ast.FunctionDef) and n.name == "build_rag_prompt")
     answer = next(n.value for n in ast.walk(rag) if isinstance(n, ast.Return) and isinstance(n.value, ast.JoinedStr))
     judge = next(n for n in cls.body if isinstance(n, ast.FunctionDef) and n.name == "get_judge_prompt_fn")
-    templates = [n.value for n in ast.walk(judge) if isinstance(n, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "prompt_content" for t in n.targets)]
-    categories = ["single-session-user", "temporal-reasoning", "knowledge-update", "single-session-preference", "fallback"]
+    templates = [
+        n.value
+        for n in ast.walk(judge)
+        if isinstance(n, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "prompt_content" for t in n.targets)
+    ]
+    categories = [
+        "single-session-user",
+        "temporal-reasoning",
+        "knowledge-update",
+        "single-session-preference",
+        "fallback",
+    ]
     if len(templates) != len(categories):
         raise SystemExit("Upstream judge template layout changed")
     raw = args.dataset.read_bytes()
@@ -72,22 +83,44 @@ def main() -> None:
         category = row["question_type"] if row["question_type"] in categories else "single-session-user"
         sessions = [
             {"id": sid, "date": date, "text": "\n".join(f"{t['role']}: {t['content']}" for t in turns)}
-            for sid, date, turns in zip(row["haystack_session_ids"], row["haystack_dates"], row["haystack_sessions"], strict=True)
+            for sid, date, turns in zip(
+                row["haystack_session_ids"], row["haystack_dates"], row["haystack_sessions"], strict=True
+            )
         ]
-        cases.append({
-            "question_id": row["question_id"], "question_type": row["question_type"],
-            "is_abstention": "_abs" in row["question_id"], "question": row["question"],
-            "question_date": row["question_date"], "reference": str(row["answer"]),
-            "gold_session_ids": row["answer_session_ids"], "sessions": sessions,
-            "answer_prompt_prefix": render(answer, {"query": row["question"], "formatted_date": parse_date(row["question_date"]), "ctx": "__RECALL_CONTEXT__"}),
-            "judge_prompt_template": render(templates[categories.index(category)], {"query": row["question"], "gold_str": str(row["answer"]), "answer": "__RECALL_CANDIDATE__"}),
-        })
+        cases.append(
+            {
+                "question_id": row["question_id"],
+                "question_type": row["question_type"],
+                "is_abstention": "_abs" in row["question_id"],
+                "question": row["question"],
+                "question_date": row["question_date"],
+                "reference": str(row["answer"]),
+                "gold_session_ids": row["answer_session_ids"],
+                "sessions": sessions,
+                "answer_prompt_prefix": render(
+                    answer,
+                    {
+                        "query": row["question"],
+                        "formatted_date": parse_date(row["question_date"]),
+                        "ctx": "__RECALL_CONTEXT__",
+                    },
+                ),
+                "judge_prompt_template": render(
+                    templates[categories.index(category)],
+                    {"query": row["question"], "gold_str": str(row["answer"]), "answer": "__RECALL_CANDIDATE__"},
+                ),
+            }
+        )
     published = json.loads(gzip.decompress((args.sources / "s.json.gz").read_bytes()))
     metadata = {key: value for key, value in published.items() if key != "results"}
     provenance = {
-        "source_repo": "https://github.com/vectorize-io/agent-memory-benchmark", "source_commit": COMMIT,
+        "source_repo": "https://github.com/vectorize-io/agent-memory-benchmark",
+        "source_commit": COMMIT,
         "dataset_sha256": hashlib.sha256(raw).hexdigest(),
-        "source_hashes": {name.rsplit("/", 1)[-1]: hashlib.sha256((args.sources / name.rsplit("/", 1)[-1]).read_bytes()).hexdigest() for name in FILES},
+        "source_hashes": {
+            name.rsplit("/", 1)[-1]: hashlib.sha256((args.sources / name.rsplit("/", 1)[-1]).read_bytes()).hexdigest()
+            for name in FILES
+        },
         "prompt_extraction": "AST literal f-string rendering only; no execution/import of external Python",
         "session_representation": "role: content, same as Recall retrieval harness, rather than AMB JSON serialization",
         "date_formatting": "matches AMB dataset _parse_date including its weekday time stripping",
@@ -95,7 +128,11 @@ def main() -> None:
     }
     with args.out.open("x") as output:
         json.dump({"provenance": provenance, "cases": cases}, output, ensure_ascii=False)
-    print(json.dumps({"questions": len(cases), "abstention": sum(row["is_abstention"] for row in cases), "out": str(args.out)}))
+    print(
+        json.dumps(
+            {"questions": len(cases), "abstention": sum(row["is_abstention"] for row in cases), "out": str(args.out)}
+        )
+    )
 
 
 if __name__ == "__main__":

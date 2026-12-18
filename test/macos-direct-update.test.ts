@@ -121,7 +121,12 @@ suite("direct macOS updater", () => {
     expect(readFileSync(f.result, "utf8")).toBe(`failed\t${version}\n`);
   });
 
-  it.each([{ FAIL_RESTART: "1" }, { FAIL_SWAP: "1" }, { HEALTH_VERSION: "2.0.2" }])("restores the old app after %j", (failure) => {
+  const restoreFailures: Record<string, string>[] = [
+    { FAIL_RESTART: "1" },
+    { FAIL_SWAP: "1" },
+    { HEALTH_VERSION: "2.0.2" },
+  ];
+  it.each(restoreFailures)("restores the old app after %j", (failure) => {
     const f = fixture(failure);
     expect(f.run("prepare").status).toBe(0);
     expect(f.run("install").status).not.toBe(0);

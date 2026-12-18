@@ -3,7 +3,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { createHash } from "node:crypto";
-import { cachedRank, type Case } from "../benchmark/longmemeval-qa-support.js";
+import { cachedRank, type Case, type ModelCall } from "../benchmark/longmemeval-qa-support.js";
 import { evaluateCase, runEvaluation } from "../benchmark/longmemeval-qa.js";
 import { questionSourcesHash } from "../benchmark/longmemeval-source-identity.js";
 
@@ -119,7 +119,7 @@ describe("exact cached source occurrences", () => {
         source_sha256: questionSourcesHash(item.question, item.sessions),
       }],
     }));
-    const call = async (kind: "answer" | "judge") => ({
+    const call: ModelCall = async (kind) => ({
       text: kind === "answer" ? '{"answer":"harbor","reasoning":"source"}' : '{"correct":true,"reason":"matches"}',
       error: null, attempts: 1, elapsed_ms: 0, model: "test", usage: null, prompt_sha256: "test",
     });

@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { buildChildEnv } from "../src/cloud/config.js";
 import { engineStateKey } from "../src/cloud/state.js";
 import { CloudWorker } from "../src/cloud/worker.js";
-import { FakeChild, FakeLegacy, FakeWorker, TOKEN, makeHome, makeService } from "./helpers/cloud-fakes.js";
+import { FakeChild, FakeLegacy, TOKEN, makeHome, makeService } from "./helpers/cloud-fakes.js";
 
 const homes: string[] = [];
 const workers: CloudWorker[] = [];

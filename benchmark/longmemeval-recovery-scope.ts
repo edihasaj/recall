@@ -67,7 +67,6 @@ export function pairPolicyRuns(expectedIds: string[], control: PairRow[], scope:
   const problems: string[] = [];
   if (!expectedIds.length || new Set(expectedIds).size !== expectedIds.length) problems.push("expected IDs empty or duplicated");
   const expected = new Set(expectedIds);
-  const arms = { original: control, scope } as const;
   const index = (rows: PairRow[], label: string) => {
     const map = new Map<string, PairRow>();
     for (const row of rows) {

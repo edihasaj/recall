@@ -7,7 +7,7 @@ import { memories } from "../src/db/schema.js";
 import { initStandaloneDb, type RecallDb } from "../src/db/client.js";
 import { hybridSearch } from "../src/embeddings/embeddings.js";
 import { upsertMemoryFtsRow } from "../src/vector/sqlite-fts.js";
-import { captureTemporalSource, queryTemporalLanguage, type TemporalSpeakerSpan } from "../src/temporal/intake-v4.js";
+import { captureTemporalSource, queryTemporalLanguage, type TemporalSpeakerSpan } from "./temporal/intake-v4.js";
 import { callQwenLocal } from "./temporal-model.js";
 import { createModelSemaphore, normalizeDatasetDate } from "./temporal-public.js";
 import { bootstrapDifference, clusterIds, defaultPaths, fullEvidence, isCompleteAbstention, opaqueId, parseJson, prepareCases, readExposureIds, sanitizeError, seededShuffle, sha256, sharedEvidence, sourceAssertions as frozenSourceAssertions, temporalEvidence, validAnswer, validJudge, type AssertionAudit, type LocalModelAnswerer, type ModelResult, type PreparedCase, type RealEntry, type RealModelKind } from "./temporal-real-support.js";

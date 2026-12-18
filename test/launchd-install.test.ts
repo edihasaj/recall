@@ -205,6 +205,48 @@ describe("launchd daemon install", () => {
     });
     expect(removed).toMatchObject({ label: customLabel, plistPath: defaultPath });
   });
+
+  it("installs the daemon as an Interactive job so launchd does not throttle it", () => {
+    installLaunchAgent({
+      label: "com.example.recall",
+      nodePath: "/runtime/node",
+      daemonScript: "/runtime/daemon.js",
+    });
+
+    expect(plistJson(state.files.get(plistPath)!)).toMatchObject({ ProcessType: "Interactive" });
+  });
+
+  it("adds ProcessType to an older plist on start so the next load is unthrottled", () => {
+    state.files.set(plistPath, plist({
+      Label: "com.example.recall",
+      ProgramArguments: ["/runtime/node", "/runtime/daemon.js"],
+      EnvironmentVariables: {},
+      KeepAlive: true,
+    }));
+
+    startLaunchAgent("com.example.recall");
+
+    expect(state.commands).toContainEqual({
+      command: "plutil",
+      args: ["-insert", "ProcessType", "-string", "Interactive", plistPath],
+    });
+  });
+
+  it("keeps a ProcessType the owner already chose", () => {
+    state.files.set(plistPath, plist({
+      Label: "com.example.recall",
+      ProgramArguments: ["/runtime/node", "/runtime/daemon.js"],
+      EnvironmentVariables: {},
+      KeepAlive: true,
+      ProcessType: "Background",
+    }));
+
+    startLaunchAgent("com.example.recall");
+
+    expect(state.commands.some((entry) => (
+      entry.command === "plutil" && entry.args.includes("ProcessType")
+    ))).toBe(false);
+  });
 });
 
 function plistJson(source: string): Record<string, unknown> {
@@ -215,10 +257,12 @@ function plistJson(source: string): Record<string, unknown> {
     [...environment.matchAll(/<key>([^<]+)<\/key>\s*<string>([^<]+)<\/string>/g)]
       .map((match) => [match[1], match[2]]),
   );
+  const processType = value("ProcessType");
   return {
     Label: value("Label"),
     ProgramArguments: [...program.matchAll(/<string>([^<]+)<\/string>/g)].map((match) => match[1]),
     EnvironmentVariables: environmentValues,
+    ...(processType ? { ProcessType: processType } : {}),
   };
 }
 
@@ -227,11 +271,13 @@ function plist(config: {
   ProgramArguments: string[];
   EnvironmentVariables: Record<string, string>;
   KeepAlive: unknown;
+  ProcessType?: string;
 }): string {
   return `<?xml version="1.0"?><plist><dict>
     <key>Label</key><string>${config.Label}</string>
     <key>ProgramArguments</key><array>${config.ProgramArguments.map((value) => `<string>${value}</string>`).join("")}</array>
     <key>EnvironmentVariables</key><dict>${Object.entries(config.EnvironmentVariables).map(([key, value]) => `<key>${key}</key><string>${value}</string>`).join("")}</dict>
     <key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
+    ${config.ProcessType ? `<key>ProcessType</key><string>${config.ProcessType}</string>` : ""}
   </dict></plist>`;
 }

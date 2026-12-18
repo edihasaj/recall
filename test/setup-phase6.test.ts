@@ -21,7 +21,7 @@ function makeApp(root: string) {
 
 function makeAgentStubs(): string {
   const binDir = mkdtempSync(join(tmpdir(), "recall-agent-stub-"));
-  writeFileSync(join(binDir, "codex"), `#!/usr/bin/env bash\necho "codex-cli 0.122.0"\n`);
+  writeFileSync(join(binDir, "codex"), `#!/usr/bin/env bash\necho "codex-cli 0.174.0"\n`);
   writeFileSync(join(binDir, "claude"), "#!/usr/bin/env bash\nexit 0\n");
   chmodSync(join(binDir, "codex"), 0o755);
   chmodSync(join(binDir, "claude"), 0o755);
@@ -109,7 +109,7 @@ describe("phase 6 setup orchestration", () => {
       ]);
 
       expect(readFileSync(join(cwd, ".claude", "settings.json"), "utf-8")).toContain("recall:managed:claude-code");
-      expect(readFileSync(join(cwd, ".codex", "config.toml"), "utf-8")).toContain("codex_hooks = true");
+      expect(readFileSync(join(cwd, ".codex", "config.toml"), "utf-8")).toMatch(/^hooks = true/m);
       expect(readFileSync(join(cwd, ".codex", "hooks.json"), "utf-8")).toContain("recall:managed:codex");
     } finally {
       process.env.HOME = previousHome;

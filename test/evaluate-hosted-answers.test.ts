@@ -5,12 +5,10 @@ import { describe, expect, it } from "vitest";
 import {
   evaluateHostedAnswers,
   modelCallOptions,
+  type HostedCallFactory,
 } from "../scripts/evaluate-hosted-answers.mts";
-import {
-  sha256,
-  type Call,
-  type ModelCall,
-} from "../benchmark/longmemeval-qa-support.js";
+import type { ModelCall } from "../scripts/hosted-answer-runtime-base.mts";
+import { sha256, type Call } from "../benchmark/longmemeval-qa-support.js";
 
 const call = (
   text: string | null,
@@ -96,7 +94,7 @@ describe("evaluate-hosted-answers", () => {
       }),
     );
     let answers = 0;
-    const factory = (policy: string) => {
+    const factory: HostedCallFactory = (policy) => {
       policies.push(policy);
       const answer: ModelCall = async (kind, prompt, meta) => {
         prompts.push({ kind, prompt, meta });
@@ -198,7 +196,7 @@ describe("evaluate-hosted-answers", () => {
       (_, index) => prepared(`q${index + 1}`).cases[0]!,
     );
     const rows = cases.map((item) => context(item.question_id));
-    writeFileSync(contexts, `${rows.map(JSON.stringify).join("\n")}\n`);
+    writeFileSync(contexts, `${rows.map((row) => JSON.stringify(row)).join("\n")}\n`);
     writeFileSync(source, JSON.stringify({ provenance: {}, cases }));
     writeFileSync(
       retrieval,

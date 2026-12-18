@@ -1,0 +1,214 @@
+import { readFileSync } from "node:fs";
+import { compileContext, compileContextHybrid } from "../compiler/context.js";
+import type { RecallDb } from "../db/client.js";
+import type { EmbeddingConfig } from "../types.js";
+import { getMemory } from "../models/memory.js";
+import { bootstrapEmbeddings, loadEmbeddingConfigFromEnv } from "../embeddings/embeddings.js";
+import {
+  RetrievalEvalCase,
+  RetrievalEvalFile,
+  type CompilerConfig,
+  type RetrievalEvalFile as RetrievalEvalFileType,
+} from "../types.js";
+import type {
+  RetrievalEvalCaseResult,
+  RetrievalEvalProvider,
+  RetrievalEvalProviderReport,
+  RetrievalEvalReport,
+  RetrievalRunResult,
+} from "./retrieval-types.js";
+
+export function loadRetrievalEvalFile(path: string): RetrievalEvalFileType {
+  return RetrievalEvalFile.parse(JSON.parse(readFileSync(path, "utf8")));
+}
+
+export async function runRetrievalEval(
+  db: RecallDb,
+  input: RetrievalEvalFileType,
+  options: { providers?: RetrievalEvalProvider[] } = {},
+): Promise<RetrievalEvalReport> {
+  const providers: RetrievalEvalProvider[] = options.providers?.length ? options.providers : ["current"];
+  const providerReports: RetrievalEvalProviderReport[] = [];
+
+  for (const provider of providers) {
+    const cases: RetrievalEvalCaseResult[] = [];
+    const embeddingConfig = provider === "current"
+      ? loadEmbeddingConfigFromEnv()
+      : embeddingConfigForProvider(provider);
+
+    if (embeddingConfig) {
+      await bootstrapEmbeddings(db, embeddingConfig);
+    }
+
+    for (const raw of input.cases) {
+      const testCase = RetrievalEvalCase.parse(raw);
+      const config = caseConfig(testCase);
+
+      const baselineCompiled = compileContext(db, {
+        repo: testCase.repo,
+        path: testCase.path,
+        config,
+      });
+      const hybridCompiled = await compileContextHybrid(db, {
+        repo: testCase.repo,
+        path: testCase.path,
+        query_text: testCase.query_text,
+        config: {
+          ...config,
+          include_candidates: testCase.include_candidates,
+        },
+        embedding_config: embeddingConfig,
+      });
+
+      const baseline = evaluateCaseRun(db, testCase, baselineCompiled.memories_included, baselineCompiled.token_estimate);
+      const hybrid = evaluateCaseRun(db, testCase, hybridCompiled.memories_included, hybridCompiled.token_estimate);
+
+      cases.push({
+        name: testCase.name,
+        baseline,
+        hybrid,
+        improved: !baseline.passed && hybrid.passed,
+        regressed: baseline.passed && !hybrid.passed,
+      });
+    }
+
+    const total = cases.length;
+    const baselinePassed = cases.filter((item) => item.baseline.passed).length;
+    const hybridPassed = cases.filter((item) => item.hybrid.passed).length;
+    const improved = cases.filter((item) => item.improved).length;
+    const regressed = cases.filter((item) => item.regressed).length;
+
+    const baselineExpectedAnyHits = cases.filter((item) => item.baseline.expected_any_hit).length;
+    const hybridExpectedAnyHits = cases.filter((item) => item.hybrid.expected_any_hit).length;
+    const baselineForbiddenHits = cases.filter((item) => item.baseline.forbidden_hits.length > 0).length;
+    const hybridForbiddenHits = cases.filter((item) => item.hybrid.forbidden_hits.length > 0).length;
+    const reciprocalRanks = cases
+      .map((item) => item.hybrid.first_expected_rank)
+      .filter((rank): rank is number => rank != null)
+      .map((rank) => 1 / rank);
+
+    providerReports.push({
+      provider,
+      summary: {
+        total_cases: total,
+        baseline_passed: baselinePassed,
+        hybrid_passed: hybridPassed,
+        improved_cases: improved,
+        regressed_cases: regressed,
+        baseline_expected_any_hit_rate: ratio(baselineExpectedAnyHits, total),
+        hybrid_expected_any_hit_rate: ratio(hybridExpectedAnyHits, total),
+        baseline_forbidden_hit_rate: ratio(baselineForbiddenHits, total),
+        hybrid_forbidden_hit_rate: ratio(hybridForbiddenHits, total),
+      },
+      metrics: {
+        recall_at_k: ratio(hybridExpectedAnyHits, total),
+        mrr: reciprocalRanks.length > 0
+          ? reciprocalRanks.reduce((sum, value) => sum + value, 0) / total
+          : 0,
+        override_rate: ratio(hybridForbiddenHits, total),
+      },
+      cases,
+    });
+  }
+
+  return {
+    summary: providerReports[0].summary,
+    cases: providerReports[0].cases,
+    provider_reports: providerReports,
+  };
+}
+
+function caseConfig(testCase: RetrievalEvalCase): Partial<CompilerConfig> {
+  return {
+    ...(testCase.confidence_threshold != null ? { confidence_threshold: testCase.confidence_threshold } : {}),
+    ...(testCase.max_lines != null ? { max_lines: testCase.max_lines } : {}),
+    ...(testCase.max_commands != null ? { max_commands: testCase.max_commands } : {}),
+    ...(testCase.max_gotchas != null ? { max_gotchas: testCase.max_gotchas } : {}),
+    ...(testCase.token_budget != null ? { token_budget: testCase.token_budget } : {}),
+  };
+}
+
+function evaluateCaseRun(
+  db: RecallDb,
+  testCase: RetrievalEvalCase,
+  memoryIds: string[],
+  tokenEstimate: number,
+): RetrievalRunResult {
+  const includedTexts = memoryIds
+    .map((id) => getMemory(db, id)?.text)
+    .filter((text): text is string => Boolean(text));
+
+  const expectedAllMissing = testCase.expected_all_texts.filter((expected) => !includedTexts.includes(expected));
+  const expectedAnyHit = testCase.expected_any_texts.length === 0
+    ? true
+    : testCase.expected_any_texts.some((expected) => includedTexts.includes(expected));
+  const forbiddenHits = testCase.forbidden_texts.filter((forbidden) => includedTexts.includes(forbidden));
+  const relevantTexts = [
+    ...testCase.expected_all_texts,
+    ...testCase.expected_any_texts,
+  ];
+  const firstExpectedRank = relevantTexts.length === 0
+    ? null
+    : includedTexts.findIndex((text) => relevantTexts.includes(text)) + 1 || null;
+
+  let countViolation: string | undefined;
+  if (testCase.min_included != null && memoryIds.length < testCase.min_included) {
+    countViolation = `included ${memoryIds.length} < min ${testCase.min_included}`;
+  } else if (testCase.max_included != null && memoryIds.length > testCase.max_included) {
+    countViolation = `included ${memoryIds.length} > max ${testCase.max_included}`;
+  }
+
+  const passed =
+    expectedAllMissing.length === 0 &&
+    expectedAnyHit &&
+    forbiddenHits.length === 0 &&
+    !countViolation;
+
+  return {
+    included_ids: memoryIds,
+    included_texts: includedTexts,
+    token_estimate: tokenEstimate,
+    passed,
+    expected_all_missing: expectedAllMissing,
+    expected_any_hit: expectedAnyHit,
+    forbidden_hits: forbiddenHits,
+    first_expected_rank: firstExpectedRank,
+    count_violation: countViolation,
+  };
+}
+
+function ratio(value: number, total: number) {
+  return total > 0 ? value / total : 0;
+}
+
+function embeddingConfigForProvider(provider: Exclude<RetrievalEvalProvider, "current">): EmbeddingConfig {
+  const overrideDimensions = process.env.RECALL_EMBEDDING_DIMS
+    ? parseInt(process.env.RECALL_EMBEDDING_DIMS, 10)
+    : null;
+  if (provider === "bge-small-en-v1.5") {
+    return {
+      provider,
+      model: "Xenova/bge-small-en-v1.5",
+      dimensions: overrideDimensions ?? 384,
+      version: "eval",
+      similarity_threshold: 0.8,
+    };
+  }
+  if (provider === "multilingual-e5") {
+    return {
+      provider,
+      model: "Xenova/multilingual-e5-small",
+      dimensions: overrideDimensions ?? 384,
+      version: "eval",
+      similarity_threshold: 0.8,
+    };
+  }
+
+  return {
+    provider: "nomic",
+    model: "nomic-ai/nomic-embed-text-v1.5",
+    dimensions: overrideDimensions ?? 512,
+    version: "eval",
+    similarity_threshold: 0.8,
+  };
+}

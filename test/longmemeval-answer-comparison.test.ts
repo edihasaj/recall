@@ -19,7 +19,7 @@ const BASE = "Answer from evidence.\nQuestion: Q?\nContext: __CTX__";
 const pair = (a: Call | Error, b: Call | Error, arb?: Call | Error) => {
   const calls: string[] = [];
   const order: string[] = [];
-  const mk = (name: string, value: Call | Error): ModelCall => async (_k, prompt, meta) => {
+  const mk = (name: string, value: Call | Error): ModelCall => async (_k, prompt, _meta) => {
     calls.push(value instanceof Error ? "" : prompt); order.push(name);
     if (value instanceof Error) throw value; return value;
   };

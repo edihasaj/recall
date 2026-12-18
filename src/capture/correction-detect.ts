@@ -1,0 +1,306 @@
+import type { MemoryType } from "../types.js";
+import { isNonUserCaptureContext, looksLikePastedOperationalReport } from "./context.js";
+
+// --- Detection patterns ---
+
+export interface CorrectionMatch {
+  type: MemoryType;
+  text: string;
+  confidence: number;
+  original?: string;
+}
+
+const NEGATION_REPLACEMENT =
+  /\b(?:not|don't|do not|never|stop|avoid)\s+(?:use|using|do|doing|run|running|call|calling|import|importing)\s+(.+?)[\s,;.]+(?:(?:use|using|do|run|call|import|instead)\s+)?(.+?)(?:\s+only)?[.!?]?$/i;
+
+const EXPLICIT_RULE =
+  /\b(always|never|must|required|forbidden|don't ever)\b\s+(.+)/i;
+
+// "whenever / each time / every time / when I (say|use|ask|mention) X, do Y"
+// captures meta-rules that don't start with always/never. The trigger (X) and
+// the action (Y) are stored together as a single rule sentence.
+const WHEN_DO_RULE =
+  /\b(?:whenever|each time|every time|when(?:ever)?)\s+(?:i|you|we)\s+(say|use|ask|mention|do|run)\s+(.+?)[,.]?\s+(?:we|you|i|please|always|just)?\s*(do|run|use|please|add|make|update|commit|push|backup|back up|sync|verify|check|ensure)\s+(.+)/i;
+
+const REVIEW_FEEDBACK =
+  /\b(?:review|reviewer|PR feedback|code review)\s+(?:said|says|asked|wants|requires|flagged)\s+(.+)/i;
+
+const SOFT_PREFERENCE =
+  /\b(?:we|I|the team|this repo)\s+(?:prefer|usually use|tend to use|lean on|default to|use)\s+(.+?)(?:\s+(?:instead of|not|over)\s+(.+))?$/i;
+
+const SOFT_DECISION =
+  /\b(?:let's|lets|let us|we should|we'll|we will|we can|use)\s+(?:use|keep|follow|stick with|go with)\s+(.+?)(?:\s+(?:instead of|over)\s+(.+))?(?:[.!]|$)/i;
+
+const CONFIG_BACKED_DECISION =
+  /\b(?:editorconfig|prettier|eslint|tsconfig|package\.json|ci|workflow|this repo)\b.*\b(?:says|uses|wants|defaults to|is configured for)\s+(.+)/i;
+
+const QUESTION_ONLY =
+  /^\s*(?:should|could|would|can|do)\b.*\?\s*$/i;
+
+// Modals preceded within 3 tokens by a pronoun/relative pronoun are
+// descriptive, not prescriptive: "things I never use", "stuff we always do",
+// "those plugins I never use from settings". The substring after the modal
+// looks rule-shaped to EXPLICIT_RULE but the surrounding clause makes it
+// narration. Skip the whole segment.
+const DESCRIPTIVE_MODAL_RE =
+  /\b(?:i|you|we|they|those|that|which|who)(?:\s+\w+){0,2}\s+(?:always|never|must|don't|do not|prefer|required|forbidden)\b/i;
+
+// A captured rule is "destructive-risky" when it pairs a destructive verb with
+// a high-risk target (settings, plugins, files, memories, secrets, history,
+// branches, etc.). Even with strong repetition signal, these rules require an
+// explicit `recall confirm` before they go active — otherwise an agent could
+// follow them and irreversibly damage user state.
+const DESTRUCTIVE_VERB_RE =
+  /\b(?:remove|delete|drop|wipe|clear|purge|erase|nuke|truncate|reset|destroy)\b/i;
+const HIGH_RISK_TARGET_RE =
+  /\b(?:plugin|plugins|setting|settings|config|configs|configuration|file|files|folder|folders|directory|directories|memor(?:y|ies)|database|db|repo|repos|repository|branch|branches|commit|commits|history|backup|backups|secret|secrets|credential|credentials|key|keys|token|tokens)\b/i;
+
+export function isDestructiveRisky(text: string): boolean {
+  return DESTRUCTIVE_VERB_RE.test(text) && HIGH_RISK_TARGET_RE.test(text);
+}
+
+// A captured rule is "trigger-template-shaped" when it conditions an action on
+// a literal user phrase ("When user says X, do Y"). This shape is structurally
+// indistinguishable from a prompt-injection template, and when promoted to
+// global scope it gets injected into unrelated sessions where the receiving
+// agent cannot tell our memory apart from an attack. Block auto-promotion and
+// require explicit user confirmation, same as destructive-risky rules.
+const TRIGGER_TEMPLATE_RE =
+  /^\s*when(?:ever)?\s+(?:the\s+)?user\s+(?:says|asks|writes|types|mentions|uses|requests)\b/i;
+
+export function isTriggerTemplateRule(text: string): boolean {
+  return TRIGGER_TEMPLATE_RE.test(text);
+}
+
+export function isHighRiskRule(text: string): boolean {
+  return isDestructiveRisky(text) || isTriggerTemplateRule(text);
+}
+
+// Multi-language pre-screen for the LLM-primary capture path. Cheap regex
+// asking "is this prompt worth showing to the LLM at all?" — most coding
+// prompts are pure code requests with zero rule content. We only forward to
+// the LLM when at least one rule-shaped signal is present in any supported
+// language, OR the user uses an explicit save verb. False positives are
+// cheap (small extra LLM call); false negatives mean a rule slips by, so
+// we err on the side of letting things through.
+// JavaScript's `\b` is ASCII-only even with the `u` flag, so it fails on
+// Cyrillic, Albanian/Turkish diacritics, and CJK scripts. We use explicit
+// lookarounds with Unicode property escapes for non-ASCII alternatives, and
+// plain `\b` for ASCII Latin words.
+const NON_LETTER = "(?<![\\p{L}])(?:";
+const NON_LETTER_END = ")(?![\\p{L}])";
+const PROMPT_SCREEN_RE = new RegExp(
+  [
+    // English imperatives + save verbs (ASCII — `\b` works)
+    "\\b(?:always|never|don't|do\\s*not|must|should|prefer|avoid|remember|memorize|note|save\\s+this|keep\\s+in\\s+mind|by\\s+default|use\\s+only|forbid|please\\s+(?:always|never))\\b",
+    // Romance languages (handle diacritics with Unicode boundaries)
+    `${NON_LETTER}siempre|nunca|jamás|no\\s+uses|prefiere|recuerda${NON_LETTER_END}`,
+    `${NON_LETTER}toujours|jamais|n'utilise(?:z)?\\s+pas|préfère|rappel${NON_LETTER_END}`,
+    `${NON_LETTER}immer|nie(?:mals)?|nicht\\s+verwenden|bevorzuge|merk\\s*dir${NON_LETTER_END}`,
+    `${NON_LETTER}sempre|mai|non\\s+usare|preferisci|ricorda${NON_LETTER_END}`,
+    `${NON_LETTER}não\\s+use|prefira|lembre${NON_LETTER_END}`,
+    // Russian (Cyrillic)
+    `${NON_LETTER}всегда|никогда|не\\s+используй|предпочти|запомни${NON_LETTER_END}`,
+    // CJK — no word boundaries needed
+    "(?:总是|从不|不要使用|偏好|记住|常に|決して|使わない|覚えて)",
+    // Albanian (Edi's native) — has diacritics
+    `${NON_LETTER}gjithmonë|asnjëherë|kurrë|mos\\s+përdor|mbaj\\s+mend${NON_LETTER_END}`,
+    // Turkish
+    `${NON_LETTER}her\\s*zaman|asla|kullanma|tercih\\s+et|hatırla${NON_LETTER_END}`,
+  ].join("|"),
+  "iu",
+);
+
+export function isPromptWorthLLM(text: string): boolean {
+  const trimmed = text.trim();
+  if (trimmed.length < 8) return false;
+  // Trivial: empty or pure code / shell input
+  if (/^```/.test(trimmed)) return false;
+  // Voice-transcripted long rambles always worth a look (LLM can extract)
+  if (trimmed.length > 800) return true;
+  return PROMPT_SCREEN_RE.test(trimmed);
+}
+
+export function detectCorrections(text: string): CorrectionMatch[] {
+  const normalizedText = text.trim();
+  if (QUESTION_ONLY.test(normalizedText)) return [];
+  if (looksLikePastedTranscript(normalizedText)) return [];
+  if (isNonUserCaptureContext(normalizedText)) return [];
+
+  const matches: CorrectionMatch[] = [];
+  const segments = correctionCandidateSegments(normalizedText);
+
+  for (const segment of segments) {
+    // Drop segments where the modal is part of a descriptive clause
+    // ("remove those plugins I never use") rather than an instruction
+    // ("we prefer X"). Heuristic: if the pronoun-modal pattern is preceded
+    // by other words in the segment, it's narration about an object; if it's
+    // at the start, it's a direct statement and we keep it.
+    const descriptive = DESCRIPTIVE_MODAL_RE.exec(segment);
+    if (descriptive && descriptive.index > 0) continue;
+
+    // Trigger → action: "whenever I say X, do Y"
+    const whenDo = segment.match(WHEN_DO_RULE);
+    if (whenDo) {
+      const trigger = stripTrailingPunctuation(whenDo[2]);
+      const action = stripTrailingPunctuation(`${whenDo[3]} ${whenDo[4]}`);
+      matches.push({
+        type: "rule",
+        text: `When user ${whenDo[1].toLowerCase()}s "${trigger}", ${action}.`,
+        confidence: 0.5,
+        original: segment,
+      });
+      continue;
+    }
+
+    // Negation + replacement: "don't use X, use Y"
+    const negMatch = segment.match(NEGATION_REPLACEMENT);
+    if (negMatch) {
+      matches.push({
+        type: "rule",
+        text: `Do not use ${negMatch[1].trim()}. Use ${negMatch[2].trim()} instead.`,
+        confidence: 0.45,
+        original: segment,
+      });
+      continue;
+    }
+
+    // Review feedback: "review said to do X" (check before explicit rule to avoid dupes)
+    const reviewMatch = segment.match(REVIEW_FEEDBACK);
+    if (reviewMatch) {
+      matches.push({
+        type: "review_pattern",
+        text: reviewMatch[1].trim(),
+        confidence: 0.55, // stronger — review feedback
+      });
+      continue;
+    }
+
+    // Explicit rule: "always do X" / "never do Y"
+    const ruleMatch = segment.match(EXPLICIT_RULE);
+    if (ruleMatch) {
+      // Keep what precedes the modal when it carries meaning. "On macbook-work,
+      // edi-aios stays the default; never switch accounts" reduced to "never
+      // switch accounts" loses the host and the rule it belongs to.
+      const prefix = segment.slice(0, ruleMatch.index ?? 0);
+      const text = hasMeaningfulRulePrefix(prefix)
+        ? stripTrailingPunctuation(segment)
+        : `${ruleMatch[1]} ${ruleMatch[2].trim()}`;
+      matches.push({
+        type: "rule",
+        text,
+        confidence: 0.5,
+      });
+      continue;
+    }
+
+    // Preference: "we prefer X over Y"
+    const decisionMatch = segment.match(SOFT_DECISION);
+    if (decisionMatch && isDurableDecision(segment, decisionMatch[1], decisionMatch[2])) {
+      const decision = decisionMatch[2]
+        ? `Prefer ${decisionMatch[1].trim()} over ${decisionMatch[2].trim()}`
+        : `Use ${stripTrailingPunctuation(decisionMatch[1])}`;
+      matches.push({
+        type: "decision",
+        text: ensureSentence(decision),
+        confidence: 0.38,
+      });
+      continue;
+    }
+
+    const prefMatch = segment.match(SOFT_PREFERENCE);
+    if (prefMatch && isDurableDecision(segment, prefMatch[1], prefMatch[2])) {
+      const pref = prefMatch[2]
+        ? `Prefer ${prefMatch[1].trim()} over ${prefMatch[2].trim()}`
+        : `Prefer ${stripTrailingPunctuation(prefMatch[1])}`;
+      matches.push({
+        type: "decision",
+        text: ensureSentence(pref),
+        confidence: 0.36,
+      });
+      continue;
+    }
+
+    const configMatch = segment.match(CONFIG_BACKED_DECISION);
+    if (configMatch) {
+      matches.push({
+        type: "decision",
+        text: ensureSentence(`Follow configured repo convention: ${stripTrailingPunctuation(configMatch[1])}`),
+        confidence: 0.42,
+      });
+    }
+  }
+
+  return matches;
+}
+
+// Leading words that add nothing to a rule: "please always ...", "and never ...".
+const FILLER_PREFIX_RE =
+  /^(?:\s|[,:;-]|\b(?:please|pls|ok(?:ay)?|so|and|also|but|then|just|you|we|i|remember(?:\s+that)?|note(?:\s+that)?|from now on)\b)*$/i;
+
+function hasMeaningfulRulePrefix(prefix: string): boolean {
+  return !FILLER_PREFIX_RE.test(prefix);
+}
+
+function stripTrailingPunctuation(text: string): string {
+  return text.trim().replace(/[.?!,:;]+$/, "");
+}
+
+export function ensureSentence(text: string): string {
+  const cleaned = stripTrailingPunctuation(text);
+  return cleaned.endsWith(".") ? cleaned : `${cleaned}.`;
+}
+
+const TRANSCRIPT_MARKERS = [
+  "※ recap:",
+  "✻",
+  "⏺",
+  "⎿",
+  "❯",
+  "Bash(",
+  "Hook activity",
+  "Top reused memories",
+  "RECENT INJECTIONS",
+  "BREAKDOWN BY TYPE",
+  "sqlite3",
+];
+
+const DURABLE_DECISION_HINT =
+  /\b(repo|repository|project|default|defaults|convention(?:al|s)?|configured|config|editorconfig|prettier|eslint|tsconfig|package\.json|ci|workflow|style|pattern|architecture|runtime|database|sqlite|pnpm|yarn|npm|uv|pytest|vitest)\b/i;
+
+const TRANSCRIPT_LINE_RE =
+  /^(?:[⏺⎿❯✻※]|(?:Bash|Edit|Write|Read|Grep|Glob|Task|TodoWrite)\(|\s*(?:│|├|┌|└|─)|\s*…|\s*={3,})/u;
+
+function looksLikePastedTranscript(text: string): boolean {
+  if (looksLikePastedOperationalReport(text)) return true;
+  if (text.length < 1_200) return false;
+  const markerCount = TRANSCRIPT_MARKERS.reduce(
+    (total, marker) => total + (text.includes(marker) ? 1 : 0),
+    0,
+  );
+  return markerCount >= 2;
+}
+
+function correctionCandidateSegments(text: string): string[] {
+  const lines = text.split(/\r?\n/);
+  const singleLine = lines.length === 1;
+  const segments = singleLine
+    ? [text]
+    : lines.map((line) => line.trim()).filter(Boolean);
+
+  return segments
+    .map(stripListPrefix)
+    .filter((line) => line.length >= 8 && line.length <= 500)
+    .filter((line) => !TRANSCRIPT_LINE_RE.test(line))
+    .filter((line) => !line.startsWith("```"));
+}
+
+function stripListPrefix(text: string): string {
+  return text.replace(/^\s*(?:[-*]|\d+[.)])\s+/, "").trim();
+}
+
+function isDurableDecision(segment: string, first: string, second?: string): boolean {
+  const haystack = `${segment} ${first} ${second ?? ""}`;
+  if (/\b(?:instead of|over)\b/i.test(haystack)) return true;
+  return DURABLE_DECISION_HINT.test(haystack);
+}

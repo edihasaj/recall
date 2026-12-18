@@ -1,5 +1,6 @@
 import type { MemoryItem } from "../types.js";
 import { isFixedReplyInstruction } from "./fixed-reply.js";
+import { agentAuthoredEnvelope, handoffUserMessages, hasAgentTransportEnvelope } from "./agent-authored.js";
 
 // These are transport envelopes, not natural-language intent heuristics.
 // A generated message arriving on a user-prompt hook is still generated.
@@ -19,25 +20,96 @@ export function containsGeneratedHistory(text: string): boolean {
   )) || isGeneratedCaptureContext(text);
 }
 
+/**
+ * Whether a stored evidence context was certainly written by an agent. This
+ * judges history, so it is stricter than the capture-time check: when the
+ * author cannot be established, the memory keeps its standing.
+ *
+ * - Only transport envelopes count. A prompt that merely reads like a
+ *   delegation brief does not.
+ * - Before handoffs were parsed, the whole handoff was stored as evidence and
+ *   the rule may have come from its final user message. A handoff counts only
+ *   when no user message survived (for example it was truncated first), or
+ *   when its single user message is itself generated or agent-written. Several
+ *   separators are ambiguous and keep the memory.
+ */
+export function isAgentAuthoredEvidenceContext(context: string): boolean {
+  if (!hasAgentTransportEnvelope(context)) return false;
+  if (agentAuthoredEnvelope(context) !== "t3_context_handoff") return true;
+  const userMessages = handoffUserMessages(context);
+  if (userMessages.length === 0) return true;
+  if (userMessages.length > 1) return false;
+  const userMessage = userMessages[0]!;
+  return userMessage.length === 0
+    || hasAgentTransportEnvelope(userMessage)
+    || isGeneratedCaptureContext(userMessage);
+}
+
 export function isTaskLimitedRule(text: string): boolean {
   return /^\s*(?:for|during) (?:this|the current) (?:repository )?(?:review|task|turn|session)\b/i.test(text);
 }
 
 export function hasNonDurableProvenance(memory: MemoryItem): boolean {
   return isUmpSourceRecord(memory)
-    || hasOnlyGeneratedEvidence(memory)
     || isTaskLimitedRule(memory.text)
     || isFixedReplyInstruction(memory.text)
     || hasOnlyTaskLimitedEvidence(memory);
 }
 
-function hasOnlyTaskLimitedEvidence(memory: MemoryItem): boolean {
-  const contexts = memory.evidence
+function correctionEvidenceContexts(memory: MemoryItem): string[] {
+  return memory.evidence
     .filter((entry) => entry.type === "session_correction" || entry.type === "review_feedback")
     .map((entry) => entry.context?.trim())
     .filter((context): context is string => Boolean(context));
+}
+
+function hasOnlyTaskLimitedEvidence(memory: MemoryItem): boolean {
+  const contexts = correctionEvidenceContexts(memory);
   return contexts.length > 0 && contexts.every((context) =>
-    isGeneratedCaptureContext(context) || isTaskLimitedRule(context) || isFixedReplyInstruction(context),
+    isGeneratedCaptureContext(context)
+    || isAgentAuthoredEvidenceContext(context)
+    || isTaskLimitedRule(context)
+    || isFixedReplyInstruction(context),
+  );
+}
+
+export function hasOnlyGeneratedEvidence(memory: MemoryItem): boolean {
+  const contexts = correctionEvidenceContexts(memory);
+  return contexts.length > 0 && contexts.every(isGeneratedCaptureContext);
+}
+
+export function hasOnlyAgentAuthoredEvidence(memory: MemoryItem): boolean {
+  const contexts = correctionEvidenceContexts(memory);
+  return contexts.length > 0 && contexts.every(isAgentAuthoredEvidenceContext);
+}
+
+/**
+ * True when a stored "user correction" was never written by the user: every
+ * correction or review context is a generated or agent-written prompt. This
+ * is narrower than `hasNonDurableProvenance`. It ignores the stored text, UMP
+ * source records and other sources, so an explicit confirmation or one genuine
+ * correction always clears it.
+ */
+export function isMisattributedCorrection(memory: MemoryItem): boolean {
+  if (memory.source !== "user_correction" || isUmpSourceRecord(memory)) return false;
+  const contexts = correctionEvidenceContexts(memory);
+  return contexts.length > 0 && contexts.every((context) =>
+    isGeneratedCaptureContext(context) || isAgentAuthoredEvidenceContext(context),
+  );
+}
+
+/**
+ * The single predicate for the persisted UMP source marker. Cleanup and
+ * maintenance code that has a raw row (not a decoded `MemoryItem`) calls this
+ * with the stored `capture_context` directly instead of reimplementing the
+ * key check per feature.
+ */
+export function isUmpSourceCaptureContext(context: unknown): boolean {
+  return (
+    context != null &&
+    typeof context === "object" &&
+    !Array.isArray(context) &&
+    Object.prototype.hasOwnProperty.call(context, "ump_record")
   );
 }
 
@@ -49,16 +121,7 @@ function hasOnlyTaskLimitedEvidence(memory: MemoryItem): boolean {
  * record can no longer be decoded. `ump_kind` alone remains legacy metadata.
  */
 export function isUmpSourceRecord(memory: MemoryItem): boolean {
-  const context = memory.capture_context;
-  return context != null && Object.prototype.hasOwnProperty.call(context, "ump_record");
-}
-
-export function hasOnlyGeneratedEvidence(memory: MemoryItem): boolean {
-  const contexts = memory.evidence
-    .filter((entry) => entry.type === "session_correction" || entry.type === "review_feedback")
-    .map((entry) => entry.context?.trim())
-    .filter((context): context is string => Boolean(context));
-  return contexts.length > 0 && contexts.every(isGeneratedCaptureContext);
+  return isUmpSourceCaptureContext(memory.capture_context);
 }
 
 export function hasDirectCorrectionEvidence(memory: MemoryItem): boolean {

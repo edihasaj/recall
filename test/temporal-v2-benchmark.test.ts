@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { createHash } from "node:crypto";
-import { stableTemporalKey } from "../src/temporal/intake-contract.js";
+import { stableTemporalKey } from "../benchmark/temporal/intake-contract.js";
 import { opaqueSourceId } from "../benchmark/temporal-categories.js";
 import { runTemporalV2Evaluation, validateV2Fixtures, type V2Answerer } from "../benchmark/temporal-v2.js";
 import { V2_REFERENCE_NOW, V2_WORLDS, type V2Question, type V2Source } from "../benchmark/temporal-v2-fixtures.js";

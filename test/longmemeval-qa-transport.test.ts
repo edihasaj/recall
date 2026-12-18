@@ -129,7 +129,7 @@ describe("LongMemEval native long-request transport", () => {
       await expect(response.text()).rejects.toThrow("Response body exceeds limit");
       await expect(longRequestFetch(`${base}/large-length`)).rejects.toThrow("Response body exceeds limit");
       await expect(longRequestFetch(`${base}/ok`, { body: new Uint8Array([1]) })).rejects.toThrow("body");
-      await expect(longRequestFetch(`${base}/ok`, { headers: { Authorization: 42 } as unknown as HeadersInit })).rejects.toThrow("headers");
+      await expect(longRequestFetch(`${base}/ok`, { headers: { Authorization: 42 } as unknown as RequestInit["headers"] })).rejects.toThrow("headers");
       const unsupported = await longRequestFetch("ftp://private-provider-detail").catch((error: unknown) => error);
       expect(String(unsupported)).not.toContain("private-provider-detail");
       const credentialUrl = await longRequestFetch("http://private-provider-detail@127.0.0.1").catch((error: unknown) => error);

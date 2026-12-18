@@ -25,3 +25,7 @@ flows/
 
 # Local harness state (Claude Code scheduled tasks etc.)
 .claude/
+
+# Python bytecode from benchmark tooling
+__pycache__/
+*.pyc

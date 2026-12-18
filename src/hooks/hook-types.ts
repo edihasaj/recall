@@ -1,0 +1,150 @@
+import type { RecallDb } from "../db/client.js";
+import type { ActivitySource, CompilerConfig } from "../types.js";
+import type { RecentToolCall } from "../agents/types.js";
+
+export const DEFAULT_DAEMON_ORIGIN = `http://127.0.0.1:${process.env.RECALL_PORT ?? "7890"}`;
+export const DEFAULT_DAEMON_TIMEOUT_MS = 15_000;
+export const MAX_PROMPT_TEXT_LENGTH = 8_192;
+export const MAX_ASSISTANT_COMPLETION_LENGTH = 8_192;
+export const MAX_PREV_ASSISTANT_LENGTH = 2_048;
+export const MAX_TOOL_INPUT_SUMMARY_LENGTH = 1_024;
+export const MAX_RECENT_TOOL_CALLS = 3;
+export const SESSION_START_INJECTION_CONFIG = {
+  max_lines: 3,
+  max_commands: 1,
+  max_gotchas: 1,
+  max_history_snippets: 0,
+  token_budget: 500,
+} satisfies Partial<CompilerConfig>;
+export const PENDING_CONFIRMATIONS_LIMIT = 5;
+
+export interface PromptHookInput {
+  text: string;
+  repo?: string;
+  repo_path?: string;
+  session_id?: string;
+  path?: string;
+  prev_assistant_turn?: string;
+  recent_tool_calls?: readonly RecentToolCall[];
+  agent?: string;
+  /**
+   * The prompt was written by another agent or a script (Codex `exec`,
+   * subagent or MCP-server threads), not typed by the user. Memory is still
+   * injected, but the prompt never becomes correction or outcome evidence.
+   */
+  automated?: boolean;
+}
+
+export interface ToolHookInput {
+  name: string;
+  exit_code: number;
+  /** Error text for a failed call; feeds tool-outcome learning. */
+  error?: string;
+  repo?: string;
+  repo_path?: string;
+  session_id?: string;
+  path?: string;
+  input_summary?: string;
+  agent?: string;
+}
+
+export interface AssistantCompletionHookInput {
+  text: string;
+  repo?: string;
+  repo_path?: string;
+  session_id?: string;
+  path?: string;
+  memory_ids?: readonly string[];
+  agent?: string;
+}
+
+export interface SessionStartHookInput {
+  session_id: string;
+  repo?: string;
+  repo_path?: string;
+  path?: string;
+  agent: string;
+}
+
+export interface SessionEndHookInput {
+  session_id: string;
+  repo?: string;
+  repo_path?: string;
+  path?: string;
+  turn_count?: number;
+  last_assistant_turn?: string;
+  agent?: string;
+}
+
+export interface HookRuntimeOptions {
+  db?: RecallDb;
+  source?: ActivitySource;
+}
+
+export interface HookExecutionOptions extends HookRuntimeOptions {
+  daemonOrigin?: string;
+  daemonTimeoutMs?: number;
+}
+
+export interface HookResult {
+  event:
+    | "prompt_submitted"
+    | "tool_invoked"
+    | "assistant_completed"
+    | "session_started"
+    | "session_ended";
+  session_id: string;
+  repo: string | null;
+  transport: "daemon" | "fallback" | "direct";
+  recent_tool_calls?: RecentToolCall[];
+  maintenance_backlog?: MaintenanceBacklogSurface;
+  injection?: InjectionSurface;
+  pending_confirmations?: PendingConfirmationsSurface;
+}
+
+export interface InjectionSurface {
+  text: string;
+  memories_included: string[];
+  history_included: string[];
+  token_estimate: number;
+}
+
+export interface MaintenanceBacklogSurface {
+  pending_total: number;
+  by_kind: Record<string, number>;
+  sample: Array<{ id: string; kind: string; repo: string | null }>;
+}
+
+export interface PendingConfirmationsSurface {
+  pending_total: number;
+  items: Array<{ id: string; text: string; scope: string; repo: string | null }>;
+}
+
+export interface ClaudeCodeHookPayload {
+  cwd?: string;
+  hook_event_name?: string;
+  permission_mode?: string;
+  prompt?: string;
+  reason?: string;
+  session_id?: string;
+  source?: string;
+  tool_input?: Record<string, unknown>;
+  tool_name?: string;
+  tool_response?: unknown;
+  error?: unknown;
+  transcript_path?: string;
+}
+
+export interface CodexNotifyPayload {
+  cwd?: string;
+  event?: string;
+  event_name?: string;
+  kind?: string;
+  last_assistant_message?: string;
+  prompt?: string;
+  session_id?: string;
+  tool_input?: Record<string, unknown>;
+  tool_name?: string;
+  type?: string;
+  user_prompt?: string;
+}

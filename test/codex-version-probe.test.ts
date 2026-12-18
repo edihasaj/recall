@@ -81,7 +81,7 @@ describe("installCodexHooks — version-aware fallback", () => {
     });
     expect(result.ok).toBe(true);
     expect(existsSync(hooksPath)).toBe(true);
-    expect(readFileSync(configPath, "utf-8")).toMatch(/codex_hooks\s*=\s*true/);
+    expect(readFileSync(configPath, "utf-8")).toMatch(/^hooks\s*=\s*true/m);
   });
 
   it("falls back to the notify bridge when codex is not on PATH", () => {
@@ -99,7 +99,7 @@ describe("installCodexHooks — version-aware fallback", () => {
     expect(existsSync(hooksPath)).toBe(false);
     const config = readFileSync(configPath, "utf-8");
     expect(config).toMatch(/notify\s*=\s*\[/);
-    expect(config).not.toMatch(/codex_hooks\s*=\s*true/);
+    expect(config).not.toMatch(/^(?:codex_)?hooks\s*=\s*true/m);
   });
 
   it("falls back to the notify bridge when codex is older than the minimum", () => {
@@ -133,6 +133,34 @@ describe("installCodexHooks — version-aware fallback", () => {
     expect(result.message).toMatch(/0\.122\.0/);
     expect(result.message).not.toMatch(/notify bridge/);
     expect(existsSync(hooksPath)).toBe(true);
+    // 0.122 predates the 0.137 rename, so it only understands the old key.
+    expect(readFileSync(configPath, "utf-8")).toMatch(/^codex_hooks = true/m);
+  });
+
+  it("renames a legacy codex_hooks line to hooks on a CLI after the rename", () => {
+    const { configPath, hooksPath } = makeConfigDir(
+      'model = "gpt-5.4"\n\n[features]\ncodex_hooks = true\nother = false\n',
+    );
+    const binDir = stubCodexBinary("0.174.0");
+    process.env.PATH = `${binDir}:${process.env.PATH}`;
+
+    const result = installCodexHooks({
+      configPath,
+      hooksPath,
+      nodePath: "/opt/recall/node",
+      cliPath: "/opt/recall/dist/cli.js",
+    });
+    expect(result.ok).toBe(true);
+    const config = readFileSync(configPath, "utf-8");
+    expect(config).toBe('model = "gpt-5.4"\n\n[features]\nhooks = true\nother = false\n');
+
+    const again = installCodexHooks({
+      configPath,
+      hooksPath,
+      nodePath: "/opt/recall/node",
+      cliPath: "/opt/recall/dist/cli.js",
+    });
+    expect(again.changed).toBe(false);
   });
 
   it("respects RECALL_CODEX_HOOKS_MIN_VERSION override", () => {

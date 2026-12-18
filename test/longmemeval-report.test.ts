@@ -97,7 +97,6 @@ describe("LongMemEval report", () => {
     expect(JSON.stringify(provenance)).not.toContain("must-not-appear");
     expect(provenance.synonym_override).toMatchObject({ path: override, status: "readable" });
     const initialManifest = provenance.source_manifest_sha256;
-    const initialAssets = provenance.runtime_assets_sha256;
     writeFileSync(join(root, "src", "data", "runtime.json"), '{"version":2}\n');
     const jsonChanged = collectRunProvenance(root, { RECALL_SYNONYMS_PATH: override });
     expect(jsonChanged.source_manifest_sha256).not.toBe(initialManifest);
