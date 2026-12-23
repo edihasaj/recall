@@ -3,6 +3,7 @@ export type AgentAuthoredEnvelope =
   | "routed_worker"
   | "t3_context_handoff"
   | "t3_agent_message"
+  | "t3_pull_request_update"
   | "delegation_brief";
 
 // T3 may truncate an inline result after any character. Match the stable
@@ -13,7 +14,20 @@ export type AgentAuthoredEnvelope =
 // and invisible format characters removed, so a stray non-breaking space,
 // zero-width character or byte-order mark cannot hide an envelope.
 const LEADING_INVISIBLE_RE = /^[\s\u200B-\u200D\u2060\uFEFF]+/;
-const T3_DELEGATED_RESULT_RE = /^Delegated task node:delegated-task:/;
+
+// T3 has rendered delegated work in several forms. Notices about one task open
+// with its id. Since December 2026 a finished task opens with its title and
+// status instead, `Delegated task "Title" [completed] in child thread ...`, and
+// the title is missing when the task has none. T3 collapses a title to one line
+// but keeps its quotes, so the status bracket is what ends it. Requiring an id,
+// that bracket or a fixed T3 sentence keeps a person's own sentence about
+// delegated tasks capturable.
+const T3_DELEGATED_RESULT_RE = new RegExp([
+  /^Delegated task node:delegated-task:/,
+  /^Delegated task (?:"[^\r\n]*" )?\[[a-z][a-z_-]*\](?: in child thread \S+)? \(\u2026/,
+  /^Delegated task finished\. Read the result with task_status \{/,
+  /^Delegated tasks finished\. Call task_status once per taskId in \[/,
+].map((pattern) => pattern.source).join("|"));
 
 const ROUTED_WORKER_RE = /^\[routed worker\]/;
 
@@ -21,6 +35,10 @@ const T3_CONTEXT_HANDOFF_RE = /^Context handoff \(/;
 
 const T3_AGENT_MESSAGE_RE =
   /^\[T3 Code: (?:the agent in T3 thread "|scheduled task "|this message came through T3 Code's tools,)/;
+
+// Checks, reviews and comments T3 posts for a pull request it watches.
+const T3_PULL_REQUEST_UPDATE_RE =
+  /^Update on pull request #\d+ \([^\s)]+\), which T3 Code is watching for you:/;
 
 const DELEGATION_BRIEF_MARKERS: RegExp[] = [
   /^[ \t]*(?:Repository )?Worktree:[ \t]*(?:\/|~\/)[^\r\n]*/im,
@@ -52,6 +70,7 @@ export function agentAuthoredEnvelope(rawText: string): AgentAuthoredEnvelope | 
   if (ROUTED_WORKER_RE.test(text)) return "routed_worker";
   if (T3_CONTEXT_HANDOFF_RE.test(text)) return "t3_context_handoff";
   if (T3_AGENT_MESSAGE_RE.test(text)) return "t3_agent_message";
+  if (T3_PULL_REQUEST_UPDATE_RE.test(text)) return "t3_pull_request_update";
   if (looksLikeDelegationBrief(text)) return "delegation_brief";
   return null;
 }

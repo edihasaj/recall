@@ -1,3 +1,4 @@
+import { availableParallelism } from "node:os";
 import { defineConfig } from "vitest/config";
 
 export default defineConfig({
@@ -5,8 +6,11 @@ export default defineConfig({
     // scripts/tests uses Node's test runner; Vitest owns the TypeScript suite.
     include: ["test/**/*.test.ts"],
     // Avoid overloading SQLite and child-process integration tests on large
-    // developer machines. CI runners already stay below this ceiling.
-    maxWorkers: 4,
+    // developer machines, and more workers than CPUs on small review runners.
+    maxWorkers: Math.min(4, availableParallelism()),
+    // Tests that start the CLI or a daemon need more than the 5 second default
+    // when every CPU is busy.
+    testTimeout: 20_000,
     // Pin the regex capture path on by default in tests. The LLM-primary path
     // is opt-in via dedicated tests that mock the LLM (or via an env override)
     // — production behavior auto-detects credentials, but tests run on machines

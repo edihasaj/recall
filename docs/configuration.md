@@ -42,6 +42,15 @@ Recall recognizes these agent-written prompt prefixes:
 - Delegated results beginning `Delegated task node:delegated-task:`. A title,
   child-thread ID, result, and terminal status line are optional; titles may
   contain brackets, parentheses, or newlines, and results may end mid-prefix.
+- Delegated results beginning `Delegated task "Title" [status] in child thread
+  <id> (…`, the form T3 has used since December 2026. The title and the child
+  thread are optional, and a title may contain quotes. The fixed notices
+  `Delegated task finished. Read the result with task_status {` and `Delegated
+  tasks finished. Call task_status once per taskId in [` also count. Other sentences that start with
+  "Delegated task" are treated as the user's own.
+- T3 pull request updates beginning `Update on pull request #N (URL), which T3
+  Code is watching for you:`. They quote checks, reviews and other people's
+  comments.
 - Routed worker prompts beginning `[routed worker]`.
 - T3 sender notes beginning `[T3 Code: the agent in T3 thread ...`, including
   the linked-environment form; `[T3 Code: scheduled task ...`; and `[T3 Code:
