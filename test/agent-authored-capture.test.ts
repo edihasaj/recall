@@ -12,6 +12,8 @@ import { handlePromptHook } from "../src/hooks/hook-handlers.js";
 import { confirmMemory, createMemory, getMemory, promoteMemory, queryMemories } from "../src/models/memory.js";
 import { recordMemoryInjections } from "../src/models/memory-injections.js";
 import { isNonUserCaptureContext } from "../src/capture/context.js";
+import { processCorrection } from "../src/capture/correction-capture.js";
+import { redactSensitiveText } from "../src/security/redaction.js";
 import { MAX_PROMPT_TEXT_LENGTH } from "../src/hooks/hook-types.js";
 import { quarantineGeneratedMemories } from "../src/maintenance/provenance.js";
 import { planPromoteRepeats } from "../src/maintenance/cleanup.js";
@@ -24,6 +26,8 @@ const routedBrief = `[routed worker] You are a routed worker (run 00000000-0000-
 
 const envelopePrompts = [
   `Delegated task node:delegated-task:item%3A42 (Update sample rendering) in child thread thread:delegated-task:child-42 [completed]:\n${rule}`,
+  `Delegated task "Review the sample renderer (verifier)" [completed] in child thread thread:delegated-task:child-42 (\u20264947):\n${rule}`,
+  `Update on pull request #42 (https://github.com/fixture/sample-project/pull/42), which T3 Code is watching for you:\n- 1 new comment:\n  - reviewer: ${rule}`,
   routedBrief,
   `[T3 Code: the agent in T3 thread "thread:sample-42" sent this message, not the user.]\n${rule}`,
   `[T3 Code: the agent in T3 thread "thread:sample-43" on linked environment "environment:sample" sent this message, not the user.]\n${rule}`,
@@ -86,17 +90,30 @@ describe("agent-authored prompt envelopes", () => {
       "Delegated task node:delegated-task:task-44 [cancelled] reached a terminal state",
       "Delegated task node:delegated-task:task-44b reached a terminal state",
       "Delegated task node:delegated-task:task-45 [compl",
+      `Delegated task "Core: "Allow every run" for a scheduled task" [failed] in child thread thread:delegated-task:child-48 (\u20269b0b):\n${rule}`,
+      `Delegated task "W18b: sample [batch] (part 2)" [cancelled] (\u20269b0c). Use task_status with taskId node:delegated-task:task-49 to read the result.`,
+      `Delegated task [completed] in child thread thread:delegated-task:child-50 (\u20269b0d):\n${rule}`,
+      `Delegated task finished. Read the result with task_status {"taskId":"node:delegated-task:task-51"}`,
+      `Delegated tasks finished. Call task_status once per taskId in ["node:delegated-task:task-52"]`,
+      "Delegated task node:delegated-task:task-53 is blocked on a question. Use t3_pending_request with {} for both actions.",
       "Delegated task node:delegated-task:task-46 [completed]: result\n\nDelegated task node:delegated-task:task-47 reached a terminal state",
     ];
     for (const prompt of delegatedResults) {
       expect(agentAuthoredEnvelope(prompt)).toBe("t3_delegated_result");
     }
 
-    const senderNotes = [
+    for (const prompt of [
       envelopePrompts[2]!,
-      envelopePrompts[3]!,
+      "Update on pull request #7 (https://github.com/fixture/sample-project/pull/7), which T3 Code is watching for you:",
+    ]) {
+      expect(agentAuthoredEnvelope(prompt)).toBe("t3_pull_request_update");
+    }
+
+    const senderNotes = [
       envelopePrompts[4]!,
       envelopePrompts[5]!,
+      envelopePrompts[6]!,
+      envelopePrompts[7]!,
       "[T3 Code: the agent in T3 thread \"thread:partial",
     ];
     for (const prompt of senderNotes) {
@@ -112,7 +129,7 @@ describe("agent-authored prompt envelopes", () => {
       expect(agentAuthoredEnvelope(prompt)).toBe("t3_context_handoff");
     }
 
-    expect(agentAuthoredEnvelope(envelopePrompts[1]!)).toBe("routed_worker");
+    expect(agentAuthoredEnvelope(envelopePrompts[3]!)).toBe("routed_worker");
     expect(agentAuthoredEnvelope("[routed worker]")).toBe("routed_worker");
     // Leading whitespace of any kind, including a non-breaking space or a
     // byte-order mark, must not hide an envelope.
@@ -121,8 +138,8 @@ describe("agent-authored prompt envelopes", () => {
     expect(agentAuthoredEnvelope("\u2003ROLE: implementer\nDo the work yourself.")).toBe("delegation_brief");
     expect(agentAuthoredEnvelope("\u200b[routed worker] Do this task yourself.")).toBe("routed_worker");
     expect(agentAuthoredEnvelope("\u2060\u200d Context handoff (summary): x")).toBe("t3_context_handoff");
-    expect(agentAuthoredEnvelope(envelopePrompts[6]!)).toBe("delegation_brief");
-    expect(isNonUserCaptureContext(envelopePrompts[1]!)).toBe(true);
+    expect(agentAuthoredEnvelope(envelopePrompts[8]!)).toBe("delegation_brief");
+    expect(isNonUserCaptureContext(envelopePrompts[3]!)).toBe(true);
 
     const briefMarkerPairs = [
       "Worktree: /synthetic/project\nDo the work yourself.",
@@ -144,6 +161,12 @@ describe("agent-authored prompt envelopes", () => {
       `Worktree: /work/sample-project\n${rule}`,
       `The log says "[routed worker]"; ${rule}`,
       "Don't commit or push, and never touch the lockfile.",
+      "Delegated task results must always be checked against the real diff.",
+      `Delegated task "review" should always run twice. ${rule}`,
+      `Delegated tasks finished late yesterday. ${rule}`,
+      `Delegated task "CI repro" [failed] in child thread again. ${rule}`,
+      `Delegated tasks finished. Call task_status only if the task reports an error. ${rule}`,
+      `Update on pull request #42: ${rule}`,
       ...[
         "remember this",
         "save this",
@@ -165,7 +188,7 @@ describe("agent-authored prompt envelopes", () => {
     expect(isAgentAuthoredPrompt(`\n  ${routedBrief}`)).toBe(true);
     expect(userAuthoredPortion(handoff(`  ${rule}  `))).toBe(rule);
     expect(userAuthoredPortion(`Context handoff (full_thread_summary):\nUser message:\n${rule}`)).toBe(rule);
-    expect(userAuthoredPortion(envelopePrompts[1]!)).toBeNull();
+    expect(userAuthoredPortion(envelopePrompts[3]!)).toBeNull();
     expect(userAuthoredPortion(handoff("   "))).toBeNull();
   });
 
@@ -189,6 +212,15 @@ describe("agent-authored prompt envelopes", () => {
     expect(stored).toHaveLength(1);
     expect(stored[0]?.text).toBe(rule);
     expect(stored[0]?.evidence.find((entry) => entry.type === "session_correction")?.context).toBe(rule);
+  });
+
+  it("recognizes a report whose title is changed by secret redaction", async () => {
+    const report = `Delegated task "Inspect GITHUB_TOKEN=" [completed] (\u2026a123):\nRead "sample" configuration. ${rule}`;
+    expect(agentAuthoredEnvelope(redactSensitiveText(report))).toBeNull();
+    const db = freshDb();
+    await handlePromptHook({ repo, session_id: "redacted-hook", agent: "codex", text: report }, { db });
+    expect(await processCorrection(db, report, { sessionId: "redacted-direct", repo })).toEqual({ ids: [] });
+    expect(queryMemories(db, { repo })).toEqual([]);
   });
 
   it("captures only the final user message in a context handoff", async () => {
@@ -332,6 +364,17 @@ describe("agent-authored prompt envelopes", () => {
 });
 
 describe("agent-authored provenance", () => {
+  it("stops injecting rules already stored from titled T3 reports and pull request updates", async () => {
+    const db = freshDb();
+    const fromReport = createRule(db, "Always use the sample compact renderer.", envelopePrompts[1]!, 0.9);
+    const fromPullRequest = createRule(db, "Always use the sample stable renderer.", envelopePrompts[2]!, 0.9);
+    const fromUser = createRule(db, rule, rule, 0.9);
+    const { memories_included: included } = compileContext(db, { repo });
+    expect(included).toContain(fromUser);
+    expect(included).not.toContain(fromReport);
+    expect(included).not.toContain(fromPullRequest);
+  });
+
   it("excludes agent-only evidence from compilation and repetition promotion, then quarantines it", async () => {
     const db = freshDb();
     const activeId = createRule(db, "Always use the sample compact renderer.", routedBrief, 0.9);

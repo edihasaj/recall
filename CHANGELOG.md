@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Reports from delegated T3 tasks no longer teach Recall rules. T3 changed how a
+  report begins, from the task id to `Delegated task "Title" [completed]`, so
+  the check added in 2.0.31 stopped recognizing them and stored review findings
+  as the user's corrections. Recall now recognizes both forms, and also the
+  updates T3 posts for a pull request it is watching. Rules already stored only
+  from such messages are no longer injected; preview and demote them with
+  `recall maintenance cleanup --only quarantine_non_durable`.
 - Install `@universalmemoryprotocol/core` 1.0.5 from npm instead of the 1.0.4
   GitHub release archive. The runtime code is the same. Installs now need only
   the npm registry for JavaScript packages, so automated review checks can
