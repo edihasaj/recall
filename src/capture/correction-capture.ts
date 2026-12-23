@@ -13,6 +13,7 @@ import type { CaptureContext, EvidenceEntry } from "../types.js";
 import { recordAuditWithSnapshot } from "../audit/trail.js";
 import { applySupersession } from "../contradictions/supersession.js";
 import { recordContradiction } from "../contradictions/detector.js";
+import { isAgentAuthoredPrompt } from "./agent-authored.js";
 import { isNonUserCaptureContext } from "./context.js";
 import { decideCaptureScope, inferScope } from "./scope.js";
 import { mergeConflict } from "./merge-guard.js";
@@ -58,6 +59,9 @@ export async function processCorrection(
   text: string,
   ctx: CorrectionContext,
 ): Promise<ProcessCorrectionResult> {
+  // Redaction can garble the title that identifies an agent's report, so
+  // recognize agent prompts before it as well as after.
+  if (isAgentAuthoredPrompt(text)) return { ids: [] };
   text = redactSensitiveText(text);
 
   // Quarantine non-user / adversarial turns before ANY capture path runs. This

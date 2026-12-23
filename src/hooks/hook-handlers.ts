@@ -92,7 +92,10 @@ export async function handlePromptHook(
     });
 
     const generated = isGeneratedCaptureContext(text);
-    const envelope = agentAuthoredEnvelope(text);
+    // Classify the original prompt: redacting a secret-like word in a report's
+    // title can remove the status bracket that identifies the report.
+    const envelope = agentAuthoredEnvelope(truncateText(rawText, MAX_PROMPT_TEXT_LENGTH))
+      ?? agentAuthoredEnvelope(text);
     const handoffPortion = envelope === "t3_context_handoff" ? userAuthoredPortion(rawText) : null;
     const captureCandidate = envelope === "t3_context_handoff" ? handoffPortion : text;
     const captureText = captureCandidate === null
@@ -105,7 +108,8 @@ export async function handlePromptHook(
     const captureProbe = captureText ?? "";
     const captureIsAgentWritten = isAgentAuthoredPrompt(captureProbe);
     const captureIsGenerated = isGeneratedCaptureContext(captureProbe);
-    const safeCaptureText = captureText === null || captureIsAgentWritten || captureIsGenerated
+    const promptIsAgentWritten = envelope !== null && envelope !== "t3_context_handoff";
+    const safeCaptureText = captureText === null || promptIsAgentWritten || captureIsAgentWritten || captureIsGenerated
       ? null
       : captureText;
     const userAuthored = input.automated !== true && !generated && safeCaptureText !== null;
