@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.1.0 - 2026-12-23
 
 - Reports from delegated T3 tasks no longer teach Recall rules. T3 changed how a
   report begins, from the task id to `Delegated task "Title" [completed]`, so
@@ -16,6 +16,8 @@
 - The test suite uses at most one worker per CPU and allows 20 seconds per test
   by default, so it passes on small review runners. The managed-worker test also
   recognizes an exited process that a container without an init has not reaped.
+- Dependency updates, including security fixes for Hono, protobufjs, semver and
+  Vite.
 
 ## 2.0.32 - 2026-12-17
 
