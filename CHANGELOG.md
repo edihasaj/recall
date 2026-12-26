@@ -12,6 +12,9 @@
 - A rule you repeat with different punctuation at the end now counts as a repeat.
   "Always run the tests!" after "Always run the tests." was dropped without being
   counted, so the rule kept waiting for a second mention.
+- A rule for every repo ("for me always …") that you repeat while you work in a
+  repo now counts as a repeat. Recall looked for it among the rules of that repo,
+  where it never was, so saying it again did not count, whatever the wording.
 
 ## 2.1.0 - 2026-12-23
 

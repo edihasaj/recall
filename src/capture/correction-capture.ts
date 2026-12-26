@@ -190,7 +190,10 @@ export async function processCorrection(
     // Recall is the cross-session store. A "just for now" instruction stays
     // authoritative in conversation context but must not become persistent
     // memory.
-    if (inferredScope.scope === "session") continue;
+    if (inferredScope.scope === "session") {
+      unsaved.add("session_only");
+      continue;
+    }
     const decision = decideCaptureScope(
       knownRepos,
       ctx.repo,
@@ -219,9 +222,7 @@ export async function processCorrection(
 
     const duplicate = await findDuplicateMemory(
       db,
-      decision.repo ?? undefined,
-      correction.type,
-      correction.text,
+      { type: correction.type, text: correction.text, scope: decision.scope, repo: decision.repo, path_scope: decision.path_scope },
       scopedProfile.dedup_similarity_threshold,
     );
 
@@ -315,11 +316,13 @@ export async function processCorrection(
   }
 
   const nothingSaved = blockedByRejectedExemplar > 0 ? "similar_to_rejected" : "session_only";
+  const reason_code = created > 0 ? "stored" : ids.length > 0 ? "repeated" : nothingSaved;
+  unsaved.delete(reason_code);
   return {
     ids,
     blockedByRejectedExemplar,
-    reason_code: created > 0 ? "stored" : ids.length > 0 ? "repeated" : nothingSaved,
-    ...(ids.length > 0 && unsaved.size > 0 ? { unsaved_reason_codes: [...unsaved] } : {}),
+    reason_code,
+    ...(unsaved.size > 0 ? { unsaved_reason_codes: [...unsaved] } : {}),
   };
 }
 

@@ -1,7 +1,8 @@
-import { and, desc, eq, like, lte } from "drizzle-orm";
+import { and, desc, eq, gte, lte, ne, or, sql } from "drizzle-orm";
 import type { RecallDb } from "../db/client.js";
 import { auditTrail, memoryMaintenanceTasks } from "../db/schema.js";
 import { hasAnyLlmProvider } from "../maintenance/dispatcher.js";
+import { targetKey } from "../maintenance/task-queue.js";
 import { normalizeDedupeText } from "../models/dedupe.js";
 import { getMemory } from "../models/memory.js";
 import { redactSensitiveText } from "../security/redaction.js";
@@ -84,12 +85,15 @@ function extractionOf(
   at: string,
   hasModel: () => boolean,
 ): { explanation: string; memory_ids?: unknown } {
+  const kind = "extract_rules_from_prompt";
   const task = db.select().from(memoryMaintenanceTasks)
     .where(pendingTaskId.startsWith("dedup:")
-      // The same sentence can have several tasks. The one it met was the newest at that time.
+      // The same sentence can have several tasks. It met the newest one that had not been given up by then.
       ? and(
-          eq(memoryMaintenanceTasks.target_key, `extract_rules_from_prompt:${pendingTaskId.slice("dedup:".length)}`),
+          eq(memoryMaintenanceTasks.kind, kind),
+          eq(memoryMaintenanceTasks.target_key, targetKey(kind, pendingTaskId.slice("dedup:".length))),
           lte(memoryMaintenanceTasks.created_at, at),
+          or(ne(memoryMaintenanceTasks.status, "abandoned"), gte(memoryMaintenanceTasks.completed_at, at)),
         )
       : eq(memoryMaintenanceTasks.id, pendingTaskId))
     .orderBy(desc(memoryMaintenanceTasks.created_at))
@@ -109,21 +113,30 @@ function describe(db: RecallDb, ids: unknown[], found: StoryMemory[] = []): Stor
   for (const id of ids) {
     if (typeof id !== "string" || found.some((memory) => memory.id === id)) continue;
     const memory = getMemory(db, id);
-    if (memory?.status === "rejected" && memory.supersedes && wasMerged(db, id)) {
-      found.push({ id, status: "merged", text: memory.text, merged_into: memory.supersedes });
-      describe(db, [memory.supersedes], found);
-    } else {
-      found.push({ id, status: memory?.status ?? "deleted", text: memory?.text ?? "" });
-    }
+    const winner = memory?.status === "rejected" ? mergedInto(db, id) : undefined;
+    found.push({
+      id,
+      status: winner ? "merged" : memory?.status ?? "deleted",
+      text: memory?.text ?? "",
+      ...(winner ? { merged_into: winner } : {}),
+    });
+    if (winner) describe(db, [winner], found);
   }
   return found;
 }
 
-/** `supersedes` alone does not tell: a memory that replaced an older one and was rejected later has it too. */
-function wasMerged(db: RecallDb, memoryId: string): boolean {
-  return db.select({ id: auditTrail.id }).from(auditTrail)
-    .where(and(eq(auditTrail.memory_id, memoryId), like(auditTrail.reason, "%merged_into:%")))
-    .get() !== undefined;
+/**
+ * The memory a rejected one went into, if that is how it was rejected last.
+ * `supersedes` does not tell: it is also set on a memory that replaced an older
+ * one, and it stays after a merge was undone.
+ */
+function mergedInto(db: RecallDb, memoryId: string): string | undefined {
+  const last = db.select({ reason: auditTrail.reason }).from(auditTrail)
+    .where(and(eq(auditTrail.memory_id, memoryId), eq(auditTrail.action, "rejected")))
+    .orderBy(desc(auditTrail.timestamp), desc(sql`rowid`))
+    .get();
+  // "merged_into:<id>" when two were merged, "winner=<id>" when one rule for every repo replaced several.
+  return last?.reason?.match(/(?:merged_into:|:winner=)([^:]+)/u)?.[1];
 }
 
 function isReason(code: unknown): code is CaptureReason {

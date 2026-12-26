@@ -8,8 +8,9 @@ import { recordAudit } from "../src/audit/trail.js";
 import { processCorrection } from "../src/capture/correction-capture.js";
 import { captureStories } from "../src/capture/explain.js";
 import { initStandaloneDb, type RecallDb } from "../src/db/client.js";
-import { memories, memoryMaintenanceTasks } from "../src/db/schema.js";
+import { activityEvents, memories, memoryMaintenanceTasks } from "../src/db/schema.js";
 import { handlePromptHook } from "../src/hooks/hook-handlers.js";
+import { revertCleanupRun, runDeterministicCleanup } from "../src/maintenance/cleanup.js";
 import { claimTask, peekTasks, submitTask } from "../src/maintenance/tasks.js";
 import { createActivityEvent, listActivityEvents } from "../src/models/activity.js";
 import { createMemory, queryMemories, rejectMemory } from "../src/models/memory.js";
@@ -29,6 +30,23 @@ function extract(db: RecallDb, result: unknown): void {
   const [task] = peekTasks(db, { kinds: ["extract_rules_from_prompt"] });
   claimTask(db, task!.id, "test");
   submitTask(db, task!.id, "test", result);
+}
+
+function save(db: RecallDb, text: string, place = repo): string {
+  return createMemory(db, { type: "rule", text, scope: "repo", repo: place, source: "user_correction", confidence: 0.9 });
+}
+
+function recordSaved(db: RecallDb, ...created: string[]): void {
+  createActivityEvent(db, {
+    session_id: "s", repo, source: "cli", event_type: "correction",
+    request: { text: "always use pnpm" }, result: { created, reason_code: "stored" },
+  });
+}
+
+/** What the applier of a model's merge leaves behind. */
+function merge(db: RecallDb, loser: string, winner: string): void {
+  db.update(memories).set({ status: "rejected", supersedes: winner }).where(eq(memories.id, loser)).run();
+  recordAudit(db, loser, "rejected", "system", `merged_into:${winner}:task`);
 }
 
 beforeEach(() => {
@@ -179,21 +197,27 @@ describe("a sentence that was handed to a model", () => {
     expect(explanation(db)).toMatch(/It was picked up but has no result yet\./u);
   });
 
-  it("takes the newest task created at or before the event for a dedup id", () => {
+  it.each([
+    ["the newest one before it", [{ on: "01", saved: false }, { on: "06", saved: true }, { on: "12", saved: false }], /found a lasting rule/u],
+    ["not one that had been given up by then", [{ on: "01", given_up: "02" }], /no longer kept/u],
+    ["also one that was given up later", [{ on: "01", given_up: "12" }], /given up: unreadable/u],
+  ])("follows a sentence that was already queued to the task it met: %s", (_which, tasks, expected) => {
     const db = freshDb();
-    const memoryId = createMemory(db, { type: "rule", text: rule.text, scope: "repo", repo, source: "user_correction", confidence: 0.9 });
-    const insert = (id: string, created_at: string, result: unknown) => db.insert(memoryMaintenanceTasks).values({
-      id, kind: "extract_rules_from_prompt", status: "completed", priority: 0, repo,
-      target_key: "extract_rules_from_prompt:prompt:shared", payload: {}, result,
-      failure_reason: null, claimed_by: null, claimed_at: null, claim_expires_at: null,
-      submitted_at: null, completed_at: null, created_at, attempts: 0, max_attempts: 3,
-    }).run();
-    insert("old", "2020-01-01T00:00:00.000Z", { rules: [], memory_ids: [] });
-    insert("new", "2020-06-01T00:00:00.000Z", { rules: [rule], memory_ids: [memoryId] });
-    insert("future", "2999-01-01T00:00:00.000Z", { rules: [], memory_ids: [] });
-    createActivityEvent(db, { session_id: "s", repo, source: "hook", event_type: "correction",
+    const memoryId = save(db, rule.text);
+    const month = (value: string) => `2020-${value}-01T00:00:00.000Z`;
+    for (const task of tasks as Array<{ on: string; saved?: boolean; given_up?: string }>) {
+      db.insert(memoryMaintenanceTasks).values({
+        id: task.on, kind: "extract_rules_from_prompt", target_key: "extract_rules_from_prompt:prompt:shared", payload: {},
+        status: task.given_up ? "abandoned" : "completed",
+        failure_reason: task.given_up ? "unreadable" : null,
+        result: { rules: [], memory_ids: task.saved ? [memoryId] : [] },
+        created_at: month(task.on), completed_at: month(task.given_up ?? task.on),
+      }).run();
+    }
+    const id = createActivityEvent(db, { session_id: "s", repo, source: "hook", event_type: "correction",
       request: { text }, result: { created: [], pending_task_id: "dedup:prompt:shared", reason_code: "already_queued" } });
-    expect(captureStories(db, { text })[0]).toMatchObject({ memories: [{ id: memoryId }] });
+    db.update(activityEvents).set({ created_at: month("08") }).where(eq(activityEvents.id, id)).run();
+    expect(explanation(db)).toMatch(expected);
   });
 
   it("says that the extraction was given up", async () => {
@@ -205,19 +229,6 @@ describe("a sentence that was handed to a model", () => {
 });
 
 describe("a memory that changed after it was saved", () => {
-  const save = (db: RecallDb, wording: string) =>
-    createMemory(db, { type: "rule", text: wording, scope: "repo", repo, source: "user_correction", confidence: 0.9 });
-  const recordSaved = (db: RecallDb, id: string) =>
-    createActivityEvent(db, {
-      session_id: "s", repo, source: "cli", event_type: "correction",
-      request: { text: "always use pnpm" }, result: { created: [id], reason_code: "stored" },
-    });
-  /** What both merge paths leave behind. */
-  const merge = (db: RecallDb, loser: string, winner: string) => {
-    db.update(memories).set({ status: "rejected", supersedes: winner }).where(eq(memories.id, loser)).run();
-    recordAudit(db, loser, "rejected", "system", `merged_into:${winner}:task`);
-  };
-
   it("is followed to the memory it was merged into, through later merges, without looping", () => {
     const db = freshDb();
     const [first, second, third] = ["Use pnpm.", "Use pnpm here.", "Use pnpm in this repo."].map((wording) => save(db, wording));
@@ -231,6 +242,24 @@ describe("a memory that changed after it was saved", () => {
     ]);
     merge(db, third!, first!);
     expect(captureStories(db)[0]!.memories.map((memory) => memory.id)).toEqual([first, second, third]);
+  });
+
+  it("names the rule for every repo that took its place, until that is undone", () => {
+    const db = freshDb();
+    const text = "Always use uv for Python.";
+    const ids = ["r1", "r2", "r3"].map((place) => save(db, text, place));
+    const { run_id } = runDeterministicCleanup(db, { dryRun: false, only: "globalize_cross_repo" });
+    const winner = queryMemories(db, {}).find((memory) => memory.scope === "global")!.id;
+    const loser = ids.find((id) => id !== winner)!;
+    recordSaved(db, loser);
+    expect(captureStories(db)[0]!.memories).toEqual([
+      { id: loser, status: "merged", text, merged_into: winner },
+      { id: winner, status: "active", text },
+    ]);
+    revertCleanupRun(db, run_id);
+    expect(captureStories(db)[0]!.memories).toEqual([{ id: loser, status: "active", text }]);
+    rejectMemory(db, loser, "cli");
+    expect(captureStories(db)[0]!.memories).toEqual([{ id: loser, status: "rejected", text }]);
   });
 
   it("is not called merged when it had replaced an older one and was rejected later", () => {
@@ -272,6 +301,19 @@ describe("a text with several rules", () => {
   });
 });
 
+it("gives every reason when nothing in a text was saved", async () => {
+  const db = freshDb();
+  await say(db, "always squash merge every branch", "s1");
+  const [rejected] = queryMemories(db, { repo });
+  rejectMemory(db, rejected!.id, "cli");
+  await say(db, "always do that.\nalways squash merge every branch.", "s2");
+  expect(captureStories(db)[0]).toMatchObject({
+    reason: "similar_to_rejected",
+    explanation: "Not saved. It is too close to something you rejected. "
+      + "About another part of it: Not saved. It looked like a rule, but it was too unclear to keep.",
+  });
+});
+
 it("does not say that a part was left out when an explicit correction was saved whole", async () => {
   const db = freshDb();
   const { reason_code, unsaved_reason_codes } = await processCorrection(db, "always this. never that.", {
@@ -286,6 +328,21 @@ it("counts a rule that is repeated with other punctuation at the end", async () 
   await say(db, "always use pnpm for installs!\nalways run vitest before a push!", "s2");
   expect(queryMemories(db, { repo }).map((memory) => memory.repetition_count)).toEqual([1, 1]);
   expect(captureStories(db).map((story) => story.reason)).toEqual(["repeated", "stored"]);
+});
+
+it("counts a rule for every repo that is repeated inside one", async () => {
+  const db = freshDb();
+  await say(db, "for me always use pnpm for installs.", "s1");
+  await say(db, "for me always use pnpm for installs.", "s2");
+  expect(queryMemories(db, {})).toMatchObject([{ scope: "global", repo: null, repetition_count: 1 }]);
+  expect(captureStories(db).map((story) => story.reason)).toEqual(["repeated", "stored"]);
+});
+
+it("does not take a rule for one folder as a repeat of the same rule for another", async () => {
+  const db = freshDb();
+  await processCorrection(db, "always use tabs for indenting.", { sessionId: "s1", repo, path: "src/frontend/app.ts" });
+  await processCorrection(db, "always use tabs for indenting!", { sessionId: "s2", repo, path: "src/backend/server.ts" });
+  expect(queryMemories(db, { repo }).map((memory) => memory.path_scope).sort()).toEqual(["src/backend/**", "src/frontend/**"]);
 });
 
 it("stops reading at the limit and shows the newest first", async () => {
@@ -308,4 +365,18 @@ it("explains a correction made on the command line", () => {
   expect(JSON.parse(recall("explain", "USE pnpm", "--json"))).toMatchObject([{ reason: "stored", source: "cli", repo }]);
   expect(recall("explain", "pnpm")).toMatch(/Saved\.\n {2}\w{8} candidate \(waiting for you: repeat it in another session or confirm it\)/u);
   expect(recall("explain", "yarn")).toContain("Recall has no record of that.");
+
+  // Two that went into the same memory: each names it, wherever it stands in the list.
+  const db = initStandaloneDb(join(dataDir, "recall.db"));
+  const [first, second, winner, other] = ["Use vitest.", "Run vitest.", "Use vitest here.", "Use biome."].map((wording) => save(db, wording));
+  merge(db, first!, winner!);
+  merge(db, second!, winner!);
+  recordSaved(db, first!, second!, other!);
+  const short = (id: string | undefined) => id!.slice(0, 8);
+  expect(recall("explain", "--limit", "1")).toContain([
+    `  ${short(first)} merged (now part of ${short(winner)}): Use vitest.`,
+    `  ${short(winner)} active (in use): Use vitest here.`,
+    `  ${short(second)} merged (now part of ${short(winner)}): Run vitest.`,
+    `  ${short(other)} active (in use): Use biome.`,
+  ].join("\n"));
 }, 40_000);

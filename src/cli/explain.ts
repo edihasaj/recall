@@ -6,7 +6,6 @@ const STATUS_NOTES: Record<string, string> = {
   active: "in use",
   candidate: "waiting for you: repeat it in another session or confirm it",
   rejected: "rejected later",
-  merged: "now part of the next one",
   deleted: "Recall no longer has it",
 };
 
@@ -16,7 +15,8 @@ function print(story: CaptureStory): void {
   console.log(`  "${text.length > 160 ? `${text.slice(0, 159)}…` : text}"`);
   console.log(`  ${story.explanation}`);
   for (const memory of story.memories) {
-    console.log(`  ${memory.id.slice(0, 8)} ${memory.status} (${STATUS_NOTES[memory.status] ?? memory.status}): ${memory.text}`);
+    const note = memory.merged_into ? `now part of ${memory.merged_into.slice(0, 8)}` : STATUS_NOTES[memory.status];
+    console.log(`  ${memory.id.slice(0, 8)} ${memory.status}${note ? ` (${note})` : ""}: ${memory.text}`);
   }
 }
 

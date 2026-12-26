@@ -419,12 +419,13 @@ with the state it has now:
 - **Saved** or **Not saved again**: Recall had the memory at that time. Below it
   is its state today. A `candidate` is not used in answers yet. It becomes
   `active` when you say the same in another session or confirm it. A `merged`
-  memory is followed by the one it is now part of, and a `deleted` one is gone.
+  memory names the one it is now part of, which is listed as well, and a
+  `deleted` one is gone.
 - **Not saved**: with the reason, for example a question, pasted output, an
   agent's own text, an instruction for that session only, or wording without
   the mark of a lasting rule.
-- **About another part of it**: the text held several rules, and this is why one
-  of them was not saved.
+- **About another part of it**: the text held several rules, and this is why
+  another one of them was not saved.
 - **Handed to a model**: with how far the extraction got. Without a connected
   model it keeps waiting.
 
