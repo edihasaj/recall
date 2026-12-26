@@ -19,6 +19,7 @@ import { decideCaptureScope, inferScope } from "./scope.js";
 import { mergeConflict } from "./merge-guard.js";
 import { detectCorrections, ensureSentence, isHighRiskRule, isPromptWorthLLM } from "./correction-detect.js";
 import { findDuplicateMemory, isSimilarToRejectedFragmentSemantic } from "./correction-rejected.js";
+import { skipReason, type CaptureReason } from "./outcome.js";
 
 // --- Process correction into memory ---
 
@@ -52,6 +53,10 @@ export interface ProcessCorrectionResult {
    * a phrasing problem that did not exist.
    */
   blockedByRejectedExemplar?: number;
+  /** Why the capture ended the way it did; see CAPTURE_REASONS. */
+  reason_code: CaptureReason;
+  /** Why other rules in the same text were not saved, where that differs from `reason_code`. */
+  unsaved_reason_codes?: CaptureReason[];
 }
 
 export async function processCorrection(
@@ -61,14 +66,14 @@ export async function processCorrection(
 ): Promise<ProcessCorrectionResult> {
   // Redaction can garble the title that identifies an agent's report, so
   // recognize agent prompts before it as well as after.
-  if (isAgentAuthoredPrompt(text)) return { ids: [] };
+  if (isAgentAuthoredPrompt(text)) return { ids: [], reason_code: "agent_authored" };
   text = redactSensitiveText(text);
 
   // Quarantine non-user / adversarial turns before ANY capture path runs. This
   // covers the LLM-primary path (which bypasses detectCorrections) and the
   // direct MCP capture_correction/report_correction tools — the regex path is
   // additionally guarded inside detectCorrections.
-  if (isNonUserCaptureContext(text)) return { ids: [] };
+  if (isNonUserCaptureContext(text)) return { ids: [], reason_code: skipReason(text) };
 
   // LLM-primary path: when a provider is configured and either the cheap
   // pre-screen sees a rule signal or the calling agent semantically recognized
@@ -98,7 +103,11 @@ export async function processCorrection(
     wakeDispatcherBestEffort();
     // taskId is null when the same prompt was already enqueued (idempotent dedupe);
     // we still surface a pending sentinel so callers don't misreport "no pattern detected".
-    return { ids: [], pendingTaskId: taskId ?? `dedup:${promptId}` };
+    return {
+      ids: [],
+      pendingTaskId: taskId ?? `dedup:${promptId}`,
+      reason_code: taskId ? "queued" : "already_queued",
+    };
   }
 
   // --- Fallback: regex path (used when no LLM provider configured) ---
@@ -109,11 +118,14 @@ export async function processCorrection(
   // discarded — so an intentional capture_correction call returned nothing and
   // reported "no correction pattern detected". Deciding what is usable before
   // asking whether anything is usable is the whole fix.
-  const corrections = detectCorrections(text).filter(
+  const detected = detectCorrections(text);
+  const corrections = detected.filter(
     (correction) =>
       correction.type === "review_pattern"
       || qualityReasons(correction.text).length === 0,
   );
+  const unsaved = new Set<CaptureReason>();
+  if (corrections.length > 0 && corrections.length < detected.length) unsaved.add("low_quality");
   // Without an LLM provider, an explicit semantic capture tool call is still
   // useful evidence. Store the concise user statement as a low-confidence
   // candidate; repetition/confirmation remains required before activation.
@@ -141,7 +153,9 @@ export async function processCorrection(
     // confidence the extractor inferred.
     corrections[0] = { ...corrections[0], text: ensureSentence(text.trim()), original: text };
   }
-  if (corrections.length === 0) return { ids: [] };
+  if (corrections.length === 0) {
+    return { ids: [], reason_code: detected.length > 0 ? "low_quality" : skipReason(text) };
+  }
   const profile = getRepoQualityProfile(db, ctx.repo);
   // Without a repo context, a correction that names one of the repos Recall
   // already knows should still be stored against it, instead of silently
@@ -151,6 +165,7 @@ export async function processCorrection(
   const ids: string[] = [];
   const captureContext = buildCaptureContext(ctx);
   let blockedByRejectedExemplar = 0;
+  let created = 0;
 
   for (const correction of corrections) {
     // Phase D + D.next: skip captures that closely match something the user
@@ -158,6 +173,7 @@ export async function processCorrection(
     // cosine via embeddings catches paraphrases when a provider is configured.
     if (await isSimilarToRejectedFragmentSemantic(db, correction.text)) {
       blockedByRejectedExemplar++;
+      unsaved.add("similar_to_rejected");
       continue;
     }
 
@@ -174,7 +190,10 @@ export async function processCorrection(
     // Recall is the cross-session store. A "just for now" instruction stays
     // authoritative in conversation context but must not become persistent
     // memory.
-    if (inferredScope.scope === "session") continue;
+    if (inferredScope.scope === "session") {
+      unsaved.add("session_only");
+      continue;
+    }
     const decision = decideCaptureScope(
       knownRepos,
       ctx.repo,
@@ -203,9 +222,7 @@ export async function processCorrection(
 
     const duplicate = await findDuplicateMemory(
       db,
-      decision.repo ?? undefined,
-      correction.type,
-      correction.text,
+      { type: correction.type, text: correction.text, scope: decision.scope, repo: decision.repo, path_scope: decision.path_scope },
       scopedProfile.dedup_similarity_threshold,
     );
 
@@ -279,6 +296,7 @@ export async function processCorrection(
     };
 
     const id = createMemory(db, input);
+    created++;
     if (duplicate && conflict?.contradiction) {
       recordContradiction(db, duplicate.id, id, conflict.contradiction);
     }
@@ -297,7 +315,15 @@ export async function processCorrection(
     ids.push(id);
   }
 
-  return { ids, blockedByRejectedExemplar };
+  const nothingSaved = blockedByRejectedExemplar > 0 ? "similar_to_rejected" : "session_only";
+  const reason_code = created > 0 ? "stored" : ids.length > 0 ? "repeated" : nothingSaved;
+  unsaved.delete(reason_code);
+  return {
+    ids,
+    blockedByRejectedExemplar,
+    reason_code,
+    ...(unsaved.size > 0 ? { unsaved_reason_codes: [...unsaved] } : {}),
+  };
 }
 
 function isSingleStatement(text: string): boolean {

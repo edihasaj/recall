@@ -2,8 +2,10 @@ import { and, eq } from "drizzle-orm";
 import type { RecallDb } from "../db/client.js";
 import { auditTrail } from "../db/schema.js";
 import { findSemanticDuplicates, findSimilarRejectedExemplar, loadEmbeddingConfigFromEnv } from "../embeddings/embeddings.js";
+import { memoryDedupeKey } from "../models/dedupe.js";
+import { storedPlace, type CreateMemoryInput } from "../models/memory-create.js";
 import { getMemory, queryMemories } from "../models/memory.js";
-import type { MemoryItem, MemoryType } from "../types.js";
+import type { MemoryItem } from "../types.js";
 import { isUmpSourceRecord } from "./provenance.js";
 
 // --- Text similarity (simple word overlap) ---
@@ -103,11 +105,13 @@ export async function isSimilarToRejectedFragmentSemantic(
 
 export async function findDuplicateMemory(
   db: RecallDb,
-  repo: string | undefined,
-  type: MemoryType,
-  text: string,
+  capture: Pick<CreateMemoryInput, "type" | "text" | "scope" | "repo" | "path_scope">,
   threshold: number,
 ): Promise<MemoryItem | undefined> {
+  const { type, text } = capture;
+  // Look where createMemory would store it: a rule for every repo has none, also when it is said inside one.
+  const place = storedPlace(capture);
+  const repo = place.repo ?? undefined;
   // No-repo (global-scope) captures dedup against the other no-repo memories.
   // Bailing out here instead lets every paraphrase of a global rule become a
   // fresh memory the user has to reject again.
@@ -117,6 +121,12 @@ export async function findDuplicateMemory(
     // A UMP source record is a protocol assertion, not a capture target:
     // merging a correction into it would overwrite its stored record.
     .filter((m) => !isUmpSourceRecord(m));
+
+  // createMemory returns the existing memory when only case, spaces or the final
+  // punctuation differ. That is a repeat too, and it has to be counted as one.
+  const key = memoryDedupeKey({ type, text, ...place });
+  const same = existing.find((memory) => memoryDedupeKey(memory) === key);
+  if (same) return same;
 
   let best: MemoryItem | undefined;
   let bestScore = 0;

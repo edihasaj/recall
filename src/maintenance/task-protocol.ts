@@ -296,7 +296,7 @@ export function submitTask(
   db.update(memoryMaintenanceTasks)
     .set({
       status: "completed",
-      result: parsed.data as any,
+      result: { ...(parsed.data as object), ...(applyOutcome.memory_ids ? { memory_ids: applyOutcome.memory_ids } : {}) } as any,
       submitted_at: now,
       completed_at: now,
       failure_reason: null,

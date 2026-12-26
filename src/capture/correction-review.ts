@@ -35,11 +35,14 @@ export async function processReviewFeedback(
   if (corrections.length > 0) {
     const ids: string[] = [];
     for (const correction of corrections) {
+      const place = {
+        scope: ctx.path ? "path" : "repo",
+        path_scope: ctx.path ?? null,
+        repo: ctx.repo ?? null,
+      } as const;
       const duplicate = await findDuplicateMemory(
         db,
-        ctx.repo,
-        correction.type,
-        correction.text,
+        { type: correction.type, text: correction.text, ...place },
         profile.dedup_similarity_threshold,
       );
 
@@ -60,9 +63,7 @@ export async function processReviewFeedback(
       const id = createMemory(db, {
         type: correction.type,
         text: correction.text,
-        scope: ctx.path ? "path" : "repo",
-        path_scope: ctx.path ?? null,
-        repo: ctx.repo ?? null,
+        ...place,
         source: "user_reported_review",
         confidence: seedCandidateConfidence(correction.confidence + 0.1, profile),
         evidence: [evidence],

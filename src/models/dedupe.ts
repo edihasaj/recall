@@ -106,7 +106,9 @@ export function stripVolatileFields(value: unknown): unknown {
 
   const out: Record<string, unknown> = {};
   for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
-    if (/_at$/u.test(key) || key === "timestamp") continue;
+    // A correction delivered twice is one event, although the second delivery
+    // ends as "repeated" and the first as "stored".
+    if (/_at$/u.test(key) || key === "timestamp" || key === "reason_code") continue;
     if (entry === undefined) continue;
     defineOwn(out, key, stripVolatileFields(entry));
   }

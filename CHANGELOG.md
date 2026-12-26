@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+- `recall explain "part of a sentence"` says what became of something you told an
+  agent: saved, repeated, not saved and why, or waiting for a model. It names the
+  memory and its state now, also when it was merged into another one or deleted,
+  so a rule that was saved but still waits for a second mention no longer looks
+  lost. The reason is kept with the activity entry Recall already stored for the
+  sentence. Corrections from before this version have no reason, and older prompts
+  that never reached capture are not listed.
+- A rule you repeat with different punctuation at the end now counts as a repeat.
+  "Always run the tests!" after "Always run the tests." was dropped without being
+  counted, so the rule kept waiting for a second mention.
+- A rule for every repo ("for me always …") that you repeat while you work in a
+  repo now counts as a repeat. Recall looked for it among the rules of that repo,
+  where it never was, so saying it again did not count, whatever the wording.
+
 ## 2.1.0 - 2026-12-23
 
 - Reports from delegated T3 tasks no longer teach Recall rules. T3 changed how a

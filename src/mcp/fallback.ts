@@ -73,7 +73,7 @@ export async function captureCorrectionFallback(
   source: ActivitySource,
 ): Promise<CaptureCorrectionResult> {
   const sessionId = input.session_id ?? `${source}-capture`;
-  const { ids, pendingTaskId, blockedByRejectedExemplar } = await processCorrection(db, input.text, {
+  const { ids, pendingTaskId, blockedByRejectedExemplar, reason_code, unsaved_reason_codes } = await processCorrection(db, input.text, {
     sessionId,
     repo: input.repo,
     path: input.path,
@@ -102,6 +102,8 @@ export async function captureCorrectionFallback(
       created: ids,
       created_count: ids.length,
       pending_task_id: pendingTaskId ?? null,
+      reason_code,
+      unsaved_reason_codes,
     },
   });
 

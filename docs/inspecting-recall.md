@@ -405,6 +405,36 @@ recall activity -n 20
 recall sessions -n 20
 ```
 
+What became of something you told an agent:
+
+```bash
+recall explain                       # the ten most recent prompts and corrections
+recall explain "use pnpm"            # the ones that contain this text
+recall explain "use pnpm" --json
+```
+
+Each answer says why the sentence was or was not saved, and names the memory
+with the state it has now:
+
+- **Saved** or **Not saved again**: Recall had the memory at that time. Below it
+  is its state today. A `candidate` is not used in answers yet. It becomes
+  `active` when you say the same in another session or confirm it. A `merged`
+  memory names the one it is now part of, which is listed as well, and a
+  `deleted` one is gone.
+- **Not saved**: with the reason, for example a question, pasted output, an
+  agent's own text, an instruction for that session only, or wording without
+  the mark of a lasting rule.
+- **About another part of it**: the text held several rules, and this is why
+  another one of them was not saved.
+- **Handed to a model**: with how far the extraction got. Without a connected
+  model it keeps waiting.
+
+The command only reads. The reasons are part of the activity entries
+(`capture_skipped` on a prompt, `reason_code` and `unsaved_reason_codes` on a
+correction), so they go when the activity goes. A correction from before this
+version is shown without a reason. An older prompt that never reached capture is
+not listed.
+
 HTTP activity:
 
 ```bash

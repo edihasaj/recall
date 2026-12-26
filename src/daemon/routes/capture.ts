@@ -152,7 +152,7 @@ export async function handleCaptureRoutes(ctx: RouteContext): Promise<boolean> {
     const body = await parseBody(req);
     if (rejectMissingFields(res, body, ["text"])) return true;
     const repo = resolveRepo(body);
-    const { ids, pendingTaskId } = await processCorrection(db, body.text, {
+    const { ids, pendingTaskId, reason_code, unsaved_reason_codes } = await processCorrection(db, body.text, {
       sessionId: body.session_id ?? "hook",
       repo,
       path: body.path,
@@ -166,7 +166,7 @@ export async function handleCaptureRoutes(ctx: RouteContext): Promise<boolean> {
       event_type: "correction",
       memory_ids: ids,
       request: { text: body.text },
-      result: { created: ids, pending_task_id: pendingTaskId ?? null },
+      result: { created: ids, pending_task_id: pendingTaskId ?? null, reason_code, unsaved_reason_codes },
     });
     for (const id of ids) {
       safeIngestMemory(db, id);
