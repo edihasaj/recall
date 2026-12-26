@@ -206,7 +206,6 @@ export const activityEvents = sqliteTable("activity_events", {
       "session_event",
       "session_end",
       "tool_call",
-      "capture_receipt",
     ],
   }).notNull(),
   memory_ids: text("memory_ids", { mode: "json" }).notNull().default("[]"),

@@ -4,8 +4,8 @@ import { createActivityEvent } from "../models/activity.js";
 import { detectCorrections } from "../capture/correction.js";
 import { isGeneratedCaptureContext } from "../capture/provenance.js";
 import { agentAuthoredEnvelope, isAgentAuthoredPrompt, userAuthoredPortion } from "../capture/agent-authored.js";
+import { skipReason, type CaptureReason } from "../capture/outcome.js";
 import { captureCorrectionFallback } from "../mcp/fallback.js";
-import { classifyHookSkip, recordCaptureReceipt } from "../capture/receipts.js";
 import {
   detectAndRecordRetrievalMissesSemantic,
   recordCompletionUseValueEventsSemantic,
@@ -69,29 +69,6 @@ export async function handlePromptHook(
       input.recent_tool_calls ?? loadRecentToolCalls(db, sessionId),
     );
 
-    createActivityEvent(db, {
-      session_id: sessionId,
-      repo,
-      path: input.path ?? null,
-      source,
-      event_type: "session_event",
-      request: {
-        client: input.agent ?? "hook",
-        name: "prompt_submitted",
-        repo_path: input.repo_path ?? null,
-        ...(input.automated === true ? { automated: true } : {}),
-      },
-      result: {
-        text,
-        prev_assistant_turn: truncateOptionalText(
-          input.prev_assistant_turn ? redactSensitiveText(input.prev_assistant_turn) : undefined,
-          MAX_PREV_ASSISTANT_LENGTH,
-        ),
-        recent_tool_calls: recentToolCalls,
-        submitted_at: new Date().toISOString(),
-      },
-    });
-
     const generated = isGeneratedCaptureContext(text);
     // Classify the original prompt: redacting a secret-like word in a report's
     // title can remove the status bracket that identifies the report.
@@ -114,6 +91,40 @@ export async function handlePromptHook(
       ? null
       : captureText;
     const userAuthored = input.automated !== true && !generated && safeCaptureText !== null;
+    const correctionMatches = userAuthored && safeCaptureText ? detectCorrections(safeCaptureText) : [];
+    // A prompt with a match is passed on, and its correction event says how that ended.
+    const captureSkipped: CaptureReason | null = correctionMatches.length > 0
+      ? null
+      : input.automated === true
+        ? "automated"
+        : promptIsAgentWritten || captureIsAgentWritten
+          ? "agent_authored"
+          : safeCaptureText === null || generated ? "not_user_text" : skipReason(safeCaptureText);
+
+    createActivityEvent(db, {
+      session_id: sessionId,
+      repo,
+      path: input.path ?? null,
+      source,
+      event_type: "session_event",
+      request: {
+        client: input.agent ?? "hook",
+        name: "prompt_submitted",
+        repo_path: input.repo_path ?? null,
+        ...(input.automated === true ? { automated: true } : {}),
+      },
+      result: {
+        text,
+        prev_assistant_turn: truncateOptionalText(
+          input.prev_assistant_turn ? redactSensitiveText(input.prev_assistant_turn) : undefined,
+          MAX_PREV_ASSISTANT_LENGTH,
+        ),
+        recent_tool_calls: recentToolCalls,
+        submitted_at: new Date().toISOString(),
+        ...(captureSkipped ? { capture_skipped: captureSkipped } : {}),
+      },
+    });
+
     if (userAuthored && safeCaptureText) await resolvePendingInjectionOutcomesOnPrompt(
       db,
       sessionId,
@@ -122,7 +133,6 @@ export async function handlePromptHook(
       recentToolCalls,
     );
 
-    const correctionMatches = userAuthored && safeCaptureText ? detectCorrections(safeCaptureText) : [];
     if (userAuthored && safeCaptureText && correctionMatches.length > 0) {
       await detectAndRecordRetrievalMissesSemantic(db, {
         correction_texts: correctionMatches.map((match) => match.text),
@@ -143,22 +153,7 @@ export async function handlePromptHook(
           MAX_PREV_ASSISTANT_LENGTH,
         ),
         recent_tool_calls: recentToolCalls,
-      }, source, { stage: "prompt_hook" });
-    } else {
-      // Capture never ran: leave a receipt saying why, using the same
-      // classification the capture path uses.
-      recordCaptureReceipt({
-        db,
-        text: captureText ?? text,
-        stage: "prompt_hook",
-        reason_code: classifyHookSkip({
-          automated: input.automated === true,
-          agentAuthored: promptIsAgentWritten || captureIsAgentWritten,
-          generated: generated || captureIsGenerated || captureText === null,
-          text: captureText ?? text,
-        }),
-        repo, session_id: sessionId, source,
-      });
+      }, source);
     }
 
     // UserPromptSubmit performs per-prompt relevance injection by default.

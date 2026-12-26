@@ -2,14 +2,11 @@
 
 ## Unreleased
 
-- Capture receipts: every user prompt and explicit capture call now records a
-  hash-only receipt in `activity_events` (never the prompt text) saying what
-  happened and why — not user text, agent-authored, question only, no rule
-  signal, low quality, session-only, similar to a rejected memory, queued or
-  already queued, or stored as a candidate/active memory or a duplicate.
-  Queued extractions record a second receipt when applied (stored, duplicate,
-  no rule, ephemeral, or failed). Inspect with `recall explain "<text>"` (a
-  dry run with no writes or LLM call) or `recall explain --last`.
+- `recall explain "part of a sentence"` says what became of something you told an
+  agent: saved, repeated, not saved and why, or waiting for a model. It names the
+  memory and its state now, so a rule that was saved but still waits for a second
+  mention no longer looks lost. The reason is kept with the activity entry Recall
+  already stored for the sentence. Entries from before this version have none.
 
 ## 2.1.0 - 2026-12-23
 

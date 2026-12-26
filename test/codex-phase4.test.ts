@@ -158,7 +158,6 @@ describe("phase 4 Codex adapter", () => {
       .filter((t) => t !== "feedback")
       .sort();
     expect(baseTypes).toEqual([
-      "capture_receipt",
       "scan",
       "session_end",
       "session_event",

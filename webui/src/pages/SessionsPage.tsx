@@ -19,7 +19,6 @@ const TYPE_COLORS: Record<string, string> = {
   session_event: "#7aa2f7",
   session_end: "#f7768e",
   tool_call: "#bb9af7",
-  capture_receipt: "#7dcfff",
 };
 
 export function SessionsPage() {

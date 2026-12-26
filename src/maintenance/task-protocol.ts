@@ -3,7 +3,6 @@ import { z } from "zod";
 import type { RecallDb } from "../db/client.js";
 import { memoryMaintenanceTasks } from "../db/schema.js";
 import { ApplyError, applyTaskResult } from "./appliers.js";
-import { recordCaptureReceipt } from "../capture/receipts.js";
 import type { MaintenanceTask, MaintenanceTaskKind } from "../types.js";
 import {
   DEFAULT_LEASE_SECONDS,
@@ -271,14 +270,6 @@ export function submitTask(
       || code === "invalid-state"
       || code === "unsupported-kind"
       || attempts >= existing.max_attempts;
-    if (existing.kind === "extract_rules_from_prompt") {
-      const payload = existing.payload as { raw_prompt?: string; session_id?: string } | null;
-      recordCaptureReceipt({
-        db, text: payload?.raw_prompt ?? "", stage: "extraction",
-        reason_code: "extraction_failed", repo: existing.repo ?? null,
-        task_id: existing.id, session_id: payload?.session_id ?? null, source: "daemon",
-      });
-    }
     const now = new Date().toISOString();
     db.update(memoryMaintenanceTasks)
       .set({
@@ -305,7 +296,7 @@ export function submitTask(
   db.update(memoryMaintenanceTasks)
     .set({
       status: "completed",
-      result: parsed.data as any,
+      result: { ...(parsed.data as object), ...(applyOutcome.memory_ids ? { memory_ids: applyOutcome.memory_ids } : {}) } as any,
       submitted_at: now,
       completed_at: now,
       failure_reason: null,

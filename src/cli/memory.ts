@@ -281,7 +281,7 @@ export function registerMemoryCommands(program: Command): void {
     .option("-s, --session <id>", "Session ID", "cli")
     .action(async (text: string, opts) => {
       const db = initDb();
-      const { ids, pendingTaskId, blockedByRejectedExemplar } = await processCorrection(db, text, {
+      const { ids, pendingTaskId, blockedByRejectedExemplar, reason_code } = await processCorrection(db, text, {
         sessionId: opts.session,
         repo: opts.repo,
         path: opts.path,
@@ -299,6 +299,7 @@ export function registerMemoryCommands(program: Command): void {
           created: ids,
           pending_task_id: pendingTaskId ?? null,
           blocked_by_rejected_exemplar: blockedByRejectedExemplar ?? 0,
+          reason_code,
         },
       });
 

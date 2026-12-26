@@ -103,8 +103,8 @@ describe("phase 2 hook handlers", () => {
     const promptEvent = listActivityEvents(db, {
       session_id: "sess-1",
       event_type: "session_event",
-      limit: 10,
-    }).find((event) => event.request.name === "prompt_submitted")!;
+      limit: 1,
+    })[0];
     expect(promptEvent.request.name).toBe("prompt_submitted");
     expect(promptEvent.result.text).toBe("do phase 2");
     expect(promptEvent.result.recent_tool_calls).toEqual(result.recent_tool_calls);

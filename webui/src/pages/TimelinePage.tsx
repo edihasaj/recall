@@ -19,7 +19,6 @@ const EVENT_TYPES = [
   "session_event",
   "session_end",
   "tool_call",
-  "capture_receipt",
 ];
 
 const TYPE_COLORS: Record<string, string> = {
@@ -34,7 +33,6 @@ const TYPE_COLORS: Record<string, string> = {
   session_event: "#7aa2f7",
   session_end: "#f7768e",
   tool_call: "#bb9af7",
-  capture_receipt: "#7dcfff",
 };
 
 export function TimelinePage() {

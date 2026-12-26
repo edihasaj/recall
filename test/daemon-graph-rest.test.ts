@@ -176,6 +176,10 @@ describe("daemon /graph REST routes (live HTTP)", () => {
     expect(memoryIds.length).toBeGreaterThan(0);
     const memId = memoryIds[0];
 
+    // `recall explain` reads this reason back.
+    const activity = await get("/activity?session_id=sess-rest-1");
+    expect(activity.json.events[0].result.reason_code).toBe("stored");
+
     // The graph is verified-only: a fresh candidate correction is NOT graphed.
     const before = await get(`/graph/memory/${memId}`);
     expect(before.json.entities.map((e: any) => e.name)).not.toContain("jose");

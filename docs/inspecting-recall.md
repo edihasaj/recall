@@ -405,6 +405,30 @@ recall activity -n 20
 recall sessions -n 20
 ```
 
+What became of something you told an agent:
+
+```bash
+recall explain                       # the ten most recent prompts and corrections
+recall explain "use pnpm"            # the ones that contain this text
+recall explain "use pnpm" --json
+```
+
+Each answer says why the sentence was or was not saved, and names the memory
+with the state it has now:
+
+- **Saved** or **Not saved again**: the memory exists. As a `candidate` it is not
+  used in answers yet. It becomes `active` when you say the same in another
+  session or confirm it.
+- **Not saved**: with the reason, for example a question, pasted output, an
+  agent's own text, an instruction for that session only, or wording without
+  the mark of a lasting rule.
+- **Handed to a model**: with how far the extraction got. Without a connected
+  model it keeps waiting.
+
+The command only reads. The reasons are part of the activity entries
+(`capture_skipped` on a prompt, `reason_code` on a correction), so they go when
+the activity goes. Entries from before Recall kept reasons have none.
+
 HTTP activity:
 
 ```bash
@@ -431,27 +455,6 @@ recall embeddings info
 recall embeddings verify
 recall search -r owner/repo "pnpm"
 ```
-
-## Why was my correction not saved?
-
-Every user prompt and explicit capture call leaves a hash-only capture
-receipt in `activity_events` with its own `capture_receipt` event type, and
-queued extractions leave a second receipt when their result is applied.
-Receipts never contain the prompt text — only its SHA-256 — and follow the
-same 30-day activity retention. `explain --last` also shows the current state
-of a queued extraction task (waiting, running, failed, expired, or done).
-
-Dry-run a sentence without writing anything or calling an LLM:
-
-```bash
-recall explain "always use tabs in Go files" [--repo owner/name] [--json]
-recall explain --last [n]   # recent receipts with redacted prompt excerpts
-```
-
-`explain` reports the first step that would stop the sentence (for example
-`no_rule_signal`, `question_only`, `agent_authored`, `session_only`,
-`similar_to_rejected`) or that it would be queued for extraction or stored,
-and shows past receipts for the same prompt hash.
 
 ## How Memory Writes Happen
 

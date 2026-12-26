@@ -26,7 +26,6 @@ import { isUmpSourceRecord } from "../capture/provenance.js";
 import { getRepoQualityProfile, seedCandidateConfidence } from "../repo/quality.js";
 import type { ExtractedRule, ExtractRulesFromPromptResult } from "./tasks.js";
 import type { ApplyOutcome } from "./appliers-types.js";
-import { recordCaptureReceipt, type CaptureReasonCode } from "../capture/receipts.js";
 
 // LLM-primary capture applier. The LLM extracted zero or more rules from the
 // raw user prompt; for each one we create a candidate memory (subject to
@@ -61,13 +60,7 @@ export function applyExtractRulesFromPrompt(
   const repo = payload.repo ?? null;
   const profile = getRepoQualityProfile(db, repo ?? undefined);
 
-  const receipt = (reason_code: CaptureReasonCode, memoryIds: string[] = []) => recordCaptureReceipt({
-    db, text: payload.raw_prompt ?? "", stage: "extraction", reason_code,
-    repo, memory_ids: memoryIds, task_id: task.id,
-    session_id: payload.session_id ?? null, source: "daemon",
-  });
   if (!result.rules || result.rules.length === 0 || isNonUserCaptureContext(payload.raw_prompt ?? "")) {
-    receipt(isNonUserCaptureContext(payload.raw_prompt ?? "") ? "not_user_text" : "extraction_no_rule");
     return { audit_entry_id: null, target_id: task.id, changed_fields: [] };
   }
 
@@ -225,19 +218,12 @@ export function applyExtractRulesFromPrompt(
   const changed: string[] = [];
   if (createdIds.length > 0) changed.push("created_memories");
   if (reinforcedIds.length > 0) changed.push("reinforced_memories");
-  if (createdIds.length + reinforcedIds.length === 0) {
-    receipt("extraction_ephemeral");
-  } else if (createdIds.length === 0) {
-    receipt("duplicate_of_existing", reinforcedIds);
-  } else {
-    // stored_active depends only on what this capture created.
-    receipt(createdIds.some((id) => getMemory(db, id)?.status === "active") ? "stored_active" : "stored_candidate", [...createdIds, ...reinforcedIds]);
-  }
 
   return {
     audit_entry_id: null,
     target_id: createdIds[0] ?? reinforcedIds[0] ?? task.id,
     changed_fields: changed,
+    memory_ids: [...createdIds, ...reinforcedIds],
   };
 }
 

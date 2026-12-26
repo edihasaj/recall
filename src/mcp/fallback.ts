@@ -27,7 +27,6 @@ export interface CaptureCorrectionResult {
   pendingTaskId?: string;
   /** Captures skipped because they resembled a human-rejected memory. */
   blockedByRejectedExemplar?: number;
-  reason_code?: import("../capture/receipts.js").CaptureReasonCode;
 }
 
 export interface SignalOutcomeInput {
@@ -72,7 +71,6 @@ export async function captureCorrectionFallback(
   db: RecallDb,
   input: CaptureCorrectionInput,
   source: ActivitySource,
-  opts: { stage?: "prompt_hook" | "explicit_capture" } = {},
 ): Promise<CaptureCorrectionResult> {
   const sessionId = input.session_id ?? `${source}-capture`;
   const { ids, pendingTaskId, blockedByRejectedExemplar, reason_code } = await processCorrection(db, input.text, {
@@ -84,8 +82,6 @@ export async function captureCorrectionFallback(
     recent_tool_calls: input.recent_tool_calls,
     force_semantic_capture: true,
     affects: input.affects,
-    receipt_stage: opts.stage ?? "explicit_capture",
-    receipt_source: source,
   });
   attachNote(db, ids, input.affects);
 
@@ -106,6 +102,7 @@ export async function captureCorrectionFallback(
       created: ids,
       created_count: ids.length,
       pending_task_id: pendingTaskId ?? null,
+      reason_code,
     },
   });
 
@@ -114,7 +111,6 @@ export async function captureCorrectionFallback(
     session_id: sessionId,
     pendingTaskId,
     blockedByRejectedExemplar,
-    reason_code,
   };
 }
 

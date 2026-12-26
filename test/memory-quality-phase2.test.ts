@@ -128,16 +128,12 @@ describe("memory quality phase 2 rich context", () => {
     const sessionEvents = listActivityEvents(db, {
       session_id: "sess-dup",
       event_type: "session_event",
-    }).filter((event) => event.request.name !== "capture_receipt");
+    });
     expect(sessionEvents).toHaveLength(2);
     expect(sessionEvents.map((event) => event.request.name).sort()).toEqual([
       "memory_emitted",
       "prompt_submitted",
     ]);
-    expect(listActivityEvents(db, {
-      session_id: "sess-dup",
-      event_type: "capture_receipt",
-    })).toHaveLength(2);
     expect(listActivityEvents(db, {
       session_id: "sess-dup",
       event_type: "correction",

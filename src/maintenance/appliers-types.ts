@@ -9,4 +9,6 @@ export interface ApplyOutcome {
   audit_entry_id: string | null;
   target_id: string;
   changed_fields: string[];
+  /** The memories an extraction created or repeated; kept with the finished task. */
+  memory_ids?: string[];
 }
