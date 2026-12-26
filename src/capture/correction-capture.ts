@@ -55,6 +55,8 @@ export interface ProcessCorrectionResult {
   blockedByRejectedExemplar?: number;
   /** Why the capture ended the way it did; see CAPTURE_REASONS. */
   reason_code: CaptureReason;
+  /** Why other rules in the same text were not saved, when at least one was. */
+  unsaved_reason_codes?: CaptureReason[];
 }
 
 export async function processCorrection(
@@ -122,6 +124,8 @@ export async function processCorrection(
       correction.type === "review_pattern"
       || qualityReasons(correction.text).length === 0,
   );
+  const unsaved = new Set<CaptureReason>();
+  if (corrections.length > 0 && corrections.length < detected.length) unsaved.add("low_quality");
   // Without an LLM provider, an explicit semantic capture tool call is still
   // useful evidence. Store the concise user statement as a low-confidence
   // candidate; repetition/confirmation remains required before activation.
@@ -169,6 +173,7 @@ export async function processCorrection(
     // cosine via embeddings catches paraphrases when a provider is configured.
     if (await isSimilarToRejectedFragmentSemantic(db, correction.text)) {
       blockedByRejectedExemplar++;
+      unsaved.add("similar_to_rejected");
       continue;
     }
 
@@ -309,11 +314,12 @@ export async function processCorrection(
     ids.push(id);
   }
 
-  const unsaved = blockedByRejectedExemplar > 0 ? "similar_to_rejected" : "session_only";
+  const nothingSaved = blockedByRejectedExemplar > 0 ? "similar_to_rejected" : "session_only";
   return {
     ids,
     blockedByRejectedExemplar,
-    reason_code: created > 0 ? "stored" : ids.length > 0 ? "repeated" : unsaved,
+    reason_code: created > 0 ? "stored" : ids.length > 0 ? "repeated" : nothingSaved,
+    ...(ids.length > 0 && unsaved.size > 0 ? { unsaved_reason_codes: [...unsaved] } : {}),
   };
 }
 

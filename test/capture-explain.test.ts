@@ -3,13 +3,16 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { eq } from "drizzle-orm";
 import { recordAudit } from "../src/audit/trail.js";
+import { processCorrection } from "../src/capture/correction-capture.js";
 import { captureStories } from "../src/capture/explain.js";
 import { initStandaloneDb, type RecallDb } from "../src/db/client.js";
+import { memories, memoryMaintenanceTasks } from "../src/db/schema.js";
 import { handlePromptHook } from "../src/hooks/hook-handlers.js";
 import { claimTask, peekTasks, submitTask } from "../src/maintenance/tasks.js";
 import { createActivityEvent, listActivityEvents } from "../src/models/activity.js";
-import { queryMemories, rejectMemory } from "../src/models/memory.js";
+import { createMemory, queryMemories, rejectMemory } from "../src/models/memory.js";
 
 const repo = "test/repo";
 
@@ -145,14 +148,52 @@ describe("a sentence that was handed to a model", () => {
   });
 
   it.each([
-    [{ rules: [] }, /found no lasting rule/u],
-    [{ rules: [{ ...rule, scope: "session" }] }, /only instructions for that session/u],
-  ])("says why the model saved nothing (%#)", async (result, expected) => {
+    { rules: [] },
+    { rules: [{ ...rule, scope: "session" }] },
+  ])("says a model read it and saved nothing (%#)", async (result) => {
     const db = freshDb();
     await say(db, text);
     extract(db, result);
-    expect(explanation(db)).toMatch(expected);
+    expect(explanation(db)).toMatch(/A model read it and saved nothing\./u);
     expect(captureStories(db)[0]!.memories).toEqual([]);
+  });
+
+  it("says a completed extraction from before this version was not recorded", () => {
+    const db = freshDb();
+    db.insert(memoryMaintenanceTasks).values({
+      id: "old-task", kind: "extract_rules_from_prompt", status: "completed", priority: 0,
+      repo, target_key: "extract_rules_from_prompt:prompt:old", payload: {}, result: { rules: [rule] },
+      failure_reason: null, claimed_by: null, claimed_at: null, claim_expires_at: null,
+      submitted_at: null, completed_at: null, created_at: "2020-01-01T00:00:00.000Z", attempts: 0, max_attempts: 3,
+    }).run();
+    createActivityEvent(db, { session_id: "old", repo, source: "hook", event_type: "correction",
+      request: { text }, result: { created: [], pending_task_id: "old-task", reason_code: "queued" } });
+    expect(captureStories(db, { text })[0]!.explanation).toMatch(/A model read it\. Which memories came from it was not recorded then\./u);
+  });
+
+  it("says a picked-up task has no result yet", async () => {
+    const db = freshDb();
+    await say(db, text);
+    const [task] = peekTasks(db, { kinds: ["extract_rules_from_prompt"] });
+    claimTask(db, task!.id, "test");
+    expect(explanation(db)).toMatch(/It was picked up but has no result yet\./u);
+  });
+
+  it("takes the newest task created at or before the event for a dedup id", () => {
+    const db = freshDb();
+    const memoryId = createMemory(db, { type: "rule", text: rule.text, scope: "repo", repo, source: "user_correction", confidence: 0.9 });
+    const insert = (id: string, created_at: string, result: unknown) => db.insert(memoryMaintenanceTasks).values({
+      id, kind: "extract_rules_from_prompt", status: "completed", priority: 0, repo,
+      target_key: "extract_rules_from_prompt:prompt:shared", payload: {}, result,
+      failure_reason: null, claimed_by: null, claimed_at: null, claim_expires_at: null,
+      submitted_at: null, completed_at: null, created_at, attempts: 0, max_attempts: 3,
+    }).run();
+    insert("old", "2020-01-01T00:00:00.000Z", { rules: [], memory_ids: [] });
+    insert("new", "2020-06-01T00:00:00.000Z", { rules: [rule], memory_ids: [memoryId] });
+    insert("future", "2999-01-01T00:00:00.000Z", { rules: [], memory_ids: [] });
+    createActivityEvent(db, { session_id: "s", repo, source: "hook", event_type: "correction",
+      request: { text }, result: { created: [], pending_task_id: "dedup:prompt:shared", reason_code: "already_queued" } });
+    expect(captureStories(db, { text })[0]).toMatchObject({ memories: [{ id: memoryId }] });
   });
 
   it("says that the extraction was given up", async () => {
@@ -161,6 +202,96 @@ describe("a sentence that was handed to a model", () => {
     for (let attempt = 0; attempt < 3; attempt++) extract(db, { rules: "not a list" });
     expect(explanation(db)).toMatch(/given up: rules/u);
   });
+});
+
+describe("a memory that changed after it was saved", () => {
+  const save = (db: RecallDb, wording: string) =>
+    createMemory(db, { type: "rule", text: wording, scope: "repo", repo, source: "user_correction", confidence: 0.9 });
+  const recordSaved = (db: RecallDb, id: string) =>
+    createActivityEvent(db, {
+      session_id: "s", repo, source: "cli", event_type: "correction",
+      request: { text: "always use pnpm" }, result: { created: [id], reason_code: "stored" },
+    });
+  /** What both merge paths leave behind. */
+  const merge = (db: RecallDb, loser: string, winner: string) => {
+    db.update(memories).set({ status: "rejected", supersedes: winner }).where(eq(memories.id, loser)).run();
+    recordAudit(db, loser, "rejected", "system", `merged_into:${winner}:task`);
+  };
+
+  it("is followed to the memory it was merged into, through later merges, without looping", () => {
+    const db = freshDb();
+    const [first, second, third] = ["Use pnpm.", "Use pnpm here.", "Use pnpm in this repo."].map((wording) => save(db, wording));
+    merge(db, first!, second!);
+    merge(db, second!, third!);
+    recordSaved(db, first!);
+    expect(captureStories(db)[0]!.memories).toEqual([
+      { id: first, status: "merged", text: "Use pnpm.", merged_into: second },
+      { id: second, status: "merged", text: "Use pnpm here.", merged_into: third },
+      { id: third, status: "active", text: "Use pnpm in this repo." },
+    ]);
+    merge(db, third!, first!);
+    expect(captureStories(db)[0]!.memories.map((memory) => memory.id)).toEqual([first, second, third]);
+  });
+
+  it("is not called merged when it had replaced an older one and was rejected later", () => {
+    const db = freshDb();
+    const older = save(db, "Use npm.");
+    const newer = save(db, "Use pnpm.");
+    db.update(memories).set({ supersedes: older }).where(eq(memories.id, newer)).run();
+    rejectMemory(db, newer);
+    recordSaved(db, newer);
+    expect(captureStories(db)[0]!.memories).toEqual([{ id: newer, status: "rejected", text: "Use pnpm." }]);
+  });
+
+  it("is shown as deleted when Recall no longer has it", () => {
+    const db = freshDb();
+    const id = save(db, "Use pnpm.");
+    recordSaved(db, id);
+    db.delete(memories).where(eq(memories.id, id)).run();
+    expect(captureStories(db)[0]!.memories).toEqual([{ id, status: "deleted", text: "" }]);
+  });
+});
+
+describe("a text with several rules", () => {
+  it.each([
+    ["squash merge every branch", "It is too close to something you rejected."],
+    ["do that", "It looked like a rule, but it was too unclear to keep."],
+  ])("says why another rule in it was not saved (%s)", async (wording, why) => {
+    const db = freshDb();
+    await say(db, "always squash merge every branch", "s1");
+    const [rejected] = queryMemories(db, { repo });
+    rejectMemory(db, rejected!.id);
+    recordAudit(db, rejected!.id, "rejected", "cli", "user rejected");
+    const text = `always ${wording}.\nalways use pnpm not npm`;
+    await say(db, text, "s2");
+    const [story] = captureStories(db, { text });
+    expect(story).toMatchObject({ reason: "stored", explanation: `Saved. About another part of it: Not saved. ${why}` });
+    expect(story!.memories).toHaveLength(1);
+    await say(db, text, "s2");
+    expect(captureStories(db, { text })).toHaveLength(1);
+  });
+});
+
+it("does not say that a part was left out when an explicit correction was saved whole", async () => {
+  const db = freshDb();
+  const { reason_code, unsaved_reason_codes } = await processCorrection(db, "always this. never that.", {
+    sessionId: "s1", repo, force_semantic_capture: true,
+  });
+  expect({ reason_code, unsaved_reason_codes }).toEqual({ reason_code: "stored", unsaved_reason_codes: undefined });
+});
+
+it("counts a rule that is repeated with other punctuation at the end", async () => {
+  const db = freshDb();
+  await say(db, "always use pnpm for installs.\nalways run vitest before a push.", "s1");
+  await say(db, "always use pnpm for installs!\nalways run vitest before a push!", "s2");
+  expect(queryMemories(db, { repo }).map((memory) => memory.repetition_count)).toEqual([1, 1]);
+  expect(captureStories(db).map((story) => story.reason)).toEqual(["repeated", "stored"]);
+});
+
+it("stops reading at the limit and shows the newest first", async () => {
+  const db = freshDb();
+  for (const tool of ["pnpm", "vitest", "biome"]) await say(db, `always use ${tool} here`, tool);
+  expect(captureStories(db, { limit: 2 }).map((story) => story.text)).toEqual(["always use biome here", "always use vitest here"]);
 });
 
 it("explains a correction made on the command line", () => {

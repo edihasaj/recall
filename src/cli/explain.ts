@@ -6,6 +6,8 @@ const STATUS_NOTES: Record<string, string> = {
   active: "in use",
   candidate: "waiting for you: repeat it in another session or confirm it",
   rejected: "rejected later",
+  merged: "now part of the next one",
+  deleted: "Recall no longer has it",
 };
 
 function print(story: CaptureStory): void {

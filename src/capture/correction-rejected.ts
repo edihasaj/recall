@@ -2,6 +2,7 @@ import { and, eq } from "drizzle-orm";
 import type { RecallDb } from "../db/client.js";
 import { auditTrail } from "../db/schema.js";
 import { findSemanticDuplicates, findSimilarRejectedExemplar, loadEmbeddingConfigFromEnv } from "../embeddings/embeddings.js";
+import { normalizeDedupeText } from "../models/dedupe.js";
 import { getMemory, queryMemories } from "../models/memory.js";
 import type { MemoryItem, MemoryType } from "../types.js";
 import { isUmpSourceRecord } from "./provenance.js";
@@ -117,6 +118,12 @@ export async function findDuplicateMemory(
     // A UMP source record is a protocol assertion, not a capture target:
     // merging a correction into it would overwrite its stored record.
     .filter((m) => !isUmpSourceRecord(m));
+
+  // createMemory returns the existing memory when only case, spaces or the final
+  // punctuation differ. That is a repeat too, and it has to be counted as one.
+  const wording = normalizeDedupeText(text);
+  const same = existing.find((memory) => normalizeDedupeText(memory.text) === wording);
+  if (same) return same;
 
   let best: MemoryItem | undefined;
   let bestScore = 0;

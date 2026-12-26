@@ -61,7 +61,7 @@ export function applyExtractRulesFromPrompt(
   const profile = getRepoQualityProfile(db, repo ?? undefined);
 
   if (!result.rules || result.rules.length === 0 || isNonUserCaptureContext(payload.raw_prompt ?? "")) {
-    return { audit_entry_id: null, target_id: task.id, changed_fields: [] };
+    return { audit_entry_id: null, target_id: task.id, changed_fields: [], memory_ids: [] };
   }
 
   // enqueueExtractRulesFromPrompt carries the surrounding turn and tool calls;
