@@ -55,7 +55,7 @@ export interface ProcessCorrectionResult {
   blockedByRejectedExemplar?: number;
   /** Why the capture ended the way it did; see CAPTURE_REASONS. */
   reason_code: CaptureReason;
-  /** Why other rules in the same text were not saved, when at least one was. */
+  /** Why other rules in the same text were not saved, where that differs from `reason_code`. */
   unsaved_reason_codes?: CaptureReason[];
 }
 
