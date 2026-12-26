@@ -5,6 +5,7 @@ import { detectCorrections } from "../capture/correction.js";
 import { isGeneratedCaptureContext } from "../capture/provenance.js";
 import { agentAuthoredEnvelope, isAgentAuthoredPrompt, userAuthoredPortion } from "../capture/agent-authored.js";
 import { captureCorrectionFallback } from "../mcp/fallback.js";
+import { classifyHookSkip, recordCaptureReceipt } from "../capture/receipts.js";
 import {
   detectAndRecordRetrievalMissesSemantic,
   recordCompletionUseValueEventsSemantic,
@@ -142,7 +143,22 @@ export async function handlePromptHook(
           MAX_PREV_ASSISTANT_LENGTH,
         ),
         recent_tool_calls: recentToolCalls,
-      }, source);
+      }, source, { stage: "prompt_hook" });
+    } else {
+      // Capture never ran: leave a receipt saying why, using the same
+      // classification the capture path uses.
+      recordCaptureReceipt({
+        db,
+        text: captureText ?? text,
+        stage: "prompt_hook",
+        reason_code: classifyHookSkip({
+          automated: input.automated === true,
+          agentAuthored: promptIsAgentWritten || captureIsAgentWritten,
+          generated: generated || captureIsGenerated || captureText === null,
+          text: captureText ?? text,
+        }),
+        repo, session_id: sessionId, source,
+      });
     }
 
     // UserPromptSubmit performs per-prompt relevance injection by default.

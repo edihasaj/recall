@@ -1,4 +1,4 @@
-import { and, desc, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import type { RecallDb } from "../db/client.js";
 import {
   activityEvents,
@@ -274,8 +274,13 @@ export function produceSummarizeSessionTasks(
   for (const end of sessionEnds) {
     if (!end.session_id) continue;
 
+    // A capture receipt says what Recall did with a prompt. It is not work
+    // done in the session, so it neither counts nor belongs in a summary.
     const events = db.select().from(activityEvents)
-      .where(eq(activityEvents.session_id, end.session_id))
+      .where(and(
+        eq(activityEvents.session_id, end.session_id),
+        ne(activityEvents.event_type, "capture_receipt"),
+      ))
       .all();
     if (events.length < config.session_min_activity_events) continue;
 

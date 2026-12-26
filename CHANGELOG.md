@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- Capture receipts: every user prompt and explicit capture call now records a
+  hash-only receipt in `activity_events` (never the prompt text) saying what
+  happened and why — not user text, agent-authored, question only, no rule
+  signal, low quality, session-only, similar to a rejected memory, queued or
+  already queued, or stored as a candidate/active memory or a duplicate.
+  Queued extractions record a second receipt when applied (stored, duplicate,
+  no rule, ephemeral, or failed). Inspect with `recall explain "<text>"` (a
+  dry run with no writes or LLM call) or `recall explain --last`.
+
 ## 2.1.0 - 2026-12-23
 
 - Reports from delegated T3 tasks no longer teach Recall rules. T3 changed how a

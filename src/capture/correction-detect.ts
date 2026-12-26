@@ -121,6 +121,14 @@ export function isPromptWorthLLM(text: string): boolean {
   return PROMPT_SCREEN_RE.test(trimmed);
 }
 
+export function isQuestionOnlyText(text: string): boolean {
+  return QUESTION_ONLY.test(text.trim());
+}
+
+export function isPastedTranscriptText(text: string): boolean {
+  return looksLikePastedTranscript(text.trim());
+}
+
 export function detectCorrections(text: string): CorrectionMatch[] {
   const normalizedText = text.trim();
   if (QUESTION_ONLY.test(normalizedText)) return [];

@@ -9,7 +9,7 @@ import { normalizeDedupeText } from "../models/dedupe.js";
 import { getRepoQualityProfile, seedCandidateConfidence } from "../repo/quality.js";
 import { redactSensitiveText } from "../security/redaction.js";
 import type { RecentToolCall } from "../agents/types.js";
-import type { CaptureContext, EvidenceEntry } from "../types.js";
+import type { ActivitySource, CaptureContext, EvidenceEntry } from "../types.js";
 import { recordAuditWithSnapshot } from "../audit/trail.js";
 import { applySupersession } from "../contradictions/supersession.js";
 import { recordContradiction } from "../contradictions/detector.js";
@@ -19,6 +19,7 @@ import { decideCaptureScope, inferScope } from "./scope.js";
 import { mergeConflict } from "./merge-guard.js";
 import { detectCorrections, ensureSentence, isHighRiskRule, isPromptWorthLLM } from "./correction-detect.js";
 import { findDuplicateMemory, isSimilarToRejectedFragmentSemantic } from "./correction-rejected.js";
+import { classifyNoSignalReason, recordCaptureReceipt, type CaptureReasonCode, type CaptureReceiptStage } from "./receipts.js";
 
 // --- Process correction into memory ---
 
@@ -35,6 +36,9 @@ export interface CorrectionContext {
   force_semantic_capture?: boolean;
   /** The capturing agent's note of what the correction affects; see memories.note. */
   affects?: string;
+  /** Where this capture came from; only affects the diagnostic receipt. */
+  receipt_stage?: CaptureReceiptStage;
+  receipt_source?: ActivitySource;
 }
 
 export interface ProcessCorrectionResult {
@@ -52,6 +56,11 @@ export interface ProcessCorrectionResult {
    * a phrasing problem that did not exist.
    */
   blockedByRejectedExemplar?: number;
+  /** Why this capture ended the way it did (diagnostic receipt). */
+  reason_code: CaptureReasonCode;
+  /** Ids created by this call, vs ids of pre-existing memories restated. */
+  created_ids?: string[];
+  duplicate_ids?: string[];
 }
 
 export async function processCorrection(
@@ -59,16 +68,25 @@ export async function processCorrection(
   text: string,
   ctx: CorrectionContext,
 ): Promise<ProcessCorrectionResult> {
+  const receipt = (result: ProcessCorrectionResult, hashText: string): ProcessCorrectionResult => {
+    recordCaptureReceipt({
+      db, text: hashText, stage: ctx.receipt_stage ?? "explicit_capture",
+      reason_code: result.reason_code, repo: ctx.repo ?? null,
+      memory_ids: result.ids, task_id: result.pendingTaskId?.startsWith("dedup:") ? null : result.pendingTaskId ?? null,
+      session_id: ctx.sessionId, source: ctx.receipt_source ?? "system",
+    });
+    return result;
+  };
   // Redaction can garble the title that identifies an agent's report, so
   // recognize agent prompts before it as well as after.
-  if (isAgentAuthoredPrompt(text)) return { ids: [] };
+  if (isAgentAuthoredPrompt(text)) return receipt({ ids: [], reason_code: "agent_authored" }, text);
   text = redactSensitiveText(text);
 
   // Quarantine non-user / adversarial turns before ANY capture path runs. This
   // covers the LLM-primary path (which bypasses detectCorrections) and the
   // direct MCP capture_correction/report_correction tools — the regex path is
   // additionally guarded inside detectCorrections.
-  if (isNonUserCaptureContext(text)) return { ids: [] };
+  if (isNonUserCaptureContext(text)) return receipt({ ids: [], reason_code: "not_user_text" }, text);
 
   // LLM-primary path: when a provider is configured and either the cheap
   // pre-screen sees a rule signal or the calling agent semantically recognized
@@ -98,7 +116,10 @@ export async function processCorrection(
     wakeDispatcherBestEffort();
     // taskId is null when the same prompt was already enqueued (idempotent dedupe);
     // we still surface a pending sentinel so callers don't misreport "no pattern detected".
-    return { ids: [], pendingTaskId: taskId ?? `dedup:${promptId}` };
+    return receipt({
+      ids: [], pendingTaskId: taskId ?? `dedup:${promptId}`,
+      reason_code: taskId ? "queued_for_extraction" : "already_queued",
+    }, text);
   }
 
   // --- Fallback: regex path (used when no LLM provider configured) ---
@@ -109,11 +130,18 @@ export async function processCorrection(
   // discarded — so an intentional capture_correction call returned nothing and
   // reported "no correction pattern detected". Deciding what is usable before
   // asking whether anything is usable is the whole fix.
-  const corrections = detectCorrections(text).filter(
+  const rawCorrections = detectCorrections(text);
+  if (rawCorrections.length === 0 && !ctx.force_semantic_capture) {
+    return receipt({ ids: [], reason_code: classifyNoSignalReason(text) }, text);
+  }
+  const corrections = rawCorrections.filter(
     (correction) =>
       correction.type === "review_pattern"
       || qualityReasons(correction.text).length === 0,
   );
+  if (rawCorrections.length > 0 && corrections.length === 0 && !ctx.force_semantic_capture) {
+    return receipt({ ids: [], reason_code: "low_quality" }, text);
+  }
   // Without an LLM provider, an explicit semantic capture tool call is still
   // useful evidence. Store the concise user statement as a low-confidence
   // candidate; repetition/confirmation remains required before activation.
@@ -141,7 +169,7 @@ export async function processCorrection(
     // confidence the extractor inferred.
     corrections[0] = { ...corrections[0], text: ensureSentence(text.trim()), original: text };
   }
-  if (corrections.length === 0) return { ids: [] };
+  if (corrections.length === 0) return receipt({ ids: [], reason_code: "no_rule_signal" }, text);
   const profile = getRepoQualityProfile(db, ctx.repo);
   // Without a repo context, a correction that names one of the repos Recall
   // already knows should still be stored against it, instead of silently
@@ -149,6 +177,9 @@ export async function processCorrection(
   const knownRepos = ctx.repo ? [] : listRepos(db);
 
   const ids: string[] = [];
+  const createdIds: string[] = [];
+  const duplicateIds: string[] = [];
+  let sessionSkipped = 0;
   const captureContext = buildCaptureContext(ctx);
   let blockedByRejectedExemplar = 0;
 
@@ -174,7 +205,7 @@ export async function processCorrection(
     // Recall is the cross-session store. A "just for now" instruction stays
     // authoritative in conversation context but must not become persistent
     // memory.
-    if (inferredScope.scope === "session") continue;
+    if (inferredScope.scope === "session") { sessionSkipped++; continue; }
     const decision = decideCaptureScope(
       knownRepos,
       ctx.repo,
@@ -256,6 +287,7 @@ export async function processCorrection(
       // Restating a choice makes it the newest statement again.
       applySupersession(db, duplicate.id);
       ids.push(duplicate.id);
+      duplicateIds.push(duplicate.id);
       continue;
     }
 
@@ -295,9 +327,20 @@ export async function processCorrection(
       capture_context: captureContext ?? null,
     });
     ids.push(id);
+    createdIds.push(id);
   }
 
-  return { ids, blockedByRejectedExemplar };
+  if (ids.length === 0) {
+    const reason_code: CaptureReasonCode = blockedByRejectedExemplar > 0
+      ? "similar_to_rejected"
+      : sessionSkipped > 0 ? "session_only" : "no_rule_signal";
+    return receipt({ ids, blockedByRejectedExemplar, reason_code, created_ids: createdIds, duplicate_ids: duplicateIds }, text);
+  }
+  const anyActive = ids.some((id) => getMemory(db, id)?.status === "active");
+  const reason_code: CaptureReasonCode = createdIds.length === 0
+    ? "duplicate_of_existing"
+    : anyActive ? "stored_active" : "stored_candidate";
+  return receipt({ ids, blockedByRejectedExemplar, reason_code, created_ids: createdIds, duplicate_ids: duplicateIds }, text);
 }
 
 function isSingleStatement(text: string): boolean {

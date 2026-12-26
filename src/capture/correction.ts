@@ -14,6 +14,14 @@ export type { CorrectionContext, ProcessCorrectionResult } from "./correction-ca
 export { processReviewFeedback } from "./correction-review.js";
 
 export {
+  CAPTURE_REASON_CODES, explainCapture, listCaptureReceipts,
+  promptHash, recordCaptureReceipt,
+} from "./receipts.js";
+export type {
+  CaptureReasonCode, CaptureReceipt, CaptureReceiptOutcome, CaptureReceiptStage,
+} from "./receipts.js";
+
+export {
   isSimilarToRejectedFragment,
   isSimilarToRejectedFragmentSemantic,
 } from "./correction-rejected.js";

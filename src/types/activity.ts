@@ -31,6 +31,7 @@ export const ActivityEventType = z.enum([
   "session_event",
   "session_end",
   "tool_call",
+  "capture_receipt",
 ]);
 export type ActivityEventType = z.infer<typeof ActivityEventType>;
 

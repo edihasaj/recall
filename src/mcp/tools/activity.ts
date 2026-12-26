@@ -15,6 +15,7 @@ const activityEventTypes = [
   "session_event",
   "session_end",
   "tool_call",
+  "capture_receipt",
 ] as const;
 
 export function registerActivityTools({ db, tool }: ToolContext): void {

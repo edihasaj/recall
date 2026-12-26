@@ -11,7 +11,7 @@ export function registerActivityCommands(program: Command): void {
     .option("-r, --repo <repo>", "Filter by repo")
     .option("-s, --session <id>", "Filter by session ID")
     .option("--source <source>", "Filter by source: cli|daemon|mcp|system")
-    .option("--type <type>", "Filter by event type: compile|query|scan|correction|review|feedback|signal|session_start|session_event|session_end")
+    .option("--type <type>", "Filter by event type: compile|query|scan|correction|review|feedback|signal|session_start|session_event|session_end|tool_call|capture_receipt")
     .option("--since <iso>", "Filter by created_at >= ISO timestamp")
     .option("-n, --limit <n>", "Max events", "20")
     .action((opts) => {
@@ -41,7 +41,7 @@ export function registerActivityCommands(program: Command): void {
     .description("List recent activity sessions")
     .option("-r, --repo <repo>", "Filter by repo")
     .option("--source <source>", "Filter by source: cli|daemon|mcp|system")
-    .option("--type <type>", "Filter by event type: compile|query|scan|correction|review|feedback|signal|session_start|session_event|session_end")
+    .option("--type <type>", "Filter by event type: compile|query|scan|correction|review|feedback|signal|session_start|session_event|session_end|tool_call|capture_receipt")
     .option("--since <iso>", "Filter by created_at >= ISO timestamp")
     .option("-n, --limit <n>", "Max sessions", "20")
     .action((opts) => {
