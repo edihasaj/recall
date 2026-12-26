@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mkdtempSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -16,19 +16,17 @@ import { produceSummarizeSessionTasks } from "../src/maintenance/task-producers.
 import type { MaintenanceTask } from "../src/types.js";
 
 let dbCounter = 0;
-const saved: Record<string, string | undefined> = {};
-for (const k of ["OPENAI_API_KEY", "RECALL_LLM_CAPTURE_DISABLED"]) saved[k] = process.env[k];
 
 function freshDb() {
-  process.env.RECALL_EMBEDDINGS_DISABLED = "true";
+  vi.stubEnv("RECALL_EMBEDDINGS_DISABLED", "true");
   const dir = mkdtempSync(join(tmpdir(), "recall-receipts-"));
   return initStandaloneDb(join(dir, `test-${dbCounter++}.db`));
 }
-function noLlm() { process.env.RECALL_LLM_CAPTURE_DISABLED = "true"; delete process.env.OPENAI_API_KEY; }
-function withLlm() { process.env.RECALL_LLM_CAPTURE_DISABLED = "false"; process.env.OPENAI_API_KEY = "test-key"; }
+function noLlm() { vi.stubEnv("RECALL_LLM_CAPTURE_DISABLED", "true"); vi.stubEnv("OPENAI_API_KEY", undefined); }
+function withLlm() { vi.stubEnv("RECALL_LLM_CAPTURE_DISABLED", "false"); vi.stubEnv("OPENAI_API_KEY", "test-key"); }
 
 beforeEach(noLlm);
-afterEach(() => { for (const [k, v] of Object.entries(saved)) v === undefined ? delete process.env[k] : process.env[k] = v; });
+afterEach(() => { vi.unstubAllEnvs(); });
 
 describe("capture receipts", () => {
   it("(a) a sentence the filter misses gives no_rule_signal", async () => {
