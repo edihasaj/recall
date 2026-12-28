@@ -70,9 +70,11 @@ export async function handleSystemRoutes(ctx: RouteContext, deps: SystemRouteDep
       return send(res, 400, { error: "A memory must contain 1 to 8192 characters." });
     }
     const repo = typeof body.repo === "string" && body.repo.trim() ? body.repo.trim() : null;
+    const text = body.text.trim();
     const id = createMemory(db, {
-      text: body.text.trim(), type: "rule", scope: repo ? "repo" : "global", repo,
+      text, type: "rule", scope: repo ? "repo" : "global", repo,
       source: "user_correction", confidence: 1,
+      evidence: [{ type: "session_correction", session: "app", timestamp: new Date().toISOString(), context: text }],
     });
     safeIngestMemory(db, id);
     emitEvent("memory.created", { memory_id: id, repo, source: "manual" });

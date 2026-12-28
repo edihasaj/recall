@@ -24,13 +24,15 @@ import { queueMemoryEmbeddingSync } from "../embeddings/embeddings.js";
 import { queryMemories } from "../models/memory.js";
 import { computeHealthScore } from "../health/scoring.js";
 import { recordAudit } from "../audit/trail.js";
-import type { PruneConfig } from "../types.js";
+import type { MemoryItem, PruneConfig } from "../types.js";
 import {
   createLoopCoverageCache,
   loadInjectedMemoryIds,
   loopRepoForMemory,
 } from "./loop-activity.js";
 import { RESTORE_ACTOR, RESTORE_REASON_PREFIX } from "./restore.js";
+import { resolveSessionListMode, sessionListGroup } from "../compiler/session-list.js";
+import { getRepoQualityProfile } from "../repo/quality.js";
 
 const DEFAULT_CONFIG: PruneConfig = {
   candidate_unconfirmed_days: 30,
@@ -67,6 +69,25 @@ export interface PruneResult {
   total: number;
 }
 
+/**
+ * Whether the list at the start of a session gives a memory. Standing there
+ * does not count as use, so disuse says nothing about it. Only the age limit
+ * of what was never confirmed (step 1b) holds for it too.
+ */
+function sessionListCheck(db: RecallDb): (memory: MemoryItem) => boolean {
+  const mode = process.env.RECALL_HOOK_INJECT_CONTEXT === "false" ? "off" : resolveSessionListMode();
+  const thresholds = new Map<string | null, number>();
+  return (memory) => {
+    // One of a single session stands on the list of that session only.
+    if (mode === "off" || memory.scope === "session") return false;
+    const threshold = thresholds.get(memory.repo)
+      ?? getRepoQualityProfile(db, memory.repo ?? undefined).compile_confidence_threshold;
+    thresholds.set(memory.repo, threshold);
+    const group = sessionListGroup(memory, threshold);
+    return group === "confirmed" || (group === "waiting" && mode === "all");
+  };
+}
+
 export function pruneMemories(
   db: RecallDb,
   config: Partial<PruneConfig> = {},
@@ -94,6 +115,7 @@ export function pruneMemories(
   };
   const nowIso = new Date(now).toISOString();
   const loopCovered = createLoopCoverageCache(db);
+  const standsOnList = sessionListCheck(db);
 
   // 1. Archive candidates that never earned a second-session signal and were
   // never selected. Keep the row searchable and confirmable; only remove it
@@ -120,6 +142,7 @@ export function pruneMemories(
   );
   const skippedLoopInactive = new Set<string>();
   for (const mem of unconfirmed) {
+    if (standsOnList(mem)) continue;
     if (!loopCovered(loopRepoForMemory(mem), unconfirmedCutoff, nowIso)) {
       result.unconfirmed_skipped_loop_inactive.push(mem.id);
       skippedLoopInactive.add(mem.id);
@@ -221,7 +244,7 @@ export function pruneMemories(
     const lastActivity =
       mem.last_validated_at ?? mem.last_injected_at ?? mem.updated_at;
 
-    if (lastActivity < staleCutoff && mem.auto_inject) {
+    if (lastActivity < staleCutoff && mem.auto_inject && !standsOnList(mem)) {
       // Same guard as step 1, for candidates only: an active rule earned its
       // place, so disuse alone still retires it from ambient injection.
       if (

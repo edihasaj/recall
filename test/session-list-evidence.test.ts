@@ -18,7 +18,7 @@ beforeEach(() => {
 afterEach(() => { closeDb(); delete process.env.RECALL_HOOK_INJECT_PROMPT; });
 
 const add = (text: string, confidence: number) =>
-  createMemory(db, { type: "rule", text, scope: "repo", repo: "owner/widget", source: "user_correction", confidence, dedupe: false });
+  createMemory(db, { type: "rule", text, scope: "repo", repo: "owner/widget", source: "user_correction", confidence, dedupe: false, evidence: [{ type: "session_correction", session: "s0", timestamp: "2026-01-01T00:00:00.000Z", context: "x" }] });
 
 /** A session in which the agent does what both memories say, and the user corrects something. */
 async function session(session_id: string) {
@@ -58,15 +58,20 @@ describe("standing on the list", () => {
     expect(entries[0]!.memory_ids).toHaveLength(40);
   });
 
-  it("means that Recall did bring it, so a correction that repeats it is no miss", async () => {
-    add("never commit generated files to the repository", 0.9);
-    const correct = (session_id: string) =>
-      handlePromptHook({ ...at, session_id, text: "no, never commit generated files to the repository" }, { db });
+  it("does not count standing on the list as bringing it, so a repeat is a miss as with the list off", async () => {
+    const withList = add("never commit generated files to the repository", 0.5);
+    const withoutList = add("never push generated files to the repository", 0.5);
+    const correct = (session_id: string, text: string) =>
+      handlePromptHook({ ...at, session_id, text }, { db });
     const misses = () => db.select().from(memoryValueEvents).all().filter(({ event_type }) => event_type === "retrieval_miss").length;
     await handleSessionStartHook({ ...at, session_id: "with" }, { db });
-    await correct("with");
-    expect(misses()).toBe(0);
-    await correct("without");
+    await correct("with", "no, never commit generated files to the repository");
     expect(misses()).toBe(1);
+    expect(getMemory(db, withList)?.status).toBe("active");
+    process.env.RECALL_SESSION_LIST = "off";
+    await handleSessionStartHook({ ...at, session_id: "off" }, { db });
+    await correct("off", "no, never push generated files to the repository");
+    expect(misses()).toBe(2);
+    expect(getMemory(db, withoutList)?.status).toBe("active");
   });
 });

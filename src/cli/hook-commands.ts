@@ -11,8 +11,7 @@ import {
   executeSessionStartHook,
   executeToolHook,
   formatInjectionContext,
-  formatMaintenanceBacklogContext,
-  formatPendingConfirmationsContext,
+  formatSessionStartContext,
   parseInteger,
   parseRecentToolCallsOption,
   readClaudeCodePromptInputFromStdin,
@@ -222,19 +221,12 @@ export function registerHookCommands(program: Command): void {
             };
       const result = await executeSessionStartHook(input);
       if (stdinAgent) {
-        const parts: string[] = [];
-        if (result.injection) parts.push(formatInjectionContext(result.injection));
-        if (result.maintenance_backlog) {
-          parts.push(formatMaintenanceBacklogContext(result.maintenance_backlog));
-        }
-        if (result.pending_confirmations) {
-          parts.push(formatPendingConfirmationsContext(result.pending_confirmations));
-        }
-        if (parts.length > 0) {
+        const text = formatSessionStartContext(result);
+        if (text) {
           const output = {
             hookSpecificOutput: {
               hookEventName: "SessionStart",
-              additionalContext: parts.join("\n\n"),
+              additionalContext: text,
             },
           };
           process.stdout.write(`${JSON.stringify(output)}\n`);

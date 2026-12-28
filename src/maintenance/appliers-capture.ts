@@ -46,6 +46,7 @@ export function applyExtractRulesFromPrompt(
   db: RecallDb,
   task: MaintenanceTask,
   result: ExtractRulesFromPromptResult,
+  byAgent = false,
 ): ApplyOutcome {
   const payload = task.payload as {
     repo?: string | null;
@@ -56,6 +57,7 @@ export function applyExtractRulesFromPrompt(
     prev_assistant_turn?: string | null;
     recent_tool_calls?: RecentToolCall[] | null;
     affects?: string | null;
+    reported_by_agent?: boolean;
   };
   const repo = payload.repo ?? null;
   const profile = getRepoQualityProfile(db, repo ?? undefined);
@@ -109,6 +111,7 @@ export function applyExtractRulesFromPrompt(
       session: sessionId,
       timestamp: new Date().toISOString(),
       context: payload.raw_prompt ?? "",
+      ...(byAgent || payload.reported_by_agent ? { reported_by_agent: true } : {}),
     };
 
     const note = rule.affects ?? payload.affects ?? null;

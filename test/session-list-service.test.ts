@@ -36,7 +36,7 @@ beforeAll(async () => {
   const db = initStandaloneDb(join(home, "data", "recall.db"));
   for (let i = 0; i < 120; i += 1) createMemory(db, {
     type: "rule", text: `rule ${i} ${"word ".repeat(30)}`, scope: "repo", repo: "owner/widget",
-    source: "user_correction", confidence: 0.9, dedupe: false,
+    source: "user_correction", confidence: 0.9, evidence: [{ type: "session_correction", session: "s0", timestamp: "2026-01-01T00:00:00.000Z", context: "x" }], dedupe: false,
   });
   db.$client.close();
   env.RECALL_PORT = String(await freePort());

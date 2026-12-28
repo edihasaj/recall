@@ -49,6 +49,7 @@ describe("hook context injection", () => {
       repo: "edihasaj/recall",
       source: "user_correction",
       confidence: 0.9,
+      evidence: [{ type: "session_correction", session: "s0", timestamp: "2026-01-01T00:00:00.000Z", context: "x" }],
     });
 
     const result = await handlePromptHook(
@@ -74,6 +75,7 @@ describe("hook context injection", () => {
       repo: "dayshape/dayshape",
       source: "user_correction",
       confidence: 0.9,
+      evidence: [{ type: "session_correction", session: "s0", timestamp: "2026-01-01T00:00:00.000Z", context: "x" }],
     });
     createMemory(db, {
       type: "review_pattern",
@@ -82,6 +84,7 @@ describe("hook context injection", () => {
       repo: "dayshape/dayshape",
       source: "user_correction",
       confidence: 0.9,
+      evidence: [{ type: "session_correction", session: "s0", timestamp: "2026-01-01T00:00:00.000Z", context: "x" }],
     });
 
     const prompt = [
@@ -118,6 +121,7 @@ describe("hook context injection", () => {
       repo: "edihasaj/recall",
       source: "user_correction",
       confidence: 0.9,
+      evidence: [{ type: "session_correction", session: "s0", timestamp: "2026-01-01T00:00:00.000Z", context: "x" }],
     });
 
     process.env.RECALL_HOOK_INJECT_PROMPT = "false";
@@ -157,6 +161,7 @@ describe("hook context injection", () => {
       repo: "dayshape/dayshape",
       source: "user_correction",
       confidence: 0.9,
+      evidence: [{ type: "session_correction", session: "s0", timestamp: "2026-01-01T00:00:00.000Z", context: "x" }],
     });
 
     const result = await handlePromptHook(
@@ -188,6 +193,7 @@ ${"Economic materialization details. ".repeat(100)}`,
       repo: "edihasaj/recall",
       source: "user_correction",
       confidence: 0.85,
+      evidence: [{ type: "session_correction", session: "s0", timestamp: "2026-01-01T00:00:00.000Z", context: "x" }],
     });
 
     const result = await handleSessionStartHook(
@@ -229,6 +235,7 @@ ${"Economic materialization details. ".repeat(100)}`,
       repo: "edihasaj/recall",
       source: "user_correction",
       confidence: 0.9,
+      evidence: [{ type: "session_correction", session: "s0", timestamp: "2026-01-01T00:00:00.000Z", context: "x" }],
     });
 
     process.env.RECALL_HOOK_INJECT_CONTEXT = "false";
@@ -256,6 +263,7 @@ ${"Economic materialization details. ".repeat(100)}`,
       repo: "edihasaj/recall",
       source: "user_correction",
       confidence: 0.9,
+      evidence: [{ type: "session_correction", session: "s0", timestamp: "2026-01-01T00:00:00.000Z", context: "x" }],
     });
 
     const result = await handlePromptHook(
@@ -279,6 +287,7 @@ ${"Economic materialization details. ".repeat(100)}`,
       repo: "edihasaj/recall",
       source: "user_correction",
       confidence: 0.9,
+      evidence: [{ type: "session_correction", session: "s0", timestamp: "2026-01-01T00:00:00.000Z", context: "x" }],
     });
 
     const result = await handleSessionStartHook(
@@ -330,6 +339,7 @@ ${"Economic materialization details. ".repeat(100)}`,
         repo: "edihasaj/recall",
         source: "user_correction",
         confidence: 0.9,
+        evidence: [{ type: "session_correction", session: "s0", timestamp: "2026-01-01T00:00:00.000Z", context: "x" }],
       });
     }
 
@@ -355,6 +365,7 @@ ${"Economic materialization details. ".repeat(100)}`,
       repo: "edihasaj/recall",
       source: "user_correction",
       confidence: 0.9,
+      evidence: [{ type: "session_correction", session: "s0", timestamp: "2026-01-01T00:00:00.000Z", context: "x" }],
     });
 
     const sessionId = "sess-dedup";

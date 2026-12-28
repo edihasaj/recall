@@ -48,6 +48,8 @@ export const EvidenceEntry = z.discriminatedUnion("type", [
     session: z.string(),
     timestamp: z.string(),
     context: z.string().optional(),
+    /** An agent or another program said this, not the user himself. */
+    reported_by_agent: z.boolean().optional(),
   }),
   z.object({
     type: z.literal("review_feedback"),

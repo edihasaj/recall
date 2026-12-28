@@ -82,6 +82,7 @@ export async function captureCorrectionFallback(
     recent_tool_calls: input.recent_tool_calls,
     force_semantic_capture: true,
     affects: input.affects,
+    reported_by_agent: source.startsWith("mcp"),
   });
   attachNote(db, ids, input.affects);
 

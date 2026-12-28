@@ -128,6 +128,11 @@ export async function executeSessionListHook(
     "/hook/session-list",
     input,
     opts,
+    // An old service does not know this route, but its SessionStart still
+    // gave its old three lines. Giving parts 2 to 4 anyway would leave the
+    // agent with the old text plus the new list, so give nothing instead.
+    // No service answering at all still builds the part below.
+    { session_id: input.session_id, repo: input.repo ?? null, transport: "daemon" },
   );
   if (daemonResult) return daemonResult;
   const result = await handleSessionListHook(input, {
@@ -164,6 +169,7 @@ async function postHookToDaemon<T>(
   path: string,
   body: unknown,
   opts: HookExecutionOptions,
+  unknownRouteResult?: T,
 ): Promise<T | null> {
   const origin = opts.daemonOrigin ?? DEFAULT_DAEMON_ORIGIN;
   const controller = new AbortController();
@@ -181,7 +187,7 @@ async function postHookToDaemon<T>(
     });
 
     if (response.status === 404 || response.status === 405) {
-      return null;
+      return unknownRouteResult ?? null;
     }
 
     if (!response.ok) {

@@ -55,8 +55,23 @@ const DESTRUCTIVE_VERB_RE =
 const HIGH_RISK_TARGET_RE =
   /\b(?:plugin|plugins|setting|settings|config|configs|configuration|file|files|folder|folders|directory|directories|memor(?:y|ies)|database|db|repo|repos|repository|branch|branches|commit|commits|history|backup|backups|secret|secrets|credential|credentials|key|keys|token|tokens)\b/i;
 
+// Risky whatever they are about, unless the sentence forbids them.
+const RISKY_ACTIONS = [
+  /\bforced?[\s-]?push/gi,
+  /\bpush(?:es|ed|ing)?\b[^\n]*?\s(?:--force\b|-f\b)/gi,
+  // Any order and spelling of the two switches: -rf, -fr, -r -f, --recursive --force.
+  /\brm\s+(?=(?:-\S+\s+)*-\S*r)(?=(?:-\S+\s+)*-\S*f)/gi,
+  /\bwithout\s+(?:\w+\s+){0,2}(?:asking|confirmation|confirming|approval|permission|review)\b/gi,
+];
+// The words right before it, up to the last break. "Never ask, force-push" and
+// "don't forget to force-push" forbid something else.
+const FORBIDDEN_RE =
+  /\b(?:never|do not|don['’]t|avoid)\b(?!\s+(?:\w+\s+)?(?:ask|wait|hesitat|bother|worr|stop|forget|fail)\w*)[^.,;:!?\n]*$/i;
+
 export function isDestructiveRisky(text: string): boolean {
-  return DESTRUCTIVE_VERB_RE.test(text) && HIGH_RISK_TARGET_RE.test(text);
+  if (DESTRUCTIVE_VERB_RE.test(text) && HIGH_RISK_TARGET_RE.test(text)) return true;
+  return RISKY_ACTIONS.some((action) => [...text.matchAll(action)]
+    .some(({ index }) => !FORBIDDEN_RE.test(text.slice(0, index))));
 }
 
 // A captured rule is "trigger-template-shaped" when it conditions an action on

@@ -1,5 +1,10 @@
 import { eq, and, sql } from "drizzle-orm";
-import { hasNonDurableProvenance, isGeneratedCaptureContext, isUmpSourceRecord } from "../capture/provenance.js";
+import {
+  EXPLICIT_CONFIRM_CONTEXT,
+  hasNonDurableProvenance,
+  isGeneratedCaptureContext,
+  isUmpSourceRecord,
+} from "../capture/provenance.js";
 import { isAgentAuthoredPrompt } from "../capture/agent-authored.js";
 import type { RecallDb } from "../db/client.js";
 import { memories } from "../db/schema.js";
@@ -187,8 +192,6 @@ export function rejectMemory(db: RecallDb, id: string, actor = "system"): boolea
   return true;
 }
 
-const EXPLICIT_CONFIRM_CONTEXT = "user explicitly confirmed";
-
 export function confirmMemory(db: RecallDb, id: string): boolean {
   return promoteMemory(db, id, "explicit_confirm", {
     type: "session_correction",
@@ -196,12 +199,6 @@ export function confirmMemory(db: RecallDb, id: string): boolean {
     timestamp: new Date().toISOString(),
     context: EXPLICIT_CONFIRM_CONTEXT,
   });
-}
-
-/** Somebody said yes to it, wherever it came from. */
-export function wasExplicitlyConfirmed(memory: MemoryItem): boolean {
-  return memory.evidence.some((entry) =>
-    entry.type === "session_correction" && entry.context === EXPLICIT_CONFIRM_CONTEXT);
 }
 
 export function reactivateMemory(
@@ -338,9 +335,11 @@ function hasEquivalentEvidence(
       if (entry.session !== next.session) return false;
       const existingContext = entry.context ?? "";
       const nextContext = next.context ?? "";
-      const existingIsNonUser = isAgentAuthoredPrompt(existingContext)
+      const existingIsNonUser = entry.reported_by_agent === true
+        || isAgentAuthoredPrompt(existingContext)
         || isGeneratedCaptureContext(existingContext);
-      const nextIsUserAuthored = !isAgentAuthoredPrompt(nextContext)
+      const nextIsUserAuthored = next.reported_by_agent !== true
+        && !isAgentAuthoredPrompt(nextContext)
         && !isGeneratedCaptureContext(nextContext);
       return !(existingIsNonUser && nextIsUserAuthored);
     }

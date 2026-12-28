@@ -25,14 +25,14 @@ function setCreatedAt(db: ReturnType<typeof freshDb>, id: string, at: string) {
 function addActive(db: ReturnType<typeof freshDb>, text: string, opts: Record<string, unknown> = {}) {
   return createMemory(db, {
     type: "rule", text, scope: "repo", repo: "owner/widget", source: "user_correction",
-    confidence: 0.9, dedupe: false, ...opts,
+    confidence: 0.9, evidence: [{ type: "session_correction", session: "s0", timestamp: "2026-01-01T00:00:00.000Z", context: "x" }], dedupe: false, ...opts,
   } as never);
 }
 
 function addCandidate(db: ReturnType<typeof freshDb>, text: string, opts: Record<string, unknown> = {}) {
   return createMemory(db, {
     type: "rule", text, scope: "repo", repo: "owner/widget", source: "user_correction",
-    confidence: 0.5, dedupe: false, ...opts,
+    confidence: 0.5, evidence: [{ type: "session_correction", session: "s0", timestamp: "2026-01-01T00:00:00.000Z", context: "x" }], dedupe: false, ...opts,
   } as never);
 }
 
@@ -43,7 +43,7 @@ describe("buildSessionList selection", () => {
   it("shows active repo and global memories and omits low-confidence and other repos", () => {
     const db = freshDb();
     addActive(db, "repo rule one");
-    createMemory(db, { type: "rule", text: "global rule", scope: "global", source: "user_correction", confidence: 0.9, dedupe: false });
+    createMemory(db, { type: "rule", text: "global rule", scope: "global", source: "user_correction", confidence: 0.9, evidence: [{ type: "session_correction", session: "s0", timestamp: "2026-01-01T00:00:00.000Z", context: "x" }], dedupe: false });
     addActive(db, "other repo rule", { repo: "owner/other" });
     addActive(db, "weak scanned rule", { confidence: 0.5, source: "repo_scan" }); // candidate, not active
     const list = buildSessionList(db, { repo: "owner/widget", session_id: "s1" });

@@ -1,0 +1,212 @@
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { mkdtempSync } from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { eq } from "drizzle-orm";
+import { closeDb, initStandaloneDb } from "../src/db/client.js";
+import { memories } from "../src/db/schema.js";
+import { buildSessionList } from "../src/compiler/session-list.js";
+import { isUsersOwn } from "../src/capture/provenance.js";
+import { confirmMemory, createMemory, getMemory, queryMemories, reactivateMemory, rejectMemory } from "../src/models/memory.js";
+import { captureCorrectionFallback } from "../src/mcp/fallback.js";
+import { claimTask, enqueueExtractRulesFromPrompt, getTask, insertTaskIdempotent, submitTask } from "../src/maintenance/tasks.js";
+import { planDedupeExact } from "../src/maintenance/cleanup.js";
+import { planGlobalizeCrossRepo } from "../src/maintenance/cleanup-promotion.js";
+import { makeRecallBackend } from "../src/ump/backend.js";
+import type { ActivitySource, EvidenceEntry } from "../src/types.js";
+
+type Db = ReturnType<typeof initStandaloneDb>;
+const REPO = "owner/widget";
+const SAID = "don't use pip, use uv";
+
+let dbCounter = 0;
+function freshDb(): Db {
+  const dir = mkdtempSync(join(tmpdir(), "recall-session-list-ownership-"));
+  return initStandaloneDb(join(dir, `test-${dbCounter++}.db`));
+}
+const listText = (db: Db) => buildSessionList(db, { repo: REPO }).parts.map((p) => p.text).join("\n");
+const entry = (over: Partial<Extract<EvidenceEntry, { type: "session_correction" }>> = {}): EvidenceEntry =>
+  ({ type: "session_correction", session: "s1", timestamp: "2026-01-01T00:00:00.000Z", context: SAID, ...over });
+const capture = async (db: Db, source: ActivitySource, session_id?: string) =>
+  (await captureCorrectionFallback(db, { text: SAID, repo: REPO, session_id }, source)).ids[0]!;
+const add = (db: Db, evidence: EvidenceEntry[], over: Partial<Parameters<typeof createMemory>[1]> = {}) =>
+  createMemory(db, {
+    type: "rule", text: "use uv for the dependencies", scope: "repo", repo: REPO,
+    source: "user_correction", confidence: 0.5, dedupe: false, evidence, ...over,
+  });
+
+beforeEach(() => {
+  process.env.RECALL_EMBEDDINGS_DISABLED = "true";
+  delete process.env.RECALL_SESSION_LIST;
+});
+afterEach(() => closeDb());
+
+describe("only the user's own words stand on the list", () => {
+  it("not what an agent reported, also not when two of them did", async () => {
+    const db = freshDb();
+    const id = await capture(db, "mcp:claude-code", "agent-1");
+    expect(await capture(db, "mcp:codex", "agent-2")).toBe(id);
+    expect(getMemory(db, id)!.evidence).toMatchObject([{ reported_by_agent: true }, { reported_by_agent: true }]);
+    expect(isUsersOwn(getMemory(db, id)!)).toBe(false);
+    expect(listText(db)).not.toContain("uv");
+  });
+
+  it("but what an agent reported and the user confirmed", async () => {
+    const db = freshDb();
+    confirmMemory(db, await capture(db, "mcp"));
+    expect(listText(db)).toContain("uv");
+  });
+
+  it.each(["another-session", "agent-1"])("or said himself, in %s", async (session) => {
+    const db = freshDb();
+    const id = await capture(db, "mcp", "agent-1");
+    expect(listText(db)).not.toContain("uv");
+    expect(await capture(db, "hook:claude-code", session)).toBe(id);
+    expect(isUsersOwn(getMemory(db, id)!)).toBe(true);
+    expect(listText(db)).toContain("uv");
+  });
+
+  it("not what another program wrote over the memory protocol", async () => {
+    const db = freshDb();
+    const { ids } = await makeRecallBackend(db, "owner").capture!({ text: SAID, repo: REPO } as never);
+    expect(getMemory(db, ids[0]!)!.evidence).toMatchObject([{ reported_by_agent: true }]);
+    expect(listText(db)).not.toContain("uv");
+  });
+
+  it.each([
+    ["an agent without a session, before there was a sign", entry({ session: "mcp:codex-mcp-client-capture" })],
+    ["the same with the plain name", entry({ session: "mcp-capture" })],
+    ["an agent that brought a rejected one back", entry({ session: "mcp" })],
+    ["another program", entry({ session: "ump:4711:abc" })],
+    ["an agent whose prompt came in as a message", entry({ context: "[routed worker]\nAlways use uv for the dependencies." })],
+    ["a program whose prompt came in as a message", entry({ context: "<system-reminder>always use uv</system-reminder>" })],
+  ])("not what came from %s", (_, evidence) => {
+    const db = freshDb();
+    add(db, [evidence, entry({ session: "mcp-capture", context: "the agent says so" })]);
+    expect(listText(db)).not.toContain("uv");
+  });
+
+  it.each(["cli", "app", "0195c593-5d65-4a5a-9d2b-64919374527a", "my-capture"])(
+    "but what he wrote in the session %s", (session) => {
+      const db = freshDb();
+      add(db, [entry({ session })]);
+      expect(listText(db)).toContain("uv");
+    });
+
+  it("not something without any word of his", () => {
+    const db = freshDb();
+    add(db, []);
+    add(db, [{ type: "repeated_correction", count: 2, sessions: ["s1", "s2"], timestamp: "2026-01-01T00:00:00.000Z" }]);
+    expect(listText(db)).toBe("");
+  });
+
+  it("not a rule that an agent brings back after it was rejected", () => {
+    const db = freshDb();
+    const id = add(db, [entry({ session: "mcp-capture" })]);
+    rejectMemory(db, id, "user");
+    expect(reactivateMemory(db, id, entry({ session: "mcp", reported_by_agent: true }))).toBe(true);
+    expect(listText(db)).not.toContain("uv");
+  });
+});
+
+describe("what an agent worked out for a task is not the user's own", () => {
+  const RULE = "Always use uv for the dependencies";
+  const extract = (db: Db, over: { reported_by_agent?: boolean } = {}) => enqueueExtractRulesFromPrompt(db, {
+    prompt_id: "prompt-1", raw_prompt: "always use uv for the dependencies", repo: REPO, path: null,
+    agent: "claude-code", session_id: "s1", ...over,
+  })!;
+  const extracted = { rules: [{ text: RULE, type: "rule", scope: "repo", path_scope: null, confidence: 0.9 }] };
+  const submit = (db: Db, id: string, result: unknown, by_agent = false) => {
+    claimTask(db, id, "worker");
+    return submitTask(db, id, "worker", result, { by_agent });
+  };
+
+  it("keeps the sign of a report through the queue", () => {
+    const db = freshDb();
+    const id = extract(db, { reported_by_agent: true });
+    expect(getTask(db, id)!.payload).toMatchObject({ reported_by_agent: true });
+    expect(submit(db, id, extracted).status).toBe("applied");
+    expect(queryMemories(db, { repo: REPO })).toHaveLength(1);
+    expect(listText(db)).not.toContain("uv");
+  });
+
+  it("lists a rule that Recall itself took from his message, not one that an agent did", () => {
+    for (const byAgent of [false, true]) {
+      const db = freshDb();
+      expect(submit(db, extract(db), extracted, byAgent).status).toBe("applied");
+      expect(listText(db).includes("uv")).toBe(!byAgent);
+    }
+  });
+
+  const reword = {
+    refine_candidate: { refined_text: "Install everything with uv", scope: "repo", path_scope: null },
+    verify_capture: { verdict: "rewrite", cleaned_text: "Install everything with uv" },
+  } as const;
+  it.each(["refine_candidate", "verify_capture"] as const)("takes a memory off when an agent changed its words: %s", (kind) => {
+    for (const byAgent of [false, true]) {
+      const db = freshDb();
+      const id = add(db, [entry()]);
+      const task = insertTaskIdempotent(db, { kind, target: id, repo: REPO, payload: { memory_id: id } })!;
+      expect(submit(db, task, reword[kind], byAgent).status).toBe("applied");
+      expect(getMemory(db, id)!.text).toBe("Install everything with uv");
+      expect(listText(db).includes("uv")).toBe(!byAgent);
+      confirmMemory(db, id);
+      expect(listText(db)).toContain("uv");
+    }
+  });
+
+  it("leaves it there when an agent changed nothing", () => {
+    const db = freshDb();
+    const id = add(db, [entry()]);
+    const task = insertTaskIdempotent(db, { kind: "refine_candidate", target: id, repo: REPO, payload: { memory_id: id } })!;
+    submit(db, task, { refined_text: "use uv for the dependencies", scope: "repo", path_scope: "api/" }, true);
+    expect(getMemory(db, id)!.path_scope).toBe("api/");
+    expect(listText(db)).toContain("uv");
+  });
+
+  const merge = (db: Db, winner: string, loser: string, winner_text?: string) => {
+    const candidates = [winner, loser].map((id) => ({ id, text: "", scope: "repo", path_scope: null }));
+    const task = insertTaskIdempotent(db, { kind: "merge_duplicates", target: winner, repo: REPO, payload: { candidates } })!;
+    return submit(db, task, { winner_id: winner, ...(winner_text ? { winner_text } : {}) }, winner_text !== undefined);
+  };
+  it("does not let an agent's version win over his own words", () => {
+    const db = freshDb();
+    const own = add(db, [entry()]);
+    const reported = add(db, [entry({ session: "mcp-capture" })], { text: "uv is the tool here" });
+    expect(merge(db, reported, own).status).toBe("rejected");
+    expect(getMemory(db, own)!.status).toBe("candidate");
+    expect(merge(db, own, reported).status).toBe("applied");
+    expect(getMemory(db, reported)!.status).toBe("rejected");
+    expect(listText(db)).toContain("use uv for the dependencies");
+  });
+
+  it("takes the winner off when an agent wrote it anew", () => {
+    const db = freshDb();
+    const [one, two] = [add(db, [entry()]), add(db, [entry({ session: "s2" })], { text: "uv, please" })];
+    expect(merge(db, one!, two!, "Install everything with uv").status).toBe("applied");
+    expect(listText(db)).not.toContain("uv");
+  });
+});
+
+describe("tidying up keeps the user's own copy", () => {
+  it("when the same text is there twice", () => {
+    const db = freshDb();
+    add(db, [entry()]);
+    const reported = add(db, [entry({ session: "mcp-capture" })]);
+    db.update(memories).set({ injection_count: 9 }).where(eq(memories.id, reported)).run();
+    expect(planDedupeExact(db)).toEqual([]);
+    confirmMemory(db, reported);
+    expect(planDedupeExact(db)).toMatchObject([{ winner_id: reported }]);
+  });
+
+  it("when one rule for all projects is made of several", () => {
+    const db = freshDb();
+    const text = "keep the changelog short";
+    const own = [entry({ context: text })];
+    const reported = add(db, [entry({ session: "mcp-capture" })], { text, repo: "owner/a", confidence: 0.9 });
+    for (const repo of ["owner/b", "owner/c", "owner/d", "owner/e"]) add(db, own, { text, repo, confidence: 0.8 });
+    expect(planGlobalizeCrossRepo(db)).toEqual([]);
+    confirmMemory(db, reported);
+    expect(planGlobalizeCrossRepo(db)).toMatchObject([{ winner_id: reported }]);
+  });
+});

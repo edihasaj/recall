@@ -1,7 +1,7 @@
 import type { RecallDb } from "../db/client.js";
 import type { MemoryItem } from "../types.js";
-import { queryMemories, wasExplicitlyConfirmed } from "../models/memory.js";
-import { hasNonDurableProvenance } from "../capture/provenance.js";
+import { queryMemories } from "../models/memory.js";
+import { hasNonDurableProvenance, isUsersOwn } from "../capture/provenance.js";
 import { isHighRiskRule } from "../capture/correction.js";
 import { memoryRepoAliases } from "../repo/aliases.js";
 import { getRepoQualityProfile } from "../repo/quality.js";
@@ -58,7 +58,8 @@ interface ListedMemory {
   line: string;
 }
 
-type Group = "confirmed" | "waiting";
+export type SessionListGroup = "confirmed" | "waiting";
+type Group = SessionListGroup;
 type PackedPart = Record<Group, ListedMemory[]> & { chars: number };
 
 const HEADINGS: Record<Group, string> = {
@@ -73,42 +74,50 @@ export function buildSessionList(
   const mode = req.mode ?? "all";
   if (mode === "off") return { repo: req.repo, parts: [], omitted_count: 0 };
 
-  const confirmed = dedupeMemoriesForInjection(selectConfirmed(db, req.repo, req.session_id));
+  const threshold = getRepoQualityProfile(db, req.repo).compile_confidence_threshold;
+  const confirmed = dedupeMemoriesForInjection(memoriesHere(db, req, "confirmed", threshold));
   // What is confirmed does not stand there once more as said only once.
   const waiting = mode === "confirmed"
     ? []
-    : dedupeMemoriesForInjection([...confirmed, ...selectWaiting(db, req.repo, req.session_id)]).slice(confirmed.length);
+    : dedupeMemoriesForInjection([...confirmed, ...memoriesHere(db, req, "waiting", threshold)]).slice(confirmed.length);
 
   return { repo: req.repo, ...packSessionList(req.repo, confirmed.map(toListedMemory), waiting.map(toListedMemory)) };
 }
 
-/** A line found in the project's files, or learned from a failed command, is active too. Nobody said it, so somebody has to have confirmed it. */
-function selectConfirmed(db: RecallDb, repo: string, sessionId?: string): MemoryItem[] {
-  const threshold = getRepoQualityProfile(db, repo).compile_confidence_threshold;
-  return memoriesHere(db, repo, "active", sessionId)
-    .filter((m) => m.source === "user_correction" || wasExplicitlyConfirmed(m))
-    .filter((m) => m.confidence + CONFIDENCE_EPSILON >= threshold);
+/**
+ * Where a memory stands on the list, or null. The pruner asks the same: what
+ * stands there is not put away because no message matched it.
+ */
+export function sessionListGroup(memory: MemoryItem, compileThreshold: number): SessionListGroup | null {
+  if (!isUsersOwn(memory) || hasNonDurableProvenance(memory)) return null;
+  if (memory.status === "active") {
+    // Other ones were switched off because nothing matched them. A command was, because nobody follows it.
+    const isUnused = memory.type === "command" && !memory.auto_inject;
+    return !isUnused && memory.confidence + CONFIDENCE_EPSILON >= compileThreshold ? "confirmed" : null;
+  }
+  return memory.status === "candidate"
+    && memory.auto_inject
+    && memory.capture_context?.scope_unresolved !== true
+    && !isHighRiskRule(memory.text)
+    ? "waiting"
+    : null;
 }
 
-function selectWaiting(db: RecallDb, repo: string, sessionId?: string): MemoryItem[] {
-  return memoriesHere(db, repo, "candidate", sessionId)
-    .filter((m) => m.source === "user_correction")
-    .filter((m) => !isHighRiskRule(m.text))
-    .filter((m) => m.capture_context?.scope_unresolved !== true);
-}
-
-/** What holds in this project, everywhere, or in this session. Not what no person said, or what was meant for one task. */
+/** What holds in this project, everywhere, or in this session. */
 function memoriesHere(
   db: RecallDb,
-  repo: string,
-  status: "active" | "candidate",
-  sessionId?: string,
+  req: { repo: string; session_id?: string },
+  group: SessionListGroup,
+  compileThreshold: number,
 ): MemoryItem[] {
-  const ofProject = memoryRepoAliases(db, repo).flatMap((alias) =>
-    queryMemories(db, { repo: alias, status, auto_inject: true }));
-  const everywhere = queryMemories(db, { scope: "global", status, auto_inject: true });
-  const lasting = dedupeById([...ofProject, ...everywhere]).filter((m) => !hasNonDurableProvenance(m));
-  return oldestFirst(filterSessionScoped(lasting, sessionId));
+  const which = group === "confirmed"
+    ? { status: "active" as const }
+    : { status: "candidate" as const, auto_inject: true };
+  const ofProject = memoryRepoAliases(db, req.repo).flatMap((alias) =>
+    queryMemories(db, { repo: alias, ...which }));
+  const everywhere = queryMemories(db, { scope: "global", ...which });
+  return oldestFirst(filterSessionScoped(dedupeById([...ofProject, ...everywhere]), req.session_id)
+    .filter((memory) => sessionListGroup(memory, compileThreshold) === group));
 }
 
 /** The confirmed ones first. When not everything fits, the newest of each group stay. */

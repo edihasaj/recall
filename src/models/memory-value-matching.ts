@@ -1,7 +1,7 @@
 import type { RecallDb } from "../db/client.js";
 import type { ActivitySource, MemoryItem } from "../types.js";
 import { queryMemories, promoteMemory } from "./memory.js";
-import { memoriesGivenInSession } from "./session-list-delivery.js";
+import { listInjectedMemoryIdsForSession } from "./memory-injections.js";
 import { textMatchScore } from "../text/match.js";
 import {
   cosineSimilarity,
@@ -30,7 +30,7 @@ export function detectAndRecordRetrievalMisses(
 ): RetrievalMissResult[] {
   if (input.correction_texts.length === 0) return [];
 
-  const injected = memoriesGivenInSession(db, input.session_id);
+  const injected = listInjectedMemoryIdsForSession(db, input.session_id);
   const candidates = candidateMemoriesForMissDetection(db, input.repo ?? null);
   const out: RetrievalMissResult[] = [];
 
@@ -116,7 +116,7 @@ export async function detectAndRecordRetrievalMissesSemantic(
 ): Promise<RetrievalMissResult[]> {
   if (input.correction_texts.length === 0) return [];
 
-  const injected = memoriesGivenInSession(db, input.session_id);
+  const injected = listInjectedMemoryIdsForSession(db, input.session_id);
   const candidates = candidateMemoriesForMissDetection(db, input.repo ?? null);
   const out: RetrievalMissResult[] = [];
 

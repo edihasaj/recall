@@ -50,6 +50,7 @@ export async function runReliabilityCanary(
       repo,
       source: "user_correction",
       confidence: 0.99,
+      evidence: [{ type: "session_correction", session: sessionId, timestamp: new Date().toISOString(), context: "canary" }],
     });
 
     if (realEmbeddings) {

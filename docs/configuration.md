@@ -26,11 +26,30 @@ run would add files to `Recall.app` and invalidate its code signature.
 
 Once `recall setup --yes` has installed hooks for supported detected runtimes, an agent gets three things:
 
-1. **At `SessionStart`, the whole list** of what you told agents about this project and about working with you: one memory per line, the oldest first. Confirmed ones stand under `Confirmed:`. Corrections you made only once follow under their own heading, which says that they are no permission for anything; of these, destructive ones and those with an unclear scope are left out. Whatever a program wrote or was meant for one task only is not on the list. Neither is what Recall found by itself, in the files of the project, in a review or after a failed command, unless you confirmed it. The search with each message still brings such lines back. Because some agents cut the text of one hook at 10,000 characters, the list comes in up to four parts of at most 9,000 characters, each from its own hook. That is about 9,000 tokens at most. When more memories fit the project, the oldest unconfirmed ones are left out first, then the oldest confirmed ones, and the last line says how many.
+1. **At `SessionStart`, the whole list** of what you told agents about this project and about working with you: one memory per line, the oldest first. Confirmed ones stand under `Confirmed:`. Corrections you made only once follow under their own heading, which says that they are no permission for anything. Some agents cut the text of one hook at 10,000 characters, so the list comes in up to four parts of at most 9,000 characters, each from its own hook. That is about 9,000 tokens at most. When more memories fit the project, the oldest unconfirmed ones are left out first, then the oldest confirmed ones, and the last line says how many. Other notices of Recall come behind the first part, and only when they fit whole.
 2. **With each `UserPromptSubmit`, one reminder** to go through that list (about 25 tokens). A note at the start of a session is soon forgotten after other work. The reminder needs no search and comes only when the session really got a list.
 3. **With each `UserPromptSubmit`, new matches** for that message. Hybrid retrieval scores the prompt against repo memory and gives only what is above the relevance floor and was not given in this session before. For attachment-heavy prompts, Recall distills the short leading request into content-bearing terms, excluding issue IDs and URLs, instead of allowing an appended PR body, issue description, or transcript to dilute retrieval.
 
 After `clear` and `compact` the list comes again. A resumed session gets only the parts that it was not given before. Being on the list is no evidence: it neither confirms nor weakens a memory, and it does not count in the usage numbers. After an update, run `recall setup` again, so that the hooks for the other parts are installed; `recall doctor` says when they are missing. Codex runs a new hook only after you reviewed it in `/hooks`. Until then an agent there gets the first part.
+
+### What stands on the list
+
+Only your own words do:
+
+| What Recall saved | On the list |
+| --- | --- |
+| You said it, and it was repeated or confirmed | Under `Confirmed:`, also when no message matched it for 90 days |
+| You said it once | Under the second heading, for 60 days. A repeat or a confirmation moves it up |
+| You said it once, but it is risky or its scope is unclear | Only once you confirm it. Risky is what deletes something, a forced push, `rm -rf`, acting without asking, and "when I say X, do Y" |
+| An agent reported it over MCP or the memory protocol, or changed your words | Only once you say it in a message or confirm it |
+| Recall found it in the files of the project, in a review or after a failed command | Only once you confirm it |
+| A command that nobody followed, so that Recall stopped giving it | No |
+| A program wrote it, or it was meant for one task | No |
+
+A confirmation counts as yours when an agent passes it on with the MCP tool
+`confirm`. What an agent reported and what Recall found by itself still comes with a
+message that matches it, and in the answer to a query. In the Mac App Store edition,
+what you type into the app counts as your words.
 
 Recall distinguishes live-task constraints from durable rules. Phrases such as
 `do not commit/push` normally apply to the current task, while habitual

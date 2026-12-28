@@ -1162,8 +1162,11 @@ describe("archived memories and explicit queries", () => {
       .where(eq(memories.id, id))
       .run();
 
-    // The stale-archiver retires it from ambient injection after long disuse.
+    // The stale-archiver retires it from ambient injection after long disuse
+    // when the list is off; with the list on, a confirmed memory is kept.
+    process.env.RECALL_SESSION_LIST = "off";
     pruneMemories(db, { stale_days: 90 });
+    delete process.env.RECALL_SESSION_LIST;
     expect(getMemory(db, id)!.auto_inject).toBe(false);
 
     // Ambient (query-less) compile leaves it out — that is the whole point of

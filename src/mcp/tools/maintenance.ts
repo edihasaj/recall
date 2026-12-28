@@ -91,7 +91,7 @@ export function registerMaintenanceTools({ db, tool }: ToolContext): void {
       result: z.record(z.string(), z.unknown()).describe("Result payload. Shape depends on task kind; see payload for expectations."),
     },
     async ({ task_id, agent, result }) => {
-      const outcome = submitTask(db, task_id, agent, result);
+      const outcome = submitTask(db, task_id, agent, result, { by_agent: true });
       return {
         content: [
           { type: "text" as const, text: JSON.stringify(outcome, null, 2) },

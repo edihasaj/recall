@@ -2,10 +2,10 @@ import { eq } from "drizzle-orm";
 import type { RecallDb } from "../db/client.js";
 import { memories } from "../db/schema.js";
 import { getMemory, setMemoryNote } from "../models/memory.js";
-import { isUmpSourceRecord } from "../capture/provenance.js";
+import { asReports, isUmpSourceRecord, isUsersOwn } from "../capture/provenance.js";
 import { recordAuditWithSnapshot } from "../audit/trail.js";
 import { queueMemoryEmbeddingSync } from "../embeddings/embeddings.js";
-import type { MaintenanceTask } from "../types.js";
+import type { MaintenanceTask, MemoryItem } from "../types.js";
 import type {
   RefineCandidateResult,
   NoteMemoryResult,
@@ -15,10 +15,16 @@ import type {
 import { ApplyError } from "./appliers-types.js";
 import type { ApplyOutcome } from "./appliers-types.js";
 
+/** The new text, and whose words it is. */
+function reworded(before: MemoryItem, text: string, byAgent: boolean): { text: string; evidence?: any } {
+  return byAgent && text !== before.text ? { text, evidence: asReports(before.evidence) } : { text };
+}
+
 export function applyRefineCandidate(
   db: RecallDb,
   task: MaintenanceTask,
   result: RefineCandidateResult,
+  byAgent = false,
 ): ApplyOutcome {
   const memoryId = (task.payload as { memory_id?: string }).memory_id;
   if (!memoryId) throw new ApplyError("payload missing memory_id", "invalid-state");
@@ -45,7 +51,7 @@ export function applyRefineCandidate(
   const now = new Date().toISOString();
   db.update(memories)
     .set({
-      text: result.refined_text,
+      ...reworded(before, result.refined_text, byAgent),
       scope: result.scope,
       path_scope: newPathScope,
       updated_at: now,
@@ -84,6 +90,7 @@ export function applyVerifyCapture(
   db: RecallDb,
   task: MaintenanceTask,
   result: VerifyCaptureResult,
+  byAgent = false,
 ): ApplyOutcome {
   const memoryId = (task.payload as { memory_id?: string }).memory_id;
   if (!memoryId) throw new ApplyError("payload missing memory_id", "invalid-state");
@@ -118,7 +125,7 @@ export function applyVerifyCapture(
   const now = new Date().toISOString();
   db.update(memories)
     .set({
-      text: newText,
+      ...reworded(before, newText, byAgent),
       scope: newScope,
       path_scope: newPathScope,
       updated_at: now,
@@ -190,6 +197,7 @@ export function applyMergeDuplicates(
   db: RecallDb,
   task: MaintenanceTask,
   result: MergeDuplicatesResult,
+  byAgent = false,
 ): ApplyOutcome {
   const payload = task.payload as { candidates?: MergeCandidate[] };
   const candidates = payload.candidates ?? [];
@@ -210,6 +218,13 @@ export function applyMergeDuplicates(
   if (isUmpSourceRecord(winner)) {
     throw new ApplyError(`winner ${winnerId} is a UMP source record`, "invalid-state");
   }
+  // The user's own words do not give way to what an agent made of them.
+  if (!isUsersOwn(winner) && candidates.some(({ id }) => {
+    const other = getMemory(db, id);
+    return other && other.status !== "rejected" && isUsersOwn(other);
+  })) {
+    throw new ApplyError(`winner ${winnerId} is not what the user said`, "invalid-state");
+  }
 
   const now = new Date().toISOString();
   const changed: string[] = [];
@@ -229,7 +244,7 @@ export function applyMergeDuplicates(
   if (winnerChanged) {
     db.update(memories)
       .set({
-        text: nextText,
+        ...reworded(winner, nextText, byAgent),
         scope: nextScope as any,
         path_scope: nextPathScope,
         updated_at: now,
