@@ -16,7 +16,7 @@ import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import type { RecallDb } from "../db/client.js";
 import { callLlm, type LlmProvider } from "../llm/client.js";
-import { hasProviderConfigured } from "../credentials/keychain.js";
+import { resolveLlmProvider } from "../credentials/keychain.js";
 import {
   atomicWriteUtf8File,
   readUtf8FileIfExists,
@@ -29,16 +29,12 @@ const HYDE_SYSTEM_PROMPT =
   "produce a sentence in the format of a likely answer using neutral placeholders. " +
   "Output only the sentence.";
 
+/** Longest wait for a hypothetical answer before the query goes on without it. */
+const HYDE_TIMEOUT_MS = 8_000;
 const MEMORY_CACHE_MAX = 512;
 const memoryCache = new Map<string, string>();
 let diskCacheLoaded = false;
 let diskCache: Record<string, string> = {};
-
-function resolveProvider(): LlmProvider | null {
-  const order: LlmProvider[] = ["anthropic", "azure-openai", "openai"];
-  for (const p of order) if (hasProviderConfigured(p)) return p;
-  return null;
-}
 
 function defaultModel(provider: LlmProvider): string {
   if (provider === "anthropic") return "claude-haiku-5-5";
@@ -105,7 +101,7 @@ export async function generateHydeText(
   if (process.env.RECALL_HYDE !== "true") return null;
   if (!isHydeCandidate(query)) return null;
 
-  const provider = resolveProvider();
+  const provider = resolveLlmProvider();
   if (!provider) return null;
   const model =
     process.env.RECALL_HYDE_MODEL ?? defaultModel(provider);
@@ -128,6 +124,8 @@ export async function generateHydeText(
       max_output_tokens: 96,
       temperature: 0,
       task_kind: "hyde",
+      // A query waits for this answer; the own model call ends at the limit.
+      timeout_ms: HYDE_TIMEOUT_MS,
     });
     const text = result.text.trim();
     if (text.length === 0) return null;

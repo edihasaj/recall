@@ -17,6 +17,21 @@
 - A rule that asks for a forced push, for `rm -rf` or for acting without asking now
   waits for your confirmation, like other destructive rules. One that forbids it does
   not.
+- Recall now works with a model of your own. Set a server that speaks the
+  OpenAI chat format (Ollama, LM Studio, vLLM, SGLang, llama.cpp) with
+  `recall maintenance credentials set own --url http://127.0.0.1:11434/v1 --model my-model`
+  or `RECALL_OWN_LLM_URL` / `RECALL_OWN_LLM_MODEL`. It is tried first, costs 0,
+  and capture sends what you type to it without the signal-word pre-screen.
+  With a server on your own computer or network, nothing leaves it. Plain `http`
+  is allowed only for this computer or a private network. Optional `RECALL_OWN_LLM_BODY`
+  and `RECALL_OWN_LLM_ANSWER_START` settings cover models that think first.
+  `recall doctor` reports whether the server answered and exits with 1 when it
+  cannot be reached or refuses the key.
+- Own model: a server that is away is retried after 15 minutes, and a message it
+  refuses waits a day, so one bad message does not block the others. A message
+  queued for your own model waits for it up to 14 days, is not dropped while the
+  server is away, is never sent to another provider, and is not shown to other
+  agents. A Keychain entry wins over the variables.
 - `recall explain "part of a sentence"` says what became of something you told an
   agent: saved, repeated, not saved and why, or waiting for a model. It names the
   memory and its state now, also when it was merged into another one or deleted,

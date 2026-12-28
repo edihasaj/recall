@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import Database from "better-sqlite3";
+import { LLM_PROVIDER_ORDER, hasProviderConfigured, ownConfigIssue, resolveLlmProvider } from "../credentials/keychain.js";
 import type { CleanupHealth, DispatcherHealth } from "./report-types.js";
 
 export function readDispatcherHealth(dbPath: string): DispatcherHealth | null {
@@ -12,17 +13,8 @@ export function readDispatcherHealth(dbPath: string): DispatcherHealth | null {
     ).all() as Array<{ name: string }>;
     const names = new Set(tables.map((t) => t.name));
 
-    let providers: string[] = [];
-    try {
-      // Probe synchronously without importing the keychain module (which would
-      // pull node-keychain into the read-only doctor path).
-      const { hasProviderConfigured } = require("../credentials/keychain.js");
-      providers = ["anthropic", "azure-openai", "openai"].filter((p) =>
-        hasProviderConfigured(p),
-      );
-    } catch {
-      providers = [];
-    }
+    const ownIssue = ownConfigIssue();
+    const providers = LLM_PROVIDER_ORDER.filter(hasProviderConfigured);
 
     const pending: Record<string, number> = {};
     if (names.has("memory_maintenance_tasks")) {
@@ -46,6 +38,9 @@ export function readDispatcherHealth(dbPath: string): DispatcherHealth | null {
 
     return {
       providers_configured: providers,
+      selected_provider: resolveLlmProvider(),
+      own_issue: ownIssue,
+      own_server: providers.includes("own") ? null : undefined,
       pending_tasks: pending,
       last_dispatch_at: lastAt,
       last_dispatch_outcome: lastOk,

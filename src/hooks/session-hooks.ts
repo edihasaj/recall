@@ -14,7 +14,7 @@ import {
   endSessionLifecycle,
   startSessionLifecycle,
 } from "../session/lifecycle.js";
-import { peekTasks } from "../maintenance/tasks.js";
+import { peekAgentTasks } from "../maintenance/tasks.js";
 import { compileContext, compileContextHybrid } from "../compiler/context.js";
 import {
   buildSessionList,
@@ -183,7 +183,7 @@ function collectMaintenanceBacklog(
 ): MaintenanceBacklogSurface | undefined {
   if (process.env.RECALL_MAINTENANCE_SURFACE_ON_START !== "true") return undefined;
 
-  const tasks = peekTasks(db, { repo: repo ?? undefined, limit: 10 });
+  const tasks = peekAgentTasks(db, { repo: repo ?? undefined, limit: 10 });
   if (tasks.length === 0) return undefined;
 
   const by_kind: Record<string, number> = {};

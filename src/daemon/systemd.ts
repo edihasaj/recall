@@ -286,18 +286,28 @@ export function parseSystemdEnvironment(raw: string): Record<string, string> {
   return environment;
 }
 
-function escapeSystemdValue(value: string): string {
+const SYSTEMD_ESCAPES: Record<string, string> = {
+  "\\": "\\\\",
+  '"': '\\"',
+  "\n": "\\n",
+  "\r": "\\r",
+  "\t": "\\t",
+};
+
+/** A line break must not split the unit file, so it is written as \n like any C escape. */
+export function escapeSystemdValue(value: string): string {
   return value
-    .replaceAll("\\", "\\\\")
-    .replaceAll('"', '\\"')
+    .replace(/[\\"\n\r\t]/g, (char) => SYSTEMD_ESCAPES[char])
     .replaceAll("%", "%%");
 }
 
-function unescapeSystemdValue(value: string): string {
-  return value
-    .replaceAll("%%", "%")
-    .replaceAll('\\"', '"')
-    .replaceAll("\\\\", "\\");
+const SYSTEMD_UNESCAPES: Record<string, string> = { "\\": "\\", '"': '"', n: "\n", r: "\r", t: "\t" };
+
+/** One pass, so that an escaped backslash followed by n stays two characters. */
+export function unescapeSystemdValue(value: string): string {
+  return value.replace(/%%|\\([\\"nrt])/g, (_match, char: string | undefined) => (
+    char === undefined ? "%" : SYSTEMD_UNESCAPES[char]
+  ));
 }
 
 function systemctl(args: string[]) {
