@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { eq } from "drizzle-orm";
 import { closeDb, initStandaloneDb } from "../src/db/client.js";
-import { createMemory } from "../src/models/memory.js";
+import { confirmMemory, createMemory } from "../src/models/memory.js";
 import { memories } from "../src/db/schema.js";
 import {
   buildSessionList,
@@ -159,6 +159,27 @@ describe("buildSessionList selection", () => {
     expect(text).not.toContain("scanned waiting rule");
     expect(text).not.toContain("unresolved waiting rule");
     expect(text).not.toContain("hidden waiting rule");
+  });
+
+  it.each(["repo_scan", "config_parse", "tool_outcome", "user_reported_review"])(
+    "lists an active %s memory only after somebody confirmed it", (source) => {
+      const db = freshDb();
+      addActive(db, "said by the user");
+      const found = addActive(db, "found by Recall", { source });
+      const text = () => buildSessionList(db, { repo: "owner/widget" }).parts[0]!.text;
+      expect(text()).toContain("said by the user");
+      expect(text()).not.toContain("found by Recall");
+      confirmMemory(db, found);
+      expect(text()).toContain("found by Recall");
+    });
+
+  it("lists what was confirmed also when it is high-risk or its scope was unclear", () => {
+    const db = freshDb();
+    addActive(db, "never delete history without backup");
+    addActive(db, "holds everywhere", { scope: "global", repo: undefined, capture_context: { scope_unresolved: true } });
+    const text = buildSessionList(db, { repo: "owner/widget" }).parts[0]!.text;
+    expect(text).toContain("never delete history without backup");
+    expect(text).toContain("holds everywhere");
   });
 
   it("leaves out what no person said and what was meant for one task, confirmed or not", () => {

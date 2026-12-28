@@ -187,13 +187,21 @@ export function rejectMemory(db: RecallDb, id: string, actor = "system"): boolea
   return true;
 }
 
+const EXPLICIT_CONFIRM_CONTEXT = "user explicitly confirmed";
+
 export function confirmMemory(db: RecallDb, id: string): boolean {
   return promoteMemory(db, id, "explicit_confirm", {
     type: "session_correction",
     session: "cli",
     timestamp: new Date().toISOString(),
-    context: "user explicitly confirmed",
+    context: EXPLICIT_CONFIRM_CONTEXT,
   });
+}
+
+/** Somebody said yes to it, wherever it came from. */
+export function wasExplicitlyConfirmed(memory: MemoryItem): boolean {
+  return memory.evidence.some((entry) =>
+    entry.type === "session_correction" && entry.context === EXPLICIT_CONFIRM_CONTEXT);
 }
 
 export function reactivateMemory(

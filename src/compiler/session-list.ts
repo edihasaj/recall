@@ -1,6 +1,6 @@
 import type { RecallDb } from "../db/client.js";
 import type { MemoryItem } from "../types.js";
-import { queryMemories } from "../models/memory.js";
+import { queryMemories, wasExplicitlyConfirmed } from "../models/memory.js";
 import { hasNonDurableProvenance } from "../capture/provenance.js";
 import { isHighRiskRule } from "../capture/correction.js";
 import { memoryRepoAliases } from "../repo/aliases.js";
@@ -82,9 +82,11 @@ export function buildSessionList(
   return { repo: req.repo, ...packSessionList(req.repo, confirmed.map(toListedMemory), waiting.map(toListedMemory)) };
 }
 
+/** A line found in the project's files, or learned from a failed command, is active too. Nobody said it, so somebody has to have confirmed it. */
 function selectConfirmed(db: RecallDb, repo: string, sessionId?: string): MemoryItem[] {
   const threshold = getRepoQualityProfile(db, repo).compile_confidence_threshold;
   return memoriesHere(db, repo, "active", sessionId)
+    .filter((m) => m.source === "user_correction" || wasExplicitlyConfirmed(m))
     .filter((m) => m.confidence + CONFIDENCE_EPSILON >= threshold);
 }
 

@@ -186,7 +186,7 @@ ${"Economic materialization details. ".repeat(100)}`,
       text: "pnpm test runs vitest",
       scope: "repo",
       repo: "edihasaj/recall",
-      source: "repo_scan",
+      source: "user_correction",
       confidence: 0.85,
     });
 
@@ -201,6 +201,23 @@ ${"Economic materialization details. ".repeat(100)}`,
 
     expect(result.injection).toBeDefined();
     expect(result.injection!.text).toContain("pnpm test");
+  });
+
+  it("brings a line that Recall found by itself with a fitting message, not at the start", async () => {
+    const db = freshDb();
+    createMemory(db, {
+      type: "command",
+      text: "pnpm test runs vitest",
+      scope: "repo",
+      repo: "edihasaj/recall",
+      source: "repo_scan",
+      confidence: 0.85,
+    });
+    const session = { session_id: "sess-found", agent: "claude-code", repo: "edihasaj/recall" } as const;
+
+    expect((await handleSessionStartHook(session, { db })).injection).toBeUndefined();
+    const asked = await handlePromptHook({ ...session, text: "does pnpm test run vitest here" }, { db });
+    expect(asked.injection?.text).toContain("pnpm test runs vitest");
   });
 
   it("respects RECALL_HOOK_INJECT_CONTEXT=false on session-start", async () => {
