@@ -209,7 +209,7 @@ Consequences worth knowing:
 
 ## Capture path (LLM-primary)
 
-When a user prompt arrives on `UserPromptSubmit`, Recall has to decide whether anything in it is a durable rule worth saving. There are two paths, and the right one is picked automatically.
+When a user prompt arrives on `UserPromptSubmit`, Recall has to decide whether anything in it is worth saving: a durable rule, or a fact that still matters weeks from now (who owns something, where it runs, a name, a limit, a deadline, a decision and its reason). There are two paths, and the right one is picked automatically.
 
 ### Path A — LLM-primary (default when a provider is configured)
 
@@ -226,7 +226,7 @@ The hook does **not** try to extract rules with regex. Instead:
    skipped — no LLM call, no cost.
 2. Prompts that pass the screen enqueue an `extract_rules_from_prompt` task (priority 14, top of queue).
 3. The hook calls `POST /dispatch/wake` on the local daemon (debounced 3 s) so the dispatcher fires within seconds instead of waiting for its scheduled tick.
-4. The LLM extracts zero or more durable rules from the prompt, in any language, and returns one canonical English sentence per rule with confidence and scope. Empty list is a valid answer ("nothing worth saving here").
+4. The LLM extracts zero or more durable rules and lasting facts from the prompt, in any language, and returns one canonical English sentence for each with confidence and scope. How things are at this moment, guesses and plans that are not decided are left out. Empty list is a valid answer ("nothing worth saving here").
 5. The applier creates one candidate memory per rule with semantic dedup against existing same-repo memories. A similar memory counts as a duplicate only when the new rule restates it: if the rule endorses a host, account, path or tool that the match excludes (or the reverse), it becomes a separate candidate, and a contradiction is recorded for `recall contradictions` review. Duplicate hook deliveries for the same prompt share one extraction task, and near-identical high-risk candidates are deduped even when the LLM varies the rule type. Promotion still flows through repetition or explicit confirm — the LLM judges, never auto-activates.
 6. History snippets can supplement prompt-time memory only when they have a lexical match or clear vector relevance. Weak semantic matches are dropped so stale summaries do not steer unrelated turns.
 7. Strong normalized lexical matches remain eligible when embeddings are
