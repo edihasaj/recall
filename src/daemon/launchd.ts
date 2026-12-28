@@ -9,8 +9,11 @@ import {
   launchdPlistIdentity,
 } from "./macos-app-identity.js";
 import {
+  readDaemonPassthroughEnvironment,
   readDaemonProviderEnvironment,
+  resolveDaemonPassthroughEnvironment,
   resolveDaemonProviderEnvironment,
+  type DaemonPassthroughEnvironment,
   type DaemonProviderEnvironment,
 } from "./provider-env.js";
 
@@ -216,6 +219,10 @@ function resolveConfig(
       process.env,
       installed?.providerEnvironment,
     ),
+    passthroughEnvironment: resolveDaemonPassthroughEnvironment(
+      process.env,
+      installed?.passthroughEnvironment,
+    ),
     installed,
   };
 }
@@ -232,6 +239,7 @@ function renderPlist(cfg: ReturnType<typeof resolveConfig>): string {
     ...(cfg.embeddingDims ? { RECALL_EMBEDDING_DIMS: cfg.embeddingDims } : {}),
     ...(cfg.embeddingsDisabled ? { RECALL_EMBEDDINGS_DISABLED: cfg.embeddingsDisabled } : {}),
     ...cfg.providerEnvironment,
+    ...cfg.passthroughEnvironment,
   };
   const environmentXml = Object.entries(env)
     .map(([key, value]) => `    <key>${escapeXml(key)}</key>
@@ -370,6 +378,7 @@ function readInstalledConfig(plistPath: string): {
       embeddingDims?: string;
       embeddingsDisabled?: string;
       providerEnvironment?: DaemonProviderEnvironment;
+      passthroughEnvironment?: DaemonPassthroughEnvironment;
       stdoutPath?: string;
       stderrPath?: string;
       associatedBundleIdentifiers: unknown;
@@ -398,6 +407,9 @@ function readInstalledConfig(plistPath: string): {
       embeddingDims: parsed?.EnvironmentVariables?.RECALL_EMBEDDING_DIMS,
       embeddingsDisabled: parsed?.EnvironmentVariables?.RECALL_EMBEDDINGS_DISABLED,
       providerEnvironment: readDaemonProviderEnvironment(
+        parsed?.EnvironmentVariables ?? {},
+      ),
+      passthroughEnvironment: readDaemonPassthroughEnvironment(
         parsed?.EnvironmentVariables ?? {},
       ),
       stdoutPath: parsed?.StandardOutPath,

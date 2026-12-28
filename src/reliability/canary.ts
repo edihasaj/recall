@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { initStandaloneDb } from "../db/client.js";
 import { createMemory } from "../models/memory.js";
+import { memoriesGivenInSession } from "../models/session-list-delivery.js";
 import {
   handleAssistantCompletionHook,
   handleSessionEndHook,
@@ -64,7 +65,12 @@ export async function runReliabilityCanary(
       checks.semantic_retrieval = semantic.some((match) => match.memory.id === memoryId);
     }
 
-    const start = await handleSessionStartHook({ session_id: sessionId, agent: "canary", repo }, { db });
+    const listed = await handleSessionStartHook({ session_id: `${sessionId}-list`, agent: "canary", repo }, { db, session_list: "all" });
+    checks.list_given = Boolean(listed.injection?.text.includes(marker))
+      && memoriesGivenInSession(db, `${sessionId}-list`).has(memoryId);
+
+    // The list is no evidence. How a memory did is measured with what Recall picked.
+    const start = await handleSessionStartHook({ session_id: sessionId, agent: "canary", repo }, { db, session_list: "off" });
     checks.selected_and_emitted = Boolean(
       start.injection?.memories_included.includes(memoryId) && start.injection.text.includes(marker),
     );

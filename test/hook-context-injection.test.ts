@@ -23,6 +23,7 @@ beforeEach(() => {
   delete process.env.RECALL_HOOK_INJECT_CONTEXT;
   delete process.env.RECALL_HOOK_INJECT_PROMPT;
   delete process.env.RECALL_HOOK_INJECT_STYLE;
+  delete process.env.RECALL_SESSION_LIST;
 });
 
 afterEach(async () => {
@@ -295,7 +296,8 @@ ${"Economic materialization details. ".repeat(100)}`,
     expect(result.injection).toBeUndefined();
   });
 
-  it("handleSessionStartHook limits startup injection to three memory lines", async () => {
+  it("handleSessionStartHook limits startup injection to three memory lines with RECALL_SESSION_LIST=off", async () => {
+    process.env.RECALL_SESSION_LIST = "off";
     const db = freshDb();
     for (const text of [
       "rule one",
@@ -349,7 +351,7 @@ ${"Economic materialization details. ".repeat(100)}`,
 
     // Per-prompt injection is on by default. A prompt that semantically
     // matches the same memory should NOT re-emit it because the session has
-    // already seen it.
+    // already seen it — only the session-list reminder comes back.
     const prompted = await handlePromptHook(
       {
         session_id: sessionId,
@@ -359,7 +361,10 @@ ${"Economic materialization details. ".repeat(100)}`,
       },
       { db },
     );
-    expect(prompted.injection).toBeUndefined();
+    expect(prompted.injection?.memories_included).toEqual([]);
+    expect(prompted.injection?.text).toBe(
+      "Before you answer: go through what Recall told you at the start of this session. When a line fits this request, follow it.",
+    );
   });
 });
 

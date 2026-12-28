@@ -6,6 +6,8 @@ import {
   type HookResult,
   type PromptHookInput,
   type SessionEndHookInput,
+  type SessionListHookInput,
+  type SessionListResult,
   type SessionStartHookInput,
   type ToolHookInput,
 } from "./hook-types.js";
@@ -16,6 +18,7 @@ import {
 } from "./hook-handlers.js";
 import {
   handleSessionEndHook,
+  handleSessionListHook,
   handleSessionStartHook,
 } from "./session-hooks.js";
 
@@ -105,6 +108,29 @@ export async function executeSessionStartHook(
   );
   if (daemonResult) return daemonResult;
   const result = await handleSessionStartHook(input, {
+    db: opts.db,
+    source: opts.source ?? "cli",
+  });
+  return { ...result, transport: "fallback" };
+}
+
+export async function executeSessionListHook(
+  input: SessionListHookInput,
+  opts: HookExecutionOptions = {},
+): Promise<SessionListResult> {
+  if (opts.db && !opts.daemonOrigin) {
+    return handleSessionListHook(input, {
+      db: opts.db,
+      source: opts.source ?? "cli",
+    });
+  }
+  const daemonResult = await postHookToDaemon<SessionListResult>(
+    "/hook/session-list",
+    input,
+    opts,
+  );
+  if (daemonResult) return daemonResult;
+  const result = await handleSessionListHook(input, {
     db: opts.db,
     source: opts.source ?? "cli",
   });

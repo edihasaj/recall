@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- An agent now gets the whole list of what you told agents about a project at the
+  start of a session, and one short reminder with each message to go through it.
+  Before, it got three lines and rarely a match. Confirmed memories stand first.
+  Corrections you made only once follow under a heading that says they are no
+  permission for anything. The list costs about 9,000 tokens at most, the reminder
+  about 25 for each message. Being on the list neither confirms nor weakens a memory.
+  `RECALL_SESSION_LIST=confirmed` leaves the unconfirmed ones out, and
+  `RECALL_SESSION_LIST=off` brings the three lines back. Run `recall setup` again
+  after the update, because a long list comes from several hooks.
+
 - `recall explain "part of a sentence"` says what became of something you told an
   agent: saved, repeated, not saved and why, or waiting for a model. It names the
   memory and its state now, also when it was merged into another one or deleted,

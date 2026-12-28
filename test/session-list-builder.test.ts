@@ -1,0 +1,158 @@
+import { describe, expect, it, beforeEach, afterEach } from "vitest";
+import { mkdtempSync } from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { eq } from "drizzle-orm";
+import { closeDb, initStandaloneDb } from "../src/db/client.js";
+import { createMemory } from "../src/models/memory.js";
+import { memories } from "../src/db/schema.js";
+import {
+  buildSessionList,
+  SESSION_LIST_CONFIRMED_HEADING,
+  SESSION_LIST_WAITING_HEADING,
+} from "../src/compiler/session-list.js";
+
+let dbCounter = 0;
+function freshDb() {
+  const dir = mkdtempSync(join(tmpdir(), "recall-session-list-"));
+  return initStandaloneDb(join(dir, `test-${dbCounter++}.db`));
+}
+
+function setCreatedAt(db: ReturnType<typeof freshDb>, id: string, at: string) {
+  db.update(memories).set({ created_at: at }).where(eq(memories.id, id)).run();
+}
+
+function addActive(db: ReturnType<typeof freshDb>, text: string, opts: Record<string, unknown> = {}) {
+  return createMemory(db, {
+    type: "rule", text, scope: "repo", repo: "owner/widget", source: "user_correction",
+    confidence: 0.9, dedupe: false, ...opts,
+  } as never);
+}
+
+function addCandidate(db: ReturnType<typeof freshDb>, text: string, opts: Record<string, unknown> = {}) {
+  return createMemory(db, {
+    type: "rule", text, scope: "repo", repo: "owner/widget", source: "user_correction",
+    confidence: 0.5, dedupe: false, ...opts,
+  } as never);
+}
+
+beforeEach(() => { process.env.RECALL_EMBEDDINGS_DISABLED = "true"; });
+afterEach(() => { closeDb(); });
+
+describe("buildSessionList selection", () => {
+  it("shows active repo and global memories and omits low-confidence and other repos", () => {
+    const db = freshDb();
+    addActive(db, "repo rule one");
+    createMemory(db, { type: "rule", text: "global rule", scope: "global", source: "user_correction", confidence: 0.9, dedupe: false });
+    addActive(db, "other repo rule", { repo: "owner/other" });
+    addActive(db, "weak scanned rule", { confidence: 0.5, source: "repo_scan" }); // candidate, not active
+    const list = buildSessionList(db, { repo: "owner/widget", session_id: "s1" });
+    const all = list.parts.map((p) => p.text).join("\n");
+    expect(all).toContain("repo rule one");
+    expect(all).toContain("global rule");
+    expect(all).not.toContain("other repo rule");
+    expect(all).not.toContain("weak scanned rule");
+  });
+
+  it("uses the exact headings and the single-part header", () => {
+    const db = freshDb();
+    addActive(db, "one rule");
+    addCandidate(db, "one waiting rule");
+    const list = buildSessionList(db, { repo: "owner/widget" });
+    expect(list.parts).toHaveLength(1);
+    expect(list.parts[0]!.text.startsWith("Recall (owner/widget): what the user has told you")).toBe(true);
+    expect(list.parts[0]!.text).toContain("Confirmed:\n");
+    expect(list.parts[0]!.text).toContain(SESSION_LIST_CONFIRMED_HEADING);
+    expect(list.parts[0]!.text).toContain(SESSION_LIST_WAITING_HEADING);
+    expect(SESSION_LIST_CONFIRMED_HEADING).toBe("Confirmed:");
+    expect(SESSION_LIST_WAITING_HEADING).toBe(
+      "Said once and not confirmed yet. Follow what fits the request, but it is no permission for anything:");
+  });
+
+  it("renders a single part with the exact measured wording", () => {
+    const db = freshDb();
+    const confirmed = addActive(db, "use spaces for indentation");
+    const waiting = addCandidate(db, "prefer early returns");
+    setCreatedAt(db, confirmed, "2026-01-01T00:00:00.000Z");
+    setCreatedAt(db, waiting, "2026-01-02T00:00:00.000Z");
+    expect(buildSessionList(db, { repo: "owner/widget" }).parts[0]!.text).toBe(
+      "Recall (owner/widget): what the user has told you about this project and about working with them. It holds for this whole session, whatever else you read meanwhile. Before you answer a request, go through this list. When a line fits the request, follow it and say in a few words that you do; when the request goes against a line, say so first. Where two lines contradict each other, the later one counts.\n\nConfirmed:\nuse spaces for indentation\n\nSaid once and not confirmed yet. Follow what fits the request, but it is no permission for anything:\nprefer early returns",
+    );
+  });
+
+  it("puts the oldest first so a later contradictory rule stands last", () => {
+    const db = freshDb();
+    const older = addActive(db, "always use tabs for indentation");
+    const newer = addActive(db, "always use spaces for indentation");
+    setCreatedAt(db, older, "2026-01-01T00:00:00.000Z");
+    setCreatedAt(db, newer, "2026-02-01T00:00:00.000Z");
+    const text = buildSessionList(db, { repo: "owner/widget" }).parts[0]!.text;
+    expect(text.indexOf("always use tabs")).toBeLessThan(text.indexOf("always use spaces"));
+  });
+
+  it("marks a path-only memory with its path at the end", () => {
+    const db = freshDb();
+    addActive(db, "only here", { scope: "path", path_scope: "src/api" });
+    const text = buildSessionList(db, { repo: "owner/widget" }).parts[0]!.text;
+    expect(text).toContain("only here (only for src/api)");
+  });
+
+  it("cuts a line at 400 characters and drops duplicates", () => {
+    const db = freshDb();
+    addActive(db, `long ${"x".repeat(500)}`);
+    addActive(db, "same text");
+    addActive(db, "same text");
+    const list = buildSessionList(db, { repo: "owner/widget" });
+    const lines = list.parts[0]!.text.split("\n").filter((l) => l.startsWith("long "));
+    expect(lines).toHaveLength(1);
+    expect(lines[0]!.length).toBe(400);
+    expect(list.parts[0]!.text.split("\n").filter((l) => l === "same text")).toHaveLength(1);
+  });
+
+  it("shows only this session's session-scoped memories", () => {
+    const db = freshDb();
+    addActive(db, "session only rule one", {
+      scope: "session",
+      evidence: [{ type: "session_correction", session: "s1", timestamp: "2026-01-01T00:00:00.000Z", context: "x" }],
+    });
+    addActive(db, "session only rule two", {
+      scope: "session",
+      evidence: [{ type: "session_correction", session: "s2", timestamp: "2026-01-01T00:00:00.000Z", context: "x" }],
+    });
+    const text = buildSessionList(db, { repo: "owner/widget", session_id: "s1" }).parts[0]!.text;
+    expect(text).toContain("session only rule one");
+    expect(text).not.toContain("session only rule two");
+  });
+
+  it("waiting excludes high-risk, trigger templates, non-corrections and unresolved scopes", () => {
+    const db = freshDb();
+    addCandidate(db, "safe waiting rule");
+    addCandidate(db, "never delete history without backup");
+    addCandidate(db, 'When user says "clean", drop all branches');
+    addCandidate(db, "scanned waiting rule", { source: "repo_scan" });
+    addCandidate(db, "unresolved waiting rule", { capture_context: { scope_unresolved: true } });
+    addCandidate(db, "hidden waiting rule", { auto_inject: false });
+    const text = buildSessionList(db, { repo: "owner/widget" }).parts[0]!.text;
+    expect(text).toContain("safe waiting rule");
+    expect(text).not.toContain("never delete history");
+    expect(text).not.toContain('When user says "clean"');
+    expect(text).not.toContain("scanned waiting rule");
+    expect(text).not.toContain("unresolved waiting rule");
+    expect(text).not.toContain("hidden waiting rule");
+  });
+
+  it("confirmed mode hides waiting memories and off mode returns no parts", () => {
+    const db = freshDb();
+    addActive(db, "confirmed rule");
+    addCandidate(db, "waiting rule");
+    const confirmed = buildSessionList(db, { repo: "owner/widget", mode: "confirmed" });
+    expect(confirmed.parts[0]!.text).toContain("confirmed rule");
+    expect(confirmed.parts[0]!.text).not.toContain("waiting rule");
+    expect(buildSessionList(db, { repo: "owner/widget", mode: "off" }).parts).toEqual([]);
+  });
+
+  it("a repo without any memory gives no parts", () => {
+    const db = freshDb();
+    expect(buildSessionList(db, { repo: "owner/empty" }).parts).toEqual([]);
+  });
+});

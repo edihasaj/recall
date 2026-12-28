@@ -5,8 +5,11 @@ import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
 import { defineOwn } from "../security/object.js";
 import {
+  readDaemonPassthroughEnvironment,
   readDaemonProviderEnvironment,
+  resolveDaemonPassthroughEnvironment,
   resolveDaemonProviderEnvironment,
+  type DaemonPassthroughEnvironment,
   type DaemonProviderEnvironment,
 } from "./provider-env.js";
 
@@ -183,6 +186,10 @@ function resolveConfig(opts: SystemdOptions) {
       process.env,
       installed?.providerEnvironment,
     ),
+    passthroughEnvironment: resolveDaemonPassthroughEnvironment(
+      process.env,
+      installed?.passthroughEnvironment,
+    ),
   };
 }
 
@@ -205,6 +212,9 @@ function renderUnit(cfg: ReturnType<typeof resolveConfig>): string {
   if (cfg.embeddingDims) envLines.push(`Environment=RECALL_EMBEDDING_DIMS=${cfg.embeddingDims}`);
   if (cfg.embeddingsDisabled) envLines.push(`Environment=RECALL_EMBEDDINGS_DISABLED=${cfg.embeddingsDisabled}`);
   for (const [key, value] of Object.entries(cfg.providerEnvironment)) {
+    envLines.push(`Environment="${key}=${escapeSystemdValue(value)}"`);
+  }
+  for (const [key, value] of Object.entries(cfg.passthroughEnvironment)) {
     envLines.push(`Environment="${key}=${escapeSystemdValue(value)}"`);
   }
 
@@ -236,6 +246,7 @@ function readInstalledConfig(unitPath: string): {
   embeddingDims?: string;
   embeddingsDisabled?: string;
   providerEnvironment?: DaemonProviderEnvironment;
+  passthroughEnvironment?: DaemonPassthroughEnvironment;
 } | null {
   if (!existsSync(unitPath)) return null;
   try {
@@ -254,6 +265,7 @@ function readInstalledConfig(unitPath: string): {
       embeddingDims: env.RECALL_EMBEDDING_DIMS,
       embeddingsDisabled: env.RECALL_EMBEDDINGS_DISABLED,
       providerEnvironment: readDaemonProviderEnvironment(env),
+      passthroughEnvironment: readDaemonPassthroughEnvironment(env),
     };
   } catch {
     return null;

@@ -24,7 +24,13 @@ run would add files to `Recall.app` and invalidate its code signature.
 
 ## Hook injection
 
-Once `recall setup --yes` has installed hooks for supported detected runtimes, the daemon injects a compact repo memory pack on `SessionStart` (once per session). Startup injection is capped at three memory lines and does not emit history-only context, so stale session summaries do not flood new agent sessions. `UserPromptSubmit` also runs per-prompt relevance injection by default; hybrid retrieval scores the prompt against repo memory and only emits matches above the relevance floor (with per-session dedup so already-delivered memories don't repeat). For attachment-heavy prompts, Recall distills the short leading request into content-bearing terms, excluding issue IDs and URLs, instead of allowing an appended PR body, issue description, or transcript to dilute retrieval. Set `RECALL_HOOK_INJECT_PROMPT=false` to opt out and keep prompts silent after SessionStart.
+Once `recall setup --yes` has installed hooks for supported detected runtimes, an agent gets three things:
+
+1. **At `SessionStart`, the whole list** of what you told agents about this project and about working with you: one memory per line, the oldest first. Confirmed ones stand under `Confirmed:`. Corrections you made only once follow under their own heading, which says that they are no permission for anything. Destructive ones and those with an unclear scope are left out. Because some agents cut the text of one hook at 10,000 characters, the list comes in up to four parts of at most 9,000 characters, each from its own hook. That is about 9,000 tokens at most. When more memories fit the project, the oldest unconfirmed ones are left out first, and the last line says how many.
+2. **With each `UserPromptSubmit`, one reminder** to go through that list (about 25 tokens). A note at the start of a session is soon forgotten after other work. The reminder needs no search and comes only when the session really got a list.
+3. **With each `UserPromptSubmit`, new matches** for that message. Hybrid retrieval scores the prompt against repo memory and gives only what is above the relevance floor and was not given in this session before. For attachment-heavy prompts, Recall distills the short leading request into content-bearing terms, excluding issue IDs and URLs, instead of allowing an appended PR body, issue description, or transcript to dilute retrieval.
+
+After `clear` and `compact` the list comes again. A resumed session gets only the parts that it was not given before. Being on the list is no evidence: it neither confirms nor weakens a memory, and it does not count in the usage numbers. After an update, run `recall setup` again, so that the hooks for the other parts are installed; `recall doctor` says when they are missing.
 
 Recall distinguishes live-task constraints from durable rules. Phrases such as
 `do not commit/push` normally apply to the current task, while habitual
@@ -93,8 +99,9 @@ You can tune that with these env vars (read fresh on each hook invocation — no
 
 | Variable | Default | Effect |
 |---|---|---|
-| `RECALL_HOOK_INJECT_CONTEXT` | `true` | Set to `false` to disable all hook-driven memory injection (SessionStart + UserPromptSubmit). Hooks still fire for telemetry and correction capture. |
-| `RECALL_HOOK_INJECT_PROMPT` | `true` | Per-prompt memory injection on `UserPromptSubmit`. Uses hybrid retrieval with your prompt as the query — if nothing scores above the relevance floor, nothing is injected (no fall-through to a full-repo dump). Per-session dedup also applies: memories already delivered in this session are not re-emitted. Set to `false` to opt out. |
+| `RECALL_HOOK_INJECT_CONTEXT` | `true` | Set to `false` to give agents nothing by hook: no list, no reminder, no matches. Hooks still fire for telemetry and correction capture. |
+| `RECALL_SESSION_LIST` | `all` | What the agent sees at `SessionStart`: `all` gives the whole list, `confirmed` only the confirmed memories, and `off` the old pack of three lines without a reminder. Any other value counts as `all`. |
+| `RECALL_HOOK_INJECT_PROMPT` | `true` | Per-prompt memory injection on `UserPromptSubmit`. Uses hybrid retrieval with your prompt as the query — if nothing scores above the relevance floor, nothing is injected (no fall-through to a full-repo dump). Per-session dedup also applies: memories already delivered in this session are not re-emitted. Set to `false` to opt out. That switches the reminder off too. |
 | `RECALL_HOOK_INJECT_STYLE` | `minimal` | Set to `verbose` to restore the historical format (`Recall memory for this repo:\n# Recall: <slug>\n\n...`). `minimal` strips the prefix and repo header — the section bullets are all that lands in context. |
 | `RECALL_SURFACE_PENDING_CONFIRMATIONS` | `false` | Set to `true` to include high-risk pending candidate confirmations at SessionStart. By default they stay out of injected context so stale destructive candidates do not interrupt unrelated work. |
 | `RECALL_CODEX_HOOKS_MIN_VERSION` | `0.115.0` | Minimum CLI version eligible for that runtime's `hooks.json` install path. Below this, `recall setup --yes` / `recall doctor --fix` fall back to the legacy `notify` bridge so memory capture still works. Override if you've forked/patched that runtime. |

@@ -100,6 +100,9 @@ function inspectClaudeCodeInstall(home: string): AgentDoctorEntry {
         ),
       );
       if (!hooks) notes.push("No Recall-managed hooks found in settings.json");
+      else if (!JSON.stringify(parsed?.hooks ?? {}).includes("session-list")) {
+        notes.push("Recall hooks predate the session list — run `recall setup` again to add the rest of the session list parts");
+      }
     } catch (err) {
       notes.push(`Could not parse ${configPath}: ${(err as Error).message}`);
     }
@@ -192,6 +195,9 @@ function inspectCodexHome(codexHome: string) {
     }
     if (!featureFlagSet) notes.push("hooks = true (or legacy codex_hooks = true) missing from [features]");
     if (!managedHooksJson) notes.push(`No Recall-managed entries in ${hooksPath}`);
+    else if (!readFileSync(hooksPath, "utf-8").includes("session-list")) {
+      notes.push("Recall hooks predate the session list — run `recall setup` again to add the rest of the session list parts");
+    }
   } else if (detected) {
     notes.push("Codex CLI detected but config.toml missing");
   }
