@@ -30,6 +30,13 @@ describe("maintenance dispatcher scheduling", () => {
     expect(dispatchBatchNeedsContinuation({ attempted: 5, released: 1 }, 5)).toBe(false);
   });
 
+  it("keeps going on an own batch that had failures, but not when the server is away", () => {
+    expect(dispatchBatchNeedsContinuation({ attempted: 5, released: 5, provider: "own" }, 5)).toBe(true);
+    expect(dispatchBatchNeedsContinuation({ attempted: 4, released: 0, provider: "own" }, 5)).toBe(false);
+    expect(dispatchBatchNeedsContinuation({ attempted: 1, released: 1, provider: "own", server_unavailable: true }, 5)).toBe(false);
+    expect(dispatchBatchNeedsContinuation({ attempted: 5, released: 1, provider: "openai" }, 5)).toBe(false);
+  });
+
   it("wakes the dispatcher shortly after daemon startup", () => {
     vi.useFakeTimers();
     const dispatch = vi.fn();

@@ -1,0 +1,271 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { eq } from "drizzle-orm";
+import { memoryMaintenanceTasks } from "../src/db/schema.js";
+import { closeDb } from "../src/db/client.js";
+import { dispatchPendingTasks } from "../src/maintenance/dispatcher.js";
+import { dispatchBatchNeedsContinuation } from "../src/maintenance/dispatch-scheduling.js";
+import { DEFAULT_ENQUEUE_CONFIG, enqueueExtractRulesFromPrompt, enqueueMaintenanceTasks, listTasks, insertTaskIdempotent, expireStalePendingTasks } from "../src/maintenance/tasks.js";
+import { getTask } from "../src/maintenance/task-queue.js";
+import { OWN_LEASE_SECONDS } from "../src/maintenance/own-retry.js";
+import {
+  OK_ANSWER, clearOwnEnv, freshOwnStore, startOwnStub, useOwnEnv, type OwnStub,
+} from "./helpers/own-server.js";
+import { initStandaloneDb, type RecallDb } from "../src/db/client.js";
+import { mkdtempSync } from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+
+const savedEnv = { ...process.env };
+let stub: OwnStub;
+
+const MINUTE = 60_000;
+const DAY = 86_400_000;
+const HOUR = 60 * MINUTE;
+
+function enqueue(db: RecallDb, id: string, text: string) {
+  enqueueExtractRulesFromPrompt(db, { prompt_id: `prompt:own-retry:${id}`, raw_prompt: text, repo: null, path: null, agent: null, session_id: "s1" });
+}
+
+function messageSent(req: { body: Record<string, unknown> }): boolean {
+  return JSON.stringify(req.body).includes("TOO LONG");
+}
+
+/** Simulate that the wait is over, without sleeping. */
+function letWaitEnd(db: RecallDb) {
+  db.update(memoryMaintenanceTasks).set({ not_before: new Date(Date.now() - 1000).toISOString() }).run();
+}
+
+function allTasks(db: RecallDb) {
+  return db.select().from(memoryMaintenanceTasks).all();
+}
+
+beforeEach(async () => {
+  stub = await startOwnStub();
+  clearOwnEnv();
+  useOwnEnv(stub.url);
+  delete process.env.OPENAI_API_KEY;
+  delete process.env.ANTHROPIC_API_KEY;
+  process.env.PATH = "/nonexistent";
+});
+
+afterEach(async () => {
+  closeDb();
+  await stub.close();
+  vi.unstubAllGlobals();
+  for (const key of Object.keys(process.env)) if (!(key in savedEnv)) delete process.env[key];
+  for (const [k, v] of Object.entries(savedEnv)) process.env[k] = v;
+});
+
+describe("own model retry: a message the server refuses", () => {
+  it("does not hold back the good message behind five refused ones", async () => {
+    const db = freshOwnStore();
+    stub.respond((req) => (messageSent(req) ? { status: 400, json: { error: "too long" } } : OK_ANSWER));
+    for (let i = 0; i < 5; i++) enqueue(db, `long-${i}`, `TOO LONG ${i} ${"x ".repeat(50)}`);
+    // The good message is queued after the refused ones, so it sits behind them.
+    db.update(memoryMaintenanceTasks).set({ created_at: new Date(Date.now() - MINUTE).toISOString() }).run();
+    enqueue(db, "good", "we use pnpm in this repo");
+
+    const first = await dispatchPendingTasks(db, { provider: "own", maxTasks: 5 });
+    expect(first.attempted).toBe(5);
+    expect(first.applied).toBe(0);
+    expect(listTasks(db, { status: "pending", takeableAt: new Date().toISOString() })).toHaveLength(1);
+
+    const second = await dispatchPendingTasks(db, { provider: "own", maxTasks: 5 });
+    expect(second.applied).toBe(1);
+    expect(listTasks(db, { status: "pending" })).toHaveLength(5);
+  });
+
+  it("counts one attempt and waits a day for each refused message", async () => {
+    const db = freshOwnStore();
+    stub.respond((req) => (messageSent(req) ? { status: 400, json: {} } : OK_ANSWER));
+    enqueue(db, "long", "TOO LONG message");
+    const before = Date.now();
+    await dispatchPendingTasks(db, { provider: "own" });
+    const [task] = allTasks(db);
+    expect(task.attempts).toBe(1);
+    expect(task.status).toBe("pending");
+    const waitMs = new Date(task.not_before!).getTime() - before;
+    expect(waitMs).toBeGreaterThan(DAY - MINUTE);
+    expect(waitMs).toBeLessThanOrEqual(DAY + MINUTE);
+  });
+
+  it("gives up after max_attempts with a reason that names the status and not the text", async () => {
+    const db = freshOwnStore();
+    stub.respond((req) => (messageSent(req) ? { status: 400, json: {} } : OK_ANSWER));
+    enqueue(db, "long", "TOO LONG secret-looking text");
+    for (let round = 0; round < 3; round++) {
+      letWaitEnd(db);
+      await dispatchPendingTasks(db, { provider: "own" });
+    }
+    const [task] = allTasks(db);
+    expect(task.status).toBe("abandoned");
+    expect(task.failure_reason).toContain("400");
+    expect(task.failure_reason).not.toContain("TOO LONG");
+    expect(task.failure_reason).not.toContain("secret-looking");
+  });
+});
+
+describe("own model retry: a server that cannot be used now", () => {
+  it("ends the round after one call, counts nothing and waits 15 minutes", async () => {
+    const db = freshOwnStore();
+    stub.respond(() => ({ status: 500, json: {} }));
+    for (let i = 0; i < 3; i++) enqueue(db, `m-${i}`, `we use tool ${i}`);
+    const before = Date.now();
+    const report = await dispatchPendingTasks(db, { provider: "own", maxTasks: 5 });
+    expect(stub.requests).toHaveLength(1);
+    expect(report.server_unavailable).toBe(true);
+    expect(dispatchBatchNeedsContinuation(report, 5)).toBe(false);
+    const [tried] = allTasks(db).filter((t) => t.not_before !== null);
+    expect(tried.attempts).toBe(0);
+    expect(tried.status).toBe("pending");
+    const waitMs = new Date(tried.not_before!).getTime() - before;
+    expect(waitMs).toBeGreaterThan(15 * MINUTE - MINUTE);
+    expect(waitMs).toBeLessThanOrEqual(15 * MINUTE + MINUTE);
+    // The messages that were not tried yet keep their place and attempts.
+    expect(allTasks(db).filter((t) => t.attempts !== 0 || t.not_before === null)).toHaveLength(2);
+  });
+
+  it("starts no next round, even when the one call was a full batch", async () => {
+    const db = freshOwnStore();
+    stub.respond(() => ({ status: 500, json: {} }));
+    for (let i = 0; i < 3; i++) enqueue(db, `m-${i}`, `we use tool ${i}`);
+    const report = await dispatchPendingTasks(db, { provider: "own", maxTasks: 1 });
+    expect(report).toMatchObject({ attempted: 1, server_unavailable: true });
+    expect(dispatchBatchNeedsContinuation(report, 1)).toBe(false);
+  });
+
+  it.each([401, 403, 404, 408, 429])("treats a %i as away, not as a fault of the message", async (status) => {
+    const db = freshOwnStore();
+    stub.respond(() => ({ status, json: {} }));
+    enqueue(db, "m-1", "we use tool one");
+    const report = await dispatchPendingTasks(db, { provider: "own" });
+    expect(report.server_unavailable).toBe(true);
+    expect(allTasks(db)[0].attempts).toBe(0);
+  });
+
+  it("gets all the messages back once the server answers again", async () => {
+    const db = freshOwnStore();
+    stub.respond(() => ({ status: 503, json: {} }));
+    for (let i = 0; i < 3; i++) enqueue(db, `m-${i}`, `we use tool ${i}`);
+    await dispatchPendingTasks(db, { provider: "own", maxTasks: 5 });
+    expect(listTasks(db, { status: "pending" })).toHaveLength(3);
+
+    stub.respond(() => OK_ANSWER);
+    letWaitEnd(db);
+    const report = await dispatchPendingTasks(db, { provider: "own", maxTasks: 5 });
+    expect(report.applied).toBe(3);
+    expect(report.server_unavailable).toBe(false);
+  });
+});
+
+describe("own model retry: an answer that is not usable", () => {
+  it("counts an attempt and waits an hour before the next one", async () => {
+    const db = freshOwnStore();
+    stub.respond(() => ({ status: 200, json: { choices: [{ message: { content: "I cannot do that." } }] } }));
+    enqueue(db, "m-1", "we use tool one");
+    const before = Date.now();
+    await dispatchPendingTasks(db, { provider: "own" });
+    const [task] = allTasks(db);
+    expect(task.attempts).toBe(1);
+    expect(task.status).toBe("pending");
+    const waitMs = new Date(task.not_before!).getTime() - before;
+    expect(waitMs).toBeGreaterThan(HOUR - MINUTE);
+    expect(waitMs).toBeLessThanOrEqual(HOUR + MINUTE);
+    const again = await dispatchPendingTasks(db, { provider: "own" });
+    expect(again.attempted).toBe(0);
+  });
+
+  it("does not make a paid provider wait, as before the own model", async () => {
+    clearOwnEnv();
+    process.env.OPENAI_API_KEY = "sk-test";
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ choices: [{ message: { content: "I cannot do that." } }] }))));
+    const db = freshOwnStore();
+    enqueue(db, "m-1", "we use tool one");
+    await dispatchPendingTasks(db, { provider: "openai" });
+    expect(allTasks(db)[0]).toMatchObject({ status: "pending", not_before: null });
+  });
+});
+
+describe("own model retry: lease and expiry", () => {
+  it("has a lease longer than two full calls, so a slow server cannot lose a message", async () => {
+    expect(OWN_LEASE_SECONDS).toBeGreaterThan(2 * 120);
+    const db = freshOwnStore();
+    enqueue(db, "m-1", "we use tool one");
+    let leaseSeconds = 0;
+    stub.respond(() => {
+      const [task] = allTasks(db);
+      leaseSeconds = (Date.parse(task.claim_expires_at!) - Date.parse(task.claimed_at!)) / 1000;
+      return OK_ANSWER;
+    });
+    await dispatchPendingTasks(db, { provider: "own" });
+    expect(leaseSeconds).toBe(OWN_LEASE_SECONDS);
+  });
+
+  it("gives up what the user typed after 14 days, whatever the summary window says", () => {
+    const db = freshOwnStore();
+    const old = new Date(Date.now() - 15 * DAY).toISOString();
+    enqueue(db, "old-words", "we use tool one");
+    insertTaskIdempotent(db, { kind: "summarize_history", target: "h-1", repo: null, payload: {} });
+    db.update(memoryMaintenanceTasks).set({ created_at: old }).where(eq(memoryMaintenanceTasks.kind, "extract_rules_from_prompt")).run();
+    db.update(memoryMaintenanceTasks).set({ created_at: old }).where(eq(memoryMaintenanceTasks.kind, "summarize_history")).run();
+
+    expect(expireStalePendingTasks(db, 100)).toBe(1);
+    const left = allTasks(db).filter((t) => t.status === "pending").map((t) => t.kind);
+    expect(left).toEqual(["summarize_history"]);
+  });
+
+  it("keeps what the user typed for 13 days even when the window is short", () => {
+    const db = freshOwnStore();
+    enqueue(db, "recent-words", "we use tool one");
+    db.update(memoryMaintenanceTasks).set({ created_at: new Date(Date.now() - 13 * DAY).toISOString() }).run();
+    expect(expireStalePendingTasks(db, 1)).toBe(0);
+    expect(getTask(db, allTasks(db)[0].id)?.status).toBe("pending");
+  });
+});
+
+describe("own model retry: a store from before the update", () => {
+  it("gets the not_before column when it is opened, and the own model works", async () => {
+    const path = join(mkdtempSync(join(tmpdir(), "recall-own-old-")), "old.db");
+    const before = initStandaloneDb(path);
+    // Put the store back to what it was before this column existed.
+    before.$client.exec("ALTER TABLE memory_maintenance_tasks DROP COLUMN not_before");
+    before.$client.exec("DELETE FROM __drizzle_migrations WHERE created_at = (SELECT MAX(created_at) FROM __drizzle_migrations)");
+    before.$client.pragma("user_version = 14");
+    before.$client.close();
+
+    const db = initStandaloneDb(path);
+    const columns = db.$client.pragma("table_info(memory_maintenance_tasks)") as Array<{ name: string }>;
+    expect(columns.map((c) => c.name)).toContain("not_before");
+
+    stub.respond(() => ({ status: 500, json: {} }));
+    enqueue(db, "old-store", "we use tool one");
+    const report = await dispatchPendingTasks(db, { provider: "own" });
+    expect(report.server_unavailable).toBe(true);
+    expect(allTasks(db)[0].not_before).not.toBeNull();
+  });
+});
+
+describe("own model caps follow the provider that would be chosen", () => {
+  const config = { ...DEFAULT_ENQUEUE_CONFIG, max_per_kind: 10, max_pending: 100 };
+  const seedTyped = (db: RecallDb) => {
+    for (let i = 0; i < 12; i++) enqueue(db, `typed-${i}`, `we use tool ${i}`);
+  };
+
+  it("caps what the user typed for a paid provider, as before the own model", async () => {
+    clearOwnEnv();
+    process.env.OPENAI_API_KEY = "sk-test";
+    const db = freshOwnStore();
+    seedTyped(db);
+    const counts = await enqueueMaintenanceTasks(db, config);
+    expect(counts.dropped_over_cap).toBe(2);
+    expect(listTasks(db, { status: "pending" })).toHaveLength(10);
+  });
+
+  it("keeps all of it while the own model is chosen", async () => {
+    const db = freshOwnStore();
+    seedTyped(db);
+    const counts = await enqueueMaintenanceTasks(db, config);
+    expect(counts.dropped_over_cap).toBe(0);
+    expect(listTasks(db, { status: "pending" })).toHaveLength(12);
+  });
+});

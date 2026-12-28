@@ -6,13 +6,14 @@ import { formatMaintenanceSummary, shouldLogMaintenance } from "../maintenance/l
 import { dispatchPendingTasks, parseDispatcherKinds } from "../maintenance/dispatcher.js";
 import {
   dispatchBatchNeedsContinuation,
+  dispatcherDormantMessage,
   maintenanceCreatedDispatchableTasks,
   scheduleDispatcherStartupWake,
 } from "../maintenance/dispatch-scheduling.js";
 import { runDeterministicCleanup } from "../maintenance/cleanup.js";
 import { computeQualityReport, listQualitySnapshots, recordQualitySnapshot } from "../maintenance/quality.js";
 import { runValueRetrievalEval, summarizeValueRetrievalEval } from "../eval/retrieval.js";
-import { resolveLlmProvider } from "../credentials/keychain.js";
+import { ownConfigIssue, resolveLlmProvider } from "../credentials/keychain.js";
 import { countContradictionCandidates, detectContradictions } from "../contradictions/detector.js";
 import type { ReliabilityProbeResult } from "../reliability/probe.js";
 import {
@@ -103,7 +104,7 @@ async function runDispatcherOnce(): Promise<void> {
   const hasKey = resolveLlmProvider() != null;
   if (!hasKey) {
     if (!dispatcherDormantLogged) {
-      console.log("[recall] dispatcher dormant: no LLM provider configured (set one via 'recall maintenance credentials set <provider> <key>'; preview prompts via 'recall maintenance dispatch --preview')");
+      console.log(dispatcherDormantMessage(ownConfigIssue()));
       dispatcherDormantLogged = true;
     }
     return;

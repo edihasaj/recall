@@ -1,4 +1,4 @@
-import { and, eq, inArray, lt, ne, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, lt, lte, notInArray, or, sql } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import type { RecallDb } from "../db/client.js";
 import { memories, memoryMaintenanceTasks } from "../db/schema.js";
@@ -221,6 +221,9 @@ export interface ListTasksQuery {
   kinds?: MaintenanceTaskKind[];
   repo?: string;
   limit?: number;
+  /** Only tasks whose not_before is empty or not later than this ISO time. */
+  takeableAt?: string;
+  excludeKinds?: MaintenanceTaskKind[];
 }
 
 export function listTasks(db: RecallDb, query: ListTasksQuery = {}): MaintenanceTask[] {
@@ -234,6 +237,15 @@ export function listTasks(db: RecallDb, query: ListTasksQuery = {}): Maintenance
   }
   if (query.repo) {
     conditions.push(eq(memoryMaintenanceTasks.repo, query.repo));
+  }
+  if (query.excludeKinds?.length) {
+    conditions.push(notInArray(memoryMaintenanceTasks.kind, query.excludeKinds));
+  }
+  if (query.takeableAt) {
+    conditions.push(or(
+      isNull(memoryMaintenanceTasks.not_before),
+      lte(memoryMaintenanceTasks.not_before, query.takeableAt),
+    )!);
   }
 
   let stmt = db.select().from(memoryMaintenanceTasks).$dynamic();
@@ -257,31 +269,6 @@ export function sweepExpiredLeases(db: RecallDb, now: Date = new Date()): number
     .where(and(
       eq(memoryMaintenanceTasks.status, "claimed"),
       lt(memoryMaintenanceTasks.claim_expires_at, nowIso),
-    ))
-    .run();
-  return result.changes;
-}
-
-/**
- * Abandon pending tasks that have been waiting longer than `maxAgeDays`. The
- * usual cause is that no LLM provider is configured, so the dispatcher never
- * picked them up. Stale source data makes the eventual run useless anyway.
- */
-export function expireStalePendingTasks(
-  db: RecallDb,
-  maxAgeDays: number,
-  now: Date = new Date(),
-): number {
-  const cutoff = new Date(now.getTime() - maxAgeDays * 86_400_000).toISOString();
-  const result = db.update(memoryMaintenanceTasks)
-    .set({
-      status: "abandoned",
-      failure_reason: "expired_no_dispatcher",
-      completed_at: now.toISOString(),
-    })
-    .where(and(
-      eq(memoryMaintenanceTasks.status, "pending"),
-      lt(memoryMaintenanceTasks.created_at, cutoff),
     ))
     .run();
   return result.changes;
@@ -413,68 +400,10 @@ export function abandonInvalidOpenTasks(db: RecallDb, now: Date = new Date()): n
   return changed;
 }
 
-/**
- * Such a task holds what the user typed, and nothing can make it again. While
- * the model is away it waits; only its age ends it (expireStalePendingTasks).
- */
-const USER_WORDS_KIND = "extract_rules_from_prompt" satisfies MaintenanceTaskKind;
-
-export function applyBacklogCaps(
-  db: RecallDb,
-  config: Pick<EnqueueConfig, "max_pending" | "max_per_kind">,
-): number {
-  let dropped = 0;
-
-  const overKindRows = db.select({
-    kind: memoryMaintenanceTasks.kind,
-    count: sql<number>`count(*)`.as("count"),
-  })
-    .from(memoryMaintenanceTasks)
-    .where(eq(memoryMaintenanceTasks.status, "pending"))
-    .groupBy(memoryMaintenanceTasks.kind)
-    .all();
-
-  for (const { kind, count } of overKindRows) {
-    if (count <= config.max_per_kind) continue;
-    const toDrop = count - config.max_per_kind;
-    dropped += dropLowestPriorityPending(db, toDrop, { kind: kind as MaintenanceTaskKind });
-  }
-
-  const pendingCount = db.select({ n: sql<number>`count(*)` })
-    .from(memoryMaintenanceTasks)
-    .where(and(eq(memoryMaintenanceTasks.status, "pending"), ne(memoryMaintenanceTasks.kind, USER_WORDS_KIND)))
-    .get()?.n ?? 0;
-
-  if (pendingCount > config.max_pending) {
-    dropped += dropLowestPriorityPending(db, pendingCount - config.max_pending);
-  }
-
-  return dropped;
-}
-
-function dropLowestPriorityPending(
-  db: RecallDb,
-  limit: number,
-  filter: { kind?: MaintenanceTaskKind } = {},
-): number {
-  const conditions = [
-    eq(memoryMaintenanceTasks.status, "pending"),
-    ne(memoryMaintenanceTasks.kind, USER_WORDS_KIND),
-  ];
-  if (filter.kind) conditions.push(eq(memoryMaintenanceTasks.kind, filter.kind));
-
-  const ids = db.select({ id: memoryMaintenanceTasks.id })
-    .from(memoryMaintenanceTasks)
-    .where(and(...conditions))
-    .orderBy(memoryMaintenanceTasks.priority, sql`${memoryMaintenanceTasks.created_at} DESC`)
-    .limit(limit)
-    .all()
-    .map((r) => r.id);
-
-  if (!ids.length) return 0;
-
-  const result = db.delete(memoryMaintenanceTasks)
-    .where(inArray(memoryMaintenanceTasks.id, ids))
-    .run();
-  return result.changes;
-}
+export {
+  USER_WORDS_MAX_AGE_DAYS,
+  applyBacklogCaps,
+  deferPendingTask,
+  expireStalePendingTasks,
+} from "./task-backlog.js";
+export type { BacklogCapOptions } from "./task-backlog.js";

@@ -1,0 +1,1 @@
+ALTER TABLE `memory_maintenance_tasks` ADD `not_before` text;

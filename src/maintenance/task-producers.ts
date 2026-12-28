@@ -22,6 +22,7 @@ import {
 import type { EnqueueConfig, EnqueueCounts } from "./task-queue.js";
 import type { MaintenanceTaskKind } from "../types.js";
 import { isUmpSourceCaptureContext } from "../capture/provenance.js";
+import { resolveLlmProvider } from "../credentials/keychain.js";
 
 // --- Producers ---
 
@@ -439,7 +440,8 @@ export async function enqueueMaintenanceTasks(
   counts.merge_duplicates = await produceMergeDuplicateTasks(db, config);
   counts.note_memory = produceNoteMemoryTasks(db, config);
 
-  const dropped = applyBacklogCaps(db, config);
+  // What the user typed waits for the own model only; a paid provider keeps the caps as before.
+  const dropped = applyBacklogCaps(db, config, { exemptUserWords: resolveLlmProvider() === "own" });
 
   const total = Object.values(counts).reduce((sum, n) => sum + (n ?? 0), 0);
 

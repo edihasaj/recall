@@ -2,6 +2,7 @@ import { Command } from "commander";
 import { initDb, getDbPath, resetDb } from "../db/client.js";
 import { runRecallSetup } from "../setup/local.js";
 import { formatDoctorReport, getDoctorReport } from "../doctor/report.js";
+import { ownServerIsFailure } from "../doctor/report-format.js";
 import { unregisterStrayApps } from "../doctor/app-registrations.js";
 import { ensureDailyBackup, listBackups, restoreBackup } from "../backups/snapshot.js";
 import { purgeLocalData, type LocalDataPurgeResult } from "../data/purge.js";
@@ -108,7 +109,8 @@ export function registerStoreCommands(program: Command): void {
       if (finalReport.dispatcher?.selected_provider === "own") {
         const { checkOwnLlmServer } = await import("../llm/client.js");
         finalReport.dispatcher.own_server = await checkOwnLlmServer();
-        if (finalReport.dispatcher.own_server !== "ok") process.exitCode = 1;
+        // Answering without a model list is still a server; only a missing or refusing one fails.
+        if (ownServerIsFailure(finalReport.dispatcher.own_server)) process.exitCode = 1;
       }
       const codexEntry = finalReport.agents.find((agent) => agent.agent === "codex" && agent.detected);
       if (codexEntry) {

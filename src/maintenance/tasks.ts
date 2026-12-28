@@ -15,6 +15,8 @@ export {
   isInvalidTaskRepo,
   abandonInvalidOpenTasks,
   applyBacklogCaps,
+  deferPendingTask,
+  USER_WORDS_MAX_AGE_DAYS,
 } from "./task-queue.js";
 export type {
   EnqueueConfig,
@@ -40,6 +42,9 @@ export {
 
 export {
   peekTasks,
+  peekAgentTasks,
+  AGENT_HIDDEN_KINDS,
+  isAgentHiddenKind,
   TaskClaimConflictError,
   claimTask,
   submitTask,

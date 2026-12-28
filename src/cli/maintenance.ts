@@ -133,7 +133,7 @@ export function registerMaintenanceCommands(program: Command): void {
     .option("--api-version <version>", "Azure OpenAI api-version (e.g. 2024-10-21)")
     .option("--url <url>", "Own model server address ending in /v1 (e.g. http://127.0.0.1:11434/v1)")
     .option("--model <name>", "Own model name (e.g. my-model)")
-    .option("--key <key>", "Own model server key, if the server wants one")
+    .option("--key <key>", "Own model server key, if the server wants one (prefer --key-file: this stays in the shell history)")
     .option("--key-file <path>", "File that holds the key of the own model server, read again for each call")
     .option("--body <json>", 'Own model extra request body as a JSON object, e.g. {"reasoning_effort":"none"}')
     .option("--answer-start <text>", "Own model answer prefix for servers that continue a prefilled assistant message")

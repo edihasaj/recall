@@ -81,9 +81,11 @@ export async function processCorrection(
   // call; the hook does not block while the dispatcher processes it.
   //
   // We deliberately bypass the regex extractor here. The LLM is the judge.
-  const selectedProvider = resolveLlmProvider();
+  // Capture switched off: do not even ask the Keychain for a provider.
+  const llmCaptureOn = process.env.RECALL_LLM_CAPTURE_DISABLED !== "true";
+  const selectedProvider = llmCaptureOn ? resolveLlmProvider() : null;
   if (
-    process.env.RECALL_LLM_CAPTURE_DISABLED !== "true" &&
+    llmCaptureOn &&
     selectedProvider &&
     ((selectedProvider === "own" && isEligibleForOwnCapture(text)) ||
       ctx.force_semantic_capture ||

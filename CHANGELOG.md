@@ -8,9 +8,14 @@
   or `RECALL_OWN_LLM_URL` / `RECALL_OWN_LLM_MODEL`. It is tried first, costs 0,
   and capture sends every user message to it without the signal-word pre-screen.
   With a server on your own computer or network, nothing leaves it. Plain `http`
-  is allowed only for this computer or a private network. Optional `RECALL_OWN_LLM_BODY` and
-  `RECALL_OWN_LLM_ANSWER_START` settings cover models that think first;
-  `recall doctor` reports whether the server answered.
+  is allowed only for this computer or a private network. Optional `RECALL_OWN_LLM_BODY`
+  and `RECALL_OWN_LLM_ANSWER_START` settings cover models that think first.
+  `recall doctor` reports whether the server answered and exits with 1 when it
+  cannot be reached or refuses the key.
+- Own model: a server that is away is retried after 15 minutes, and a message it
+  refuses waits a day, so one bad message no longer blocks the others. Messages
+  wait up to 14 days and are not dropped while the server is away. Other agents
+  no longer see what you typed, and a Keychain entry wins over the variables.
 - What you typed is no longer dropped from the queue while the model is away.
   When more than 10 messages waited, the newest ones were deleted at the next
   maintenance run.

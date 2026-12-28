@@ -4,9 +4,9 @@ import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { closeDb, initStandaloneDb } from "../src/db/client.js";
-import { llmUsage } from "../src/db/schema.js";
+import { llmUsage, memoryMaintenanceTasks } from "../src/db/schema.js";
 import { callLlm, checkOwnLlmServer } from "../src/llm/client.js";
-import { decodeOwnAnswerStart, getProviderConfig, listCredentials, ownConfigIssue, resolveLlmProvider } from "../src/credentials/keychain.js";
+import { clearKeychainReadCache, decodeOwnAnswerStart, getProviderConfig, listCredentials, ownConfigIssue, resolveLlmProvider } from "../src/credentials/keychain.js";
 import { parseDispatcherKinds } from "../src/maintenance/dispatcher.js";
 import { truncateOwnCaptureText } from "../src/capture/correction-detect.js";
 import { assertOwnLlmUrlAllowed, isLoopbackOrPrivateIp, normalizeOwnLlmBaseUrl } from "../src/security/outbound-url.js";
@@ -59,6 +59,7 @@ async function startServer() {
 }
 
 beforeEach(() => {
+  clearKeychainReadCache();
   for (const key of OWN_ENV) delete process.env[key];
   delete process.env.OPENAI_API_KEY;
   delete process.env.ANTHROPIC_API_KEY;
@@ -203,7 +204,7 @@ describe("own model client, what the server's owner decides", () => {
     responder = () => ({ status: 401, json: {} });
     expect(await checkOwnLlmServer()).toBe("refused");
     responder = () => ({ status: 404, json: {} });
-    expect(await checkOwnLlmServer()).toBe("unreachable");
+    expect(await checkOwnLlmServer()).toBe("answered");
     process.env.RECALL_OWN_LLM_URL = "http://127.0.0.1:1/v1";
     expect(await checkOwnLlmServer()).toBe("unreachable");
   });
@@ -320,6 +321,9 @@ describe("own model dispatcher retry", () => {
     const first = await dispatchPendingTasks(db, { provider: "own" });
     expect(first.released).toBe(1);
     expect(peekTasks(db, { kinds: ["extract_rules_from_prompt"] })).toHaveLength(1);
+    // The server is away for 15 minutes; a later round is the one that tries again.
+    expect((await dispatchPendingTasks(db, { provider: "own" })).attempted).toBe(0);
+    db.update(memoryMaintenanceTasks).set({ not_before: null }).run();
     responder = () => ({ status: 200, json: { choices: [{ message: { content: '{"rules":[]}' } }], usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } } });
     const second = await dispatchPendingTasks(db, { provider: "own" });
     expect(second.applied + second.rejected).toBeGreaterThanOrEqual(1);

@@ -23,7 +23,7 @@ export interface DispatcherHealth {
   providers_configured: string[];
   selected_provider?: string | null;
   own_issue?: string | null;
-  own_server?: "ok" | "refused" | "unreachable" | null;
+  own_server?: "ok" | "answered" | "refused" | "unreachable" | null;
   pending_tasks: Record<string, number>;
   last_dispatch_at: string | null;
   last_dispatch_outcome: "ok" | "error" | null;

@@ -236,7 +236,7 @@ Install + setup behavior:
 
 - Routine app launch, daemon start, and daemon restart are non-mutating for agent integrations. They do not re-add hooks or repo instruction files after you remove them.
 - Memory "rethinking": when provider credentials are stored, the daemon runs the dispatcher daily (tunable via `RECALL_DISPATCHER_INTERVAL_SECONDS`) to refine/merge/summarize memories. Use `recall maintenance credentials --help` for provider-specific fields. Observability: `recall maintenance usage`, `recall maintenance stats`. Without a key, pending tasks surface via SessionStart for the live agent to claim.
-- A model of your own: `recall maintenance credentials set own --url http://127.0.0.1:11434/v1 --model my-model` uses any server that speaks the OpenAI chat format (Ollama, LM Studio, vLLM, SGLang, llama.cpp). It is tried first, costs 0, and keeps capture from filtering on signal words. See [docs/configuration.md](docs/configuration.md).
+- A model of your own: `recall maintenance credentials set own --url http://127.0.0.1:11434/v1 --model my-model` uses any server that speaks the OpenAI chat format (Ollama, LM Studio, vLLM, SGLang, llama.cpp). It is tried first, costs 0, and keeps capture from filtering on signal words. Typed messages go to the server you set; with an `https` address elsewhere, they go to that service. See [docs/configuration.md](docs/configuration.md).
 - `recall doctor` checks install state; `recall doctor --fix` or `recall setup --yes` wires MCP + hooks for supported agent runtimes.
 - Repo-local `.recall/context.md` is an optional export/fallback, not the primary integration.
 

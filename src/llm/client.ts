@@ -5,11 +5,23 @@ import {
   type LlmProvider,
   type OwnLlmConfig,
 } from "../credentials/keychain.js";
-import { assertOwnLlmUrlAllowed } from "../security/outbound-url.js";
 import type { RecallDb } from "../db/client.js";
 import { llmUsage } from "../db/schema.js";
+import { LlmCredentialError, LlmRequestError } from "./errors.js";
+import { callOwn } from "./own-client.js";
 
 export type { LlmProvider };
+export {
+  LlmCredentialError,
+  LlmRequestError,
+  LlmUnavailableError,
+} from "./errors.js";
+export {
+  OWN_CALL_TIMEOUT_MS,
+  buildOwnRequestBody,
+  checkOwnLlmServer,
+  ownAnswerText,
+} from "./own-client.js";
 
 export interface LlmCallInput {
   provider: LlmProvider;
@@ -22,6 +34,8 @@ export interface LlmCallInput {
   task_kind: string;
   task_id?: string | null;
   repo?: string | null;
+  /** Abort limit for one call; used by the own model only. Paid providers keep their own limit. */
+  timeout_ms?: number;
 }
 
 export interface LlmUsageRow {
@@ -38,9 +52,6 @@ export interface LlmCallResult {
   provider: LlmProvider;
   duration_ms: number;
 }
-
-export class LlmCredentialError extends Error {}
-export class LlmRequestError extends Error {}
 
 export const DEFAULT_MODELS: Record<LlmProvider, string> = {
   own: "",
@@ -118,103 +129,6 @@ export async function callLlm(
     } catch {
       // telemetry must never break the caller
     }
-  }
-}
-
-export function buildOwnRequestBody(
-  config: OwnLlmConfig,
-  model: string,
-  input: LlmCallInput,
-  includeResponseFormat: boolean,
-): Record<string, unknown> {
-  const messages: Array<{ role: string; content: string }> = [
-    { role: "system", content: input.system },
-    { role: "user", content: input.user },
-  ];
-  const body: Record<string, unknown> = {
-    max_tokens: input.max_output_tokens ?? 2048,
-    temperature: input.temperature ?? 0,
-    ...(includeResponseFormat && input.json_output ? { response_format: { type: "json_object" } } : {}),
-    // Whoever runs the server knows it best, so these win. A null leaves a field out.
-    ...(config.body ?? {}),
-    model,
-    messages,
-  };
-  for (const [name, value] of Object.entries(body)) if (value === null) delete body[name];
-  if (config.answer_start !== undefined) {
-    body.messages = [...messages, { role: "assistant", content: config.answer_start }];
-    body.continue_final_message = true;
-    body.add_generation_prompt = false;
-  }
-  return body;
-}
-
-async function callOwn(
-  config: OwnLlmConfig,
-  model: string,
-  input: LlmCallInput,
-): Promise<LlmCallResult> {
-  const started = Date.now();
-  await assertOwnLlmUrlAllowed(config.url);
-  const doFetch = async (includeResponseFormat: boolean) => {
-    const response = await fetch(`${config.url}/chat/completions`, {
-      method: "POST",
-      redirect: "error",
-      signal: AbortSignal.timeout(120_000),
-      headers: {
-        "Content-Type": "application/json",
-        ...(config.key ? { Authorization: `Bearer ${config.key}` } : {}),
-      },
-      body: JSON.stringify(buildOwnRequestBody(config, model, input, includeResponseFormat)),
-    });
-    return response;
-  };
-  let response = await doFetch(true);
-  if (response.status === 400 && input.json_output) {
-    // Some local servers do not know response_format; retry once without it.
-    response = await doFetch(false);
-  }
-  if (!response.ok) {
-    throw new LlmRequestError(`Own model server returned ${response.status}.`);
-  }
-  const payload = await response.json() as {
-    choices?: Array<{ message?: { content?: string } }>;
-    usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number };
-  };
-  // Many local servers hand over what the model thought together with the answer.
-  const text = (payload.choices?.[0]?.message?.content ?? "").replace(/^\s*<think>[\s\S]*?<\/think>/, "").trim();
-  const prompt_tokens = payload.usage?.prompt_tokens ?? 0;
-  const completion_tokens = payload.usage?.completion_tokens ?? 0;
-  return {
-    text,
-    model,
-    provider: "own",
-    duration_ms: Date.now() - started,
-    usage: {
-      prompt_tokens,
-      completion_tokens,
-      total_tokens: payload.usage?.total_tokens ?? prompt_tokens + completion_tokens,
-      cost_usd: 0,
-    },
-  };
-}
-
-/** A short look at the own server: it answered, it refused the key, or nobody is there. */
-export async function checkOwnLlmServer(): Promise<"ok" | "refused" | "unreachable"> {
-  const config = getProviderConfig("own");
-  if (!config || config.provider !== "own") return "unreachable";
-  try {
-    await assertOwnLlmUrlAllowed(config.url);
-    const response = await fetch(`${config.url}/models`, {
-      method: "GET",
-      redirect: "error",
-      signal: AbortSignal.timeout(2_000),
-      headers: config.key ? { Authorization: `Bearer ${config.key}` } : {},
-    });
-    if (response.status === 401 || response.status === 403) return "refused";
-    return response.ok ? "ok" : "unreachable";
-  } catch {
-    return "unreachable";
   }
 }
 

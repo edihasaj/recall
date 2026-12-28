@@ -16,6 +16,9 @@ export const LLM_PROVIDER_ORDER: readonly LlmProvider[] = [
 ];
 
 const KEYCHAIN_SERVICE = "com.recall.llm";
+/** Each Keychain read starts the security program; one answer is kept this long. */
+const KEYCHAIN_READ_CACHE_MS = 30_000;
+const keychainReadCache = new Map<string, { value: string | null; at: number }>();
 
 export interface AzureOpenAiConfig {
   provider: "azure-openai";
@@ -97,7 +100,7 @@ export function parseOwnLlmBody(value: unknown): Record<string, unknown> | null 
   }
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const body = value as Record<string, unknown>;
-  if ("messages" in body || "model" in body) return null;
+  if ("messages" in body || "model" in body || "stream" in body) return null;
   return body;
 }
 
@@ -167,21 +170,43 @@ export function deleteApiKey(provider: LlmProvider): boolean {
     return true;
   } catch {
     return false;
+  } finally {
+    forgetKeychainItem(provider);
   }
 }
 
 export function hasKeychainApiKey(provider: LlmProvider): boolean {
   if (process.platform !== "darwin") return false;
+  return readKeychainItem(provider) != null;
+}
+
+/** Tests and long-lived processes: forget every remembered Keychain answer. */
+export function clearKeychainReadCache(): void {
+  keychainReadCache.clear();
+}
+
+/** Reads one Keychain item. Misses are remembered too, for the same time. */
+function readKeychainItem(account: string): string | null {
+  if (process.platform !== "darwin") return null;
+  const hit = keychainReadCache.get(account);
+  if (hit && Date.now() - hit.at < KEYCHAIN_READ_CACHE_MS) return hit.value;
+  let value: string | null = null;
   try {
-    execFileSync(
+    const raw = execFileSync(
       "security",
-      ["find-generic-password", "-s", KEYCHAIN_SERVICE, "-a", provider],
-      { stdio: "ignore" },
+      ["find-generic-password", "-s", KEYCHAIN_SERVICE, "-a", account, "-w"],
+      { encoding: "utf-8", stdio: ["ignore", "pipe", "ignore"] },
     );
-    return true;
+    value = raw.trim().length > 0 ? raw.trim() : null;
   } catch {
-    return false;
+    value = null;
   }
+  keychainReadCache.set(account, { value, at: Date.now() });
+  return value;
+}
+
+function forgetKeychainItem(account: string): void {
+  keychainReadCache.delete(account);
 }
 
 export function listCredentials(): StoredCredential[] {
@@ -228,29 +253,14 @@ function readSimpleKey(provider: "openai" | "anthropic"): string | null {
 }
 
 function readSimpleKeychain(provider: "openai" | "anthropic"): string | null {
-  try {
-    const output = execFileSync(
-      "security",
-      ["find-generic-password", "-s", KEYCHAIN_SERVICE, "-a", provider, "-w"],
-      { encoding: "utf-8", stdio: ["ignore", "pipe", "ignore"] },
-    );
-    const trimmed = output.trim();
-    return trimmed.length > 0 ? trimmed : null;
-  } catch {
-    return null;
-  }
+  return readKeychainItem(provider);
 }
 
 function readAzureConfig(): AzureOpenAiConfig | null {
   if (process.platform === "darwin") {
     try {
-      const raw = execFileSync(
-        "security",
-        ["find-generic-password", "-s", KEYCHAIN_SERVICE, "-a", "azure-openai", "-w"],
-        { encoding: "utf-8", stdio: ["ignore", "pipe", "ignore"] },
-      );
-      const trimmed = raw.trim();
-      if (trimmed.length > 0) {
+      const trimmed = readKeychainItem("azure-openai");
+      if (trimmed) {
         const parsed = JSON.parse(trimmed) as Omit<AzureOpenAiConfig, "provider">;
         if (parsed.endpoint && parsed.deployment && parsed.api_version && parsed.key) {
           return {
@@ -286,18 +296,7 @@ function readAzureConfig(): AzureOpenAiConfig | null {
 }
 
 function readOwnKeychainRaw(): string | null {
-  if (process.platform !== "darwin") return null;
-  try {
-    const raw = execFileSync(
-      "security",
-      ["find-generic-password", "-s", KEYCHAIN_SERVICE, "-a", "own", "-w"],
-      { encoding: "utf-8", stdio: ["ignore", "pipe", "ignore"] },
-    );
-    const trimmed = raw.trim();
-    return trimmed.length > 0 ? trimmed : null;
-  } catch {
-    return null;
-  }
+  return readKeychainItem("own");
 }
 
 interface OwnSettings {
@@ -328,7 +327,7 @@ function checkOwnSettings(raw: unknown): OwnSettings {
     }
   }
   const body = given.body === undefined ? undefined : parseOwnLlmBody(given.body);
-  if (body === null) return broken('RECALL_OWN_LLM_BODY must be a JSON object without "messages" or "model".');
+  if (body === null) return broken('RECALL_OWN_LLM_BODY must be a JSON object without "messages", "model" or "stream".');
   return {
     config: {
       provider: "own",
@@ -375,31 +374,11 @@ function readOwnConfig(): OwnLlmConfig | null {
 }
 
 function ownSource(): "keychain" | "env" {
-  if (process.platform !== "darwin") return "env";
-  try {
-    execFileSync(
-      "security",
-      ["find-generic-password", "-s", KEYCHAIN_SERVICE, "-a", "own", "-w"],
-      { stdio: "ignore" },
-    );
-    return "keychain";
-  } catch {
-    return "env";
-  }
+  return readKeychainItem("own") != null ? "keychain" : "env";
 }
 
 function azureSource(): "keychain" | "env" {
-  if (process.platform !== "darwin") return "env";
-  try {
-    execFileSync(
-      "security",
-      ["find-generic-password", "-s", KEYCHAIN_SERVICE, "-a", "azure-openai", "-w"],
-      { stdio: "ignore" },
-    );
-    return "keychain";
-  } catch {
-    return "env";
-  }
+  return readKeychainItem("azure-openai") != null ? "keychain" : "env";
 }
 
 function writeKeychain(provider: LlmProvider, value: string): void {
@@ -419,6 +398,8 @@ function writeKeychain(provider: LlmProvider, value: string): void {
     );
   } catch {
     throw new Error(`Unable to store ${provider} credential in macOS Keychain`);
+  } finally {
+    forgetKeychainItem(provider);
   }
 }
 

@@ -5,10 +5,12 @@ import {
   abandonInvalidOpenTasks,
   abandonClaimedTask,
   claimTask,
+  deferPendingTask,
   listTasks,
   releaseTask,
   submitTask,
 } from "./tasks.js";
+import { OWN_LEASE_SECONDS, ownNotBeforeAfterBadAnswer, settleOwnFailure } from "./own-retry.js";
 import {
   callLlm,
   LlmCredentialError,
@@ -46,6 +48,8 @@ export interface DispatchOutcome {
   completion_tokens?: number;
   cost_usd?: number | null;
   duration_ms?: number;
+  /** The own server cannot be used now; the round ends after this task. */
+  server_unavailable?: boolean;
 }
 
 export interface DispatchReport {
@@ -56,8 +60,11 @@ export interface DispatchReport {
   applied: number;
   rejected: number;
   released: number;
+  server_unavailable: boolean;
   outcomes: DispatchOutcome[];
 }
+
+const unknownKindsLogged = new Set<string>();
 
 export function parseDispatcherKinds(raw?: string): MaintenanceTaskKind[] | undefined {
   if (raw === undefined || raw.trim().length === 0) return undefined;
@@ -66,8 +73,13 @@ export function parseDispatcherKinds(raw?: string): MaintenanceTaskKind[] | unde
   for (const part of raw.split(",")) {
     const kind = part.trim();
     if (!kind) continue;
-    if (valid.has(kind)) kinds.push(kind as MaintenanceTaskKind);
-    else console.log(`[recall] dispatcher: ignoring unknown task kind "${kind}" in RECALL_DISPATCHER_KINDS`);
+    if (valid.has(kind)) {
+      kinds.push(kind as MaintenanceTaskKind);
+    } else if (!unknownKindsLogged.has(kind)) {
+      // Once per process: the daemon parses this on every round.
+      unknownKindsLogged.add(kind);
+      console.log(`[recall] dispatcher: ignoring unknown task kind "${kind}" in RECALL_DISPATCHER_KINDS`);
+    }
   }
   return kinds;
 }
@@ -76,7 +88,7 @@ export async function dispatchPendingTasks(
   db: RecallDb,
   options: DispatchOptions = {},
 ): Promise<DispatchReport> {
-  const provider = resolveProvider(options.provider);
+  const provider = resolveLlmProvider(options.provider);
   const report: DispatchReport = {
     provider,
     model: null,
@@ -85,6 +97,7 @@ export async function dispatchPendingTasks(
     applied: 0,
     rejected: 0,
     released: 0,
+    server_unavailable: false,
     outcomes: [],
   };
   if (!provider) return report;
@@ -96,6 +109,7 @@ export async function dispatchPendingTasks(
     kinds: options.kinds,
     repo: options.repo,
     limit: options.maxTasks ?? 5,
+    takeableAt: new Date().toISOString(),
   });
 
   for (const task of pending) {
@@ -115,6 +129,10 @@ export async function dispatchPendingTasks(
     if (outcome.status === "applied") report.applied += 1;
     else if (outcome.status === "rejected") report.rejected += 1;
     else if (outcome.status === "released") report.released += 1;
+    if (outcome.server_unavailable) {
+      report.server_unavailable = true;
+      break;
+    }
     if (outcome.prompt_tokens != null && !report.model) {
       // remember the model the first successful call used, for display
       const last = report.outcomes[report.outcomes.length - 1];
@@ -125,6 +143,15 @@ export async function dispatchPendingTasks(
   return report;
 }
 
+function leaseSecondsFor(provider: LlmProvider): number {
+  return provider === "own" ? OWN_LEASE_SECONDS : DEFAULT_LEASE_SECONDS;
+}
+
+/** An answer that is not usable waits an hour before the own model is asked again. */
+function waitAfterBadAnswer(db: RecallDb, provider: LlmProvider, taskId: string): void {
+  if (provider === "own") deferPendingTask(db, taskId, ownNotBeforeAfterBadAnswer());
+}
+
 async function runSingle(
   db: RecallDb,
   task: MaintenanceTask,
@@ -133,7 +160,7 @@ async function runSingle(
 ): Promise<DispatchOutcome> {
   let claimed: MaintenanceTask;
   try {
-    const claim = claimTask(db, task.id, DISPATCH_AGENT, DEFAULT_LEASE_SECONDS);
+    const claim = claimTask(db, task.id, DISPATCH_AGENT, leaseSecondsFor(provider));
     claimed = claim.task;
   } catch (err) {
     if (err instanceof TaskClaimConflictError) {
@@ -176,6 +203,7 @@ async function runSingle(
     const parsed = parseJson(llmResult.text);
     if (!parsed) {
       submitTask(db, claimed.id, DISPATCH_AGENT, {});
+      waitAfterBadAnswer(db, provider, claimed.id);
       return {
         task_id: claimed.id,
         kind: claimed.kind,
@@ -190,6 +218,7 @@ async function runSingle(
     }
 
     const submit = submitTask(db, claimed.id, DISPATCH_AGENT, parsed);
+    if (submit.status !== "applied") waitAfterBadAnswer(db, provider, claimed.id);
     if (submit.status === "applied") {
       return {
         task_id: claimed.id,
@@ -216,6 +245,17 @@ async function runSingle(
       duration_ms: llmResult.duration_ms,
     };
   } catch (err) {
+    if (provider === "own") {
+      const failure = settleOwnFailure(db, claimed, DISPATCH_AGENT, err);
+      return {
+        task_id: claimed.id,
+        kind: claimed.kind,
+        repo: claimed.repo,
+        status: failure.status,
+        reason: failure.reason,
+        server_unavailable: failure.server_unavailable,
+      };
+    }
     const reason = err instanceof LlmCredentialError
       ? err.message
       : err instanceof Error
@@ -249,10 +289,6 @@ async function runSingle(
 
 export function hasAnyLlmProvider(): boolean {
   return resolveLlmProvider() != null;
-}
-
-function resolveProvider(preferred?: LlmProvider): LlmProvider | null {
-  return resolveLlmProvider(preferred);
 }
 
 function parseJson(text: string): unknown | null {

@@ -110,6 +110,7 @@ export interface PeekOptions {
   repo?: string;
   kinds?: MaintenanceTaskKind[];
   limit?: number;
+  excludeKinds?: MaintenanceTaskKind[];
 }
 
 export interface PeekedTask {
@@ -135,11 +136,27 @@ function payloadSummary(payload: Record<string, unknown>): Record<string, unknow
   return out;
 }
 
+/**
+ * What the user typed. Only the background service may work on it, so no
+ * connected agent is shown it, handed it or counted it.
+ */
+export const AGENT_HIDDEN_KINDS: readonly MaintenanceTaskKind[] = ["extract_rules_from_prompt"];
+
+export function isAgentHiddenKind(kind: MaintenanceTaskKind): boolean {
+  return AGENT_HIDDEN_KINDS.includes(kind);
+}
+
+/** peekTasks for agents: never lists a kind in AGENT_HIDDEN_KINDS. */
+export function peekAgentTasks(db: RecallDb, options: PeekOptions = {}): PeekedTask[] {
+  return peekTasks(db, { ...options, excludeKinds: [...AGENT_HIDDEN_KINDS, ...(options.excludeKinds ?? [])] });
+}
+
 export function peekTasks(db: RecallDb, options: PeekOptions = {}): PeekedTask[] {
   const tasks = listTasks(db, {
     status: "pending",
     repo: options.repo,
     kinds: options.kinds,
+    excludeKinds: options.excludeKinds,
     limit: Math.min(options.limit ?? 3, 10),
   });
   return tasks.map((t) => ({

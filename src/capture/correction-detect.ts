@@ -121,16 +121,27 @@ export function isPromptWorthLLM(text: string): boolean {
   return PROMPT_SCREEN_RE.test(trimmed);
 }
 
+const FENCED_PART_RE = /```[\s\S]*?(?:```|$)/g;
+
+/**
+ * A message counts when at least 8 characters remain outside its code fences.
+ * The whole message is then sent, code included.
+ */
 export function isEligibleForOwnCapture(text: string): boolean {
-  const trimmed = text.trim();
-  if (trimmed.length < 8) return false;
-  if (trimmed.startsWith("```")) return false;
-  return true;
+  return text.replace(FENCED_PART_RE, "").trim().length >= 8;
 }
 
+const isHighSurrogate = (code: number) => code >= 0xd800 && code <= 0xdbff;
+const isLowSurrogate = (code: number) => code >= 0xdc00 && code <= 0xdfff;
+
+/** Keeps the first 5000 and the last 2000 characters; no emoji is cut in two. */
 export function truncateOwnCaptureText(text: string): string {
   if (text.length <= 8000) return text;
-  return `${text.slice(0, 5000)} […] ${text.slice(-2000)}`;
+  let headEnd = 5000;
+  if (isHighSurrogate(text.charCodeAt(headEnd - 1))) headEnd -= 1;
+  let tailStart = text.length - 2000;
+  if (isLowSurrogate(text.charCodeAt(tailStart))) tailStart += 1;
+  return `${text.slice(0, headEnd)} […] ${text.slice(tailStart)}`;
 }
 
 export function isQuestionOnlyText(text: string): boolean {

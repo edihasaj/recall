@@ -3,7 +3,9 @@ import {
   DEFAULT_LEASE_SECONDS,
   TaskClaimConflictError,
   claimTask,
-  peekTasks,
+  getTask,
+  isAgentHiddenKind,
+  peekAgentTasks,
   releaseTask,
   submitTask,
 } from "../../maintenance/tasks.js";
@@ -31,7 +33,7 @@ export function registerMaintenanceTools({ db, tool }: ToolContext): void {
       limit: z.number().int().positive().max(10).optional().describe("Max tasks to return; defaults to 3."),
     },
     async ({ repo, kinds, limit }) => {
-      const tasks = peekTasks(db, { repo, kinds, limit });
+      const tasks = peekAgentTasks(db, { repo, kinds, limit });
       return {
         content: [
           { type: "text" as const, text: JSON.stringify({ tasks }, null, 2) },
@@ -49,6 +51,14 @@ export function registerMaintenanceTools({ db, tool }: ToolContext): void {
       lease_seconds: z.number().int().positive().max(3600).optional().describe(`Lease duration; default ${DEFAULT_LEASE_SECONDS}s.`),
     },
     async ({ task_id, agent, lease_seconds }) => {
+      // Hidden kinds look just like a missing task to an agent.
+      const hidden = getTask(db, task_id);
+      if (hidden && isAgentHiddenKind(hidden.kind)) {
+        return {
+          content: [{ type: "text" as const, text: JSON.stringify({ error: "not-found", task_id }) }],
+          isError: true,
+        };
+      }
       try {
         const result = claimTask(db, task_id, agent, lease_seconds);
         return {

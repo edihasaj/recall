@@ -97,6 +97,7 @@ async function callJudge(db: RecallDb, query: string, memories: MemoryItem[]): P
     max_output_tokens: 1500,
     json_output: true,
     task_kind: "relevance_judge",
+    timeout_ms: timeoutMs(),
   }).then((result) => parseGrades(result.text, memories));
   const timeout = new Promise<null>((resolve) => setTimeout(() => resolve(null), timeoutMs()).unref());
   return Promise.race([call.catch(() => null), timeout]);

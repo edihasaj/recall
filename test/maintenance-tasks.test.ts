@@ -300,10 +300,18 @@ describe("tier-2 maintenance tasks — phase 1", () => {
     const waiting = () => listTasks(db, { limit: 100 }).reduce<Record<string, number>>((all, { kind }) => ({ ...all, [kind]: (all[kind] ?? 0) + 1 }), {});
     add("extract_rules_from_prompt", 12);
     add("summarize_history", 4);
-    expect(applyBacklogCaps(db, { max_pending: 3, max_per_kind: 10 })).toBe(1);
+    expect(applyBacklogCaps(db, { max_pending: 3, max_per_kind: 10 }, { exemptUserWords: true })).toBe(1);
     expect(waiting()).toEqual({ extract_rules_from_prompt: 12, summarize_history: 3 });
-    expect(applyBacklogCaps(db, { max_pending: 100, max_per_kind: 2 })).toBe(1);
+    expect(applyBacklogCaps(db, { max_pending: 100, max_per_kind: 2 }, { exemptUserWords: true })).toBe(1);
     expect(waiting()).toEqual({ extract_rules_from_prompt: 12, summarize_history: 2 });
+  });
+
+  it("caps what the user typed like any other task unless the own model is chosen", () => {
+    const db = freshDb();
+    for (let i = 0; i < 12; i++)
+      insertTaskIdempotent(db, { kind: "extract_rules_from_prompt", target: `prompt-${i}`, repo: null, payload: { raw_prompt: `we use tool ${i}` } });
+    expect(applyBacklogCaps(db, { max_pending: 100, max_per_kind: 10 })).toBe(2);
+    expect(listTasks(db, { limit: 100 })).toHaveLength(10);
   });
 
   it("enqueueMaintenanceTasks runs producers + sweep + caps and reports counts", async () => {

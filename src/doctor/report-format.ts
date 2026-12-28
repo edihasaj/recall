@@ -1,6 +1,6 @@
 import { basename } from "node:path";
 import { formatReliabilityVerdictSection } from "../reliability/verdict.js";
-import type { DoctorReport } from "./report-types.js";
+import type { DispatcherHealth, DoctorReport } from "./report-types.js";
 
 export function formatDoctorReport(report: DoctorReport): string {
   const lines = [
@@ -98,7 +98,7 @@ export function formatDoctorReport(report: DoctorReport): string {
       lines.push(`Selected provider: ${report.dispatcher.selected_provider}`);
     }
     if (report.dispatcher.selected_provider === "own") {
-      lines.push(`Own model server: ${report.dispatcher.own_server === "refused" ? "it refused the key" : report.dispatcher.own_server ?? "not checked"}`);
+      lines.push(`Own model server: ${ownServerLine(report.dispatcher.own_server)}`);
     }
     const pendingEntries = Object.entries(report.dispatcher.pending_tasks);
     if (pendingEntries.length === 0) {
@@ -139,4 +139,23 @@ export function formatDoctorReport(report: DoctorReport): string {
   }
 
   return lines.join("\n");
+}
+
+/** Exit code 1 for doctor: the own server is missing or refuses the key. */
+export function ownServerIsFailure(state: DispatcherHealth["own_server"]): boolean {
+  return state !== "ok" && state !== "answered";
+}
+
+function ownServerLine(state: DispatcherHealth["own_server"]): string {
+  switch (state) {
+    case "refused":
+      return "it refused the key";
+    case "answered":
+      return "it answered, but does not list its models";
+    case undefined:
+    case null:
+      return "not checked";
+    default:
+      return state;
+  }
 }
