@@ -51,11 +51,11 @@ const DESCRIPTIVE_MODAL_RE =
 // explicit `recall confirm` before they go active — otherwise an agent could
 // follow them and irreversibly damage user state.
 const DESTRUCTIVE_VERB_RE =
-  /\b(?:remove|delete|drop|wipe|clear|purge|erase|nuke|truncate|reset|destroy)\b/i;
+  /\b(?:remove|delete|drop|wipe|clear|purge|erase|nuke|truncate|reset|destroy)\b/gi;
 const HIGH_RISK_TARGET_RE =
   /\b(?:plugin|plugins|setting|settings|config|configs|configuration|file|files|folder|folders|directory|directories|memor(?:y|ies)|database|db|repo|repos|repository|branch|branches|commit|commits|history|backup|backups|secret|secrets|credential|credentials|key|keys|token|tokens)\b/i;
 
-// Risky whatever they are about, unless the sentence forbids them.
+// Risky whatever they are about.
 const RISKY_ACTIONS = [
   /\bforced?[\s-]?push/gi,
   /\bpush(?:es|ed|ing)?\b[^\n]*?\s(?:--force\b|-f\b)/gi,
@@ -63,15 +63,23 @@ const RISKY_ACTIONS = [
   /\brm\s+(?=(?:-\S+\s+)*-\S*r)(?=(?:-\S+\s+)*-\S*f)/gi,
   /\bwithout\s+(?:\w+\s+){0,4}(?:asking|confirmation|confirming|approval|permission|review)\b/gi,
 ];
-// The words right before it, up to the last break. "Never ask, force-push" and
-// "don't forget to force-push" forbid something else.
-const FORBIDDEN_RE =
-  /\b(?:never|do not|don['’]t|avoid)\b(?!\s+(?:\w+\s+)?(?:ask|wait|hesitat|bother|worr|stop|forget|fail)\w*)[^.,;:!?\n]*$/i;
+// A sentence that forbids it protects, so nobody has to confirm it. The word stands
+// before the action, with no break between them. "Never ask, force-push", "don't
+// forget to force-push" and "don't keep the branch and delete it" forbid something else.
+const FORBIDDEN_BEFORE_RE = [
+  /\b(?:never(?:,\s*ever)?|avoid|cannot|can['’]t|(?:do|must|should|may|can|shall)(?:\s+not|n['’]t))\b(?!\s+(?:\w+\s+)?(?:ask|wait|hesitat|bother|worr|stop|forget|fail|need|have)\w*)(?:(?!\b(?:and|but|then|instead|just|so|until|unless|before|after|because|while)\b)[^.,;:!?\n])*$/i,
+  /(?<!\b(?:never|not)\s+|n['’]t\s+)\b(?:no|no\s+more|stop|quit)\s+(?:using\s+|doing\s+)?$/i,
+];
+// "Force pushing is forbidden", but not "force-push what is not allowed there".
+const FORBIDDEN_AFTER_RE =
+  /^(?:(?!\b(?:that|which|what|who|if|when|where)\b)[^.,;:!?\n])*\b(?:is|are)\s+(?:\w+ly\s+)?(?:forbidden|banned|prohibited|not\s+allowed|off[\s-]limits)\b/i;
 
 export function isDestructiveRisky(text: string): boolean {
-  if (DESTRUCTIVE_VERB_RE.test(text) && HIGH_RISK_TARGET_RE.test(text)) return true;
-  return RISKY_ACTIONS.some((action) => [...text.matchAll(action)]
-    .some(({ index }) => !FORBIDDEN_RE.test(text.slice(0, index))));
+  const allowed = (action: RegExp) => [...text.matchAll(action)].filter(({ index }) =>
+    !FORBIDDEN_BEFORE_RE.some((forbids) => forbids.test(text.slice(0, index))));
+  return (HIGH_RISK_TARGET_RE.test(text) && allowed(DESTRUCTIVE_VERB_RE).length > 0)
+    || RISKY_ACTIONS.some((action) => allowed(action).some(({ 0: found, index }) =>
+      !FORBIDDEN_AFTER_RE.test(text.slice(index + found.length))));
 }
 
 // A captured rule is "trigger-template-shaped" when it conditions an action on

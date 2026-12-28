@@ -15,9 +15,14 @@ import type {
 import { ApplyError } from "./appliers-types.js";
 import type { ApplyOutcome } from "./appliers-types.js";
 
-/** The new text, and whose words it is. */
-function reworded(before: MemoryItem, text: string, byAgent: boolean): { text: string; evidence?: any } {
-  return byAgent && text !== before.text ? { text, evidence: asReports(before.evidence) } : { text };
+type Wording = Pick<MemoryItem, "text" | "scope" | "path_scope">;
+
+/** What a memory says and where it holds, and whose word that is. An agent's change makes it a report. */
+function reworded(before: MemoryItem, next: Wording, byAgent: boolean): Wording & { evidence?: any } {
+  const isChanged = next.text !== before.text
+    || next.scope !== before.scope
+    || next.path_scope !== before.path_scope;
+  return byAgent && isChanged ? { ...next, evidence: asReports(before.evidence) } : next;
 }
 
 export function applyRefineCandidate(
@@ -51,9 +56,7 @@ export function applyRefineCandidate(
   const now = new Date().toISOString();
   db.update(memories)
     .set({
-      ...reworded(before, result.refined_text, byAgent),
-      scope: result.scope,
-      path_scope: newPathScope,
+      ...reworded(before, { text: result.refined_text, scope: result.scope, path_scope: newPathScope }, byAgent),
       updated_at: now,
       last_validated_at: now,
     })
@@ -125,9 +128,7 @@ export function applyVerifyCapture(
   const now = new Date().toISOString();
   db.update(memories)
     .set({
-      ...reworded(before, newText, byAgent),
-      scope: newScope,
-      path_scope: newPathScope,
+      ...reworded(before, { text: newText, scope: newScope, path_scope: newPathScope }, byAgent),
       updated_at: now,
       last_validated_at: now,
     })
@@ -232,22 +233,20 @@ export function applyMergeDuplicates(
   const actor = `maintenance:${task.claimed_by ?? "unknown"}`;
 
   // Update winner if requested.
-  const nextText = (keepsItsWords ? null : result.winner_text) ?? winner.text;
-  const nextScope = result.winner_scope ?? winner.scope;
-  const nextPathScope = result.winner_path_scope !== undefined
-    ? (result.winner_path_scope ?? null)
-    : winner.path_scope;
+  const next: Wording = keepsItsWords ? winner : {
+    text: result.winner_text ?? winner.text,
+    scope: (result.winner_scope as MemoryItem["scope"] | undefined) ?? winner.scope,
+    path_scope: result.winner_path_scope !== undefined ? (result.winner_path_scope ?? null) : winner.path_scope,
+  };
 
-  const winnerChanged = nextText !== winner.text
-    || nextScope !== winner.scope
-    || nextPathScope !== winner.path_scope;
+  const winnerChanged = next.text !== winner.text
+    || next.scope !== winner.scope
+    || next.path_scope !== winner.path_scope;
 
   if (winnerChanged) {
     db.update(memories)
       .set({
-        ...reworded(winner, nextText, byAgent),
-        scope: nextScope as any,
-        path_scope: nextPathScope,
+        ...reworded(winner, next, byAgent),
         updated_at: now,
         last_validated_at: now,
       })

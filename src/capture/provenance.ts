@@ -125,6 +125,8 @@ export function isUmpSourceRecord(memory: MemoryItem): boolean {
 }
 
 export const EXPLICIT_CONFIRM_CONTEXT = "user explicitly confirmed";
+/** What the user typed into the app as a memory. */
+export const APP_SESSION = "app";
 
 /** The names Recall gave to a program's session before a report had a sign of its own. */
 const PROGRAM_SESSION_RE = /^(?:mcp|mcp\b.*-capture|ump:.*)$/;
@@ -145,7 +147,15 @@ export function isUsersOwn(memory: MemoryItem): boolean {
       || (entry.type === "session_correction" && entry.context === EXPLICIT_CONFIRM_CONTEXT)));
 }
 
-/** An agent changed the words, so they are its own until the user says or confirms them. */
+/** Said in two sessions, typed into the app as a memory, or confirmed. A report of an agent counts for none of them. */
+export function isConfirmedByUser(memory: MemoryItem): boolean {
+  const own = memory.evidence.flatMap((entry) =>
+    entry.type === "session_correction" && isUserWritten(entry) ? [entry] : []);
+  return own.some(({ context, session }) => context === EXPLICIT_CONFIRM_CONTEXT || session === APP_SESSION)
+    || new Set(own.map(({ session }) => session)).size > 1;
+}
+
+/** Somebody else changed or sent them, so they are not the user's until he says or confirms them. */
 export function asReports(evidence: readonly EvidenceEntry[]): EvidenceEntry[] {
   return evidence.map((entry) =>
     entry.type === "session_correction" ? { ...entry, reported_by_agent: true } : entry);

@@ -286,6 +286,8 @@ export function registerMemoryCommands(program: Command): void {
         repo: opts.repo,
         path: opts.path,
         force_semantic_capture: true,
+        // Without a terminal it is a script or an agent that calls.
+        reported_by_agent: !process.stdin.isTTY,
       });
       createActivityEvent(db, {
         session_id: opts.session,

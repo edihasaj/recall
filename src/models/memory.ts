@@ -1,9 +1,11 @@
 import { eq, and, sql } from "drizzle-orm";
 import {
+  asReports,
   EXPLICIT_CONFIRM_CONTEXT,
   hasNonDurableProvenance,
   isGeneratedCaptureContext,
   isUmpSourceRecord,
+  isUserWritten,
 } from "../capture/provenance.js";
 import { isAgentAuthoredPrompt } from "../capture/agent-authored.js";
 import type { RecallDb } from "../db/client.js";
@@ -222,7 +224,8 @@ export function reactivateMemory(
       status: "candidate",
       confidence: CONFIDENCE.TRANSIENT_MAX + 0.05,
       dedupe_key: dedupeKey,
-      evidence: [...mem.evidence, evidence] as any,
+      // The user took his word back. Only he can give it again.
+      evidence: [...(isUserWritten(evidence) ? mem.evidence : asReports(mem.evidence)), evidence] as any,
       updated_at: now,
     })
     .where(eq(memories.id, id))

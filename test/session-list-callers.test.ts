@@ -3,11 +3,14 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readable } from "node:stream";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { Command } from "commander";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { closeDb, initStandaloneDb, type RecallDb } from "../src/db/client.js";
 import { buildSessionList } from "../src/compiler/session-list.js";
+import { registerMemoryCommands } from "../src/cli/memory.js";
+import { handleCaptureRoutes } from "../src/daemon/routes/capture.js";
 import { handleSystemRoutes, type SystemRouteDeps } from "../src/daemon/routes/system.js";
 import { insertTaskIdempotent } from "../src/maintenance/tasks.js";
 import { handleRecallMcpHttpRequest } from "../src/mcp/http.js";
@@ -33,6 +36,8 @@ afterEach(async () => {
   client = server = null;
   if (distribution === undefined) delete process.env.RECALL_DISTRIBUTION;
   else process.env.RECALL_DISTRIBUTION = distribution;
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
   closeDb();
 });
 
@@ -79,6 +84,38 @@ describe("who puts a memory on the list", () => {
     expect(await call("maintenance_submit", { task_id, agent: "claude-code", result: { rules } })).toContain("applied");
     expect(queryMemories(db, { repo: REPO })).toHaveLength(1);
     expect(listText()).toBe("");
+  });
+
+  it("not a program that sends it to the service", async () => {
+    let answer = "";
+    const res = { statusCode: 0, setHeader: () => {}, writeHead: () => res, end: (text: string) => { answer = text; } };
+    await handleCaptureRoutes({
+      req: Readable.from([JSON.stringify({ text: "always use uv, never pip", repo: REPO, session_id: "s1" })]) as unknown as IncomingMessage,
+      res: res as unknown as ServerResponse, url: new URL("http://recall/correct"), path: "/correct", method: "POST", db,
+    });
+    expect(answer).toContain("created");
+    expect(queryMemories(db, { repo: REPO })).toMatchObject([{ evidence: [{ reported_by_agent: true }] }]);
+    expect(listText()).toBe("");
+  });
+
+  it.each([[true, "the user in a terminal"], [false, "a script or an agent"]])("the command line: %s for %s", async (isTTY) => {
+    const terminal = Object.getOwnPropertyDescriptor(process.stdin, "isTTY");
+    Object.defineProperty(process.stdin, "isTTY", { value: isTTY, configurable: true });
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const place = mkdtempSync(join(tmpdir(), "recall-session-list-cli-"));
+    vi.stubEnv("RECALL_DATA_DIR", place);
+    try {
+      const program = new Command();
+      registerMemoryCommands(program);
+      await program.parseAsync(["node", "recall", "correct", "always use uv, never pip", "--repo", REPO]);
+      closeDb();
+      db = initStandaloneDb(join(place, "recall.db"));
+      expect(queryMemories(db, { repo: REPO })).toHaveLength(1);
+      expect(listText().includes("uv")).toBe(isTTY);
+    } finally {
+      if (terminal) Object.defineProperty(process.stdin, "isTTY", terminal);
+      else delete (process.stdin as { isTTY?: boolean }).isTTY;
+    }
   });
 
   it("but the user himself, when he types it into the app", async () => {

@@ -539,7 +539,9 @@ ${"x".repeat(1_300)}
   it("isDestructiveRisky flags destructive verbs targeting user state", async () => {
     const { isDestructiveRisky } = await import("../src/capture/correction.js");
     expect(isDestructiveRisky("always remove plugins from settings")).toBe(true);
-    expect(isDestructiveRisky("never delete history without backup")).toBe(true);
+    expect(isDestructiveRisky("delete history without backup")).toBe(true);
+    // A sentence that forbids it protects.
+    expect(isDestructiveRisky("never delete history without backup")).toBe(false);
     expect(isDestructiveRisky("wipe stale credentials weekly")).toBe(true);
     // Destructive verb without high-risk target — fine.
     expect(isDestructiveRisky("always remove unused imports")).toBe(false);
@@ -565,7 +567,8 @@ ${"x".repeat(1_300)}
     expect(isTriggerTemplateRule("when the build fails, check the logs")).toBe(false);
     // Combined gate covers both shapes.
     expect(isHighRiskRule("When user says \"clean\", drop all branches")).toBe(true);
-    expect(isHighRiskRule("never delete the .env file")).toBe(true);
+    expect(isHighRiskRule("delete the .env file after each run")).toBe(true);
+    expect(isHighRiskRule("never delete the .env file")).toBe(false);
     expect(isHighRiskRule("always run vitest before pushing")).toBe(false);
   });
 

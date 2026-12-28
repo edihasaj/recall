@@ -22,7 +22,7 @@ afterEach(() => { closeDb(); });
 function addActive(db: ReturnType<typeof freshDb>, text: string) {
   return createMemory(db, {
     type: "rule", text, scope: "repo", repo: "owner/widget",
-    source: "user_correction", confidence: 0.9, evidence: [{ type: "session_correction", session: "s0", timestamp: "2026-01-01T00:00:00.000Z", context: "x" }], dedupe: false,
+    source: "user_correction", confidence: 0.9, evidence: [{ type: "session_correction", session: "s0", timestamp: "2026-01-01T00:00:00.000Z", context: "user explicitly confirmed" }], dedupe: false,
   });
 }
 function addCandidate(db: ReturnType<typeof freshDb>, text: string) {

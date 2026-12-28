@@ -1,10 +1,9 @@
 import type { RecallDb } from "../db/client.js";
-import type { MemoryItem } from "../types.js";
+import { CONFIDENCE, type MemoryItem } from "../types.js";
 import { queryMemories } from "../models/memory.js";
-import { hasNonDurableProvenance, isUsersOwn } from "../capture/provenance.js";
+import { hasNonDurableProvenance, isConfirmedByUser, isUsersOwn } from "../capture/provenance.js";
 import { isHighRiskRule } from "../capture/correction.js";
 import { memoryRepoAliases } from "../repo/aliases.js";
-import { getRepoQualityProfile } from "../repo/quality.js";
 import { CONFIDENCE_EPSILON } from "./context-query.js";
 import { dedupeById, filterSessionScoped } from "./context-rank.js";
 import { dedupeMemoriesForInjection, renderMemoryText } from "./context-render.js";
@@ -13,6 +12,7 @@ export const SESSION_LIST_MAX_PART_CHARS = 9_000;
 export const SESSION_LIST_MAX_PARTS = 4;
 export const SESSION_LIST_LINE_MAX_CHARS = 400;
 const PATH_MAX_CHARS = 200;
+const PATH_RE = /^[\p{L}\p{N}_@.~*?{}[\],+/\\-]+$/u;
 /** Kept free in the last part that may be, for the line that says how many are left out. */
 const LEFT_OUT_LINE_CHARS = 100;
 export const SESSION_LIST_CONFIRMED_HEADING = "Confirmed:";
@@ -74,29 +74,31 @@ export function buildSessionList(
   const mode = req.mode ?? "all";
   if (mode === "off") return { repo: req.repo, parts: [], omitted_count: 0 };
 
-  const threshold = getRepoQualityProfile(db, req.repo).compile_confidence_threshold;
-  const confirmed = dedupeMemoriesForInjection(memoriesHere(db, req, "confirmed", threshold));
+  const here = memoriesHere(db, req);
+  const confirmed = dedupeMemoriesForInjection(here.confirmed);
   // What is confirmed does not stand there once more as said only once.
   const waiting = mode === "confirmed"
     ? []
-    : dedupeMemoriesForInjection([...confirmed, ...memoriesHere(db, req, "waiting", threshold)]).slice(confirmed.length);
+    : dedupeMemoriesForInjection([...confirmed, ...here.waiting]).slice(confirmed.length);
 
   return { repo: req.repo, ...packSessionList(req.repo, confirmed.map(toListedMemory), waiting.map(toListedMemory)) };
 }
 
 /**
- * Where a memory stands on the list, or null. The pruner asks the same: what
- * stands there is not put away because no message matched it.
+ * Where a memory stands on the list, or null. The pruner asks the same.
+ * "Confirmed" is what the user repeated or confirmed. Recall also makes a memory
+ * active because an agent reported it again or because it seemed to help, and
+ * that is not his word.
  */
-export function sessionListGroup(memory: MemoryItem, compileThreshold: number): SessionListGroup | null {
+export function sessionListGroup(memory: MemoryItem): SessionListGroup | null {
   if (!isUsersOwn(memory) || hasNonDurableProvenance(memory)) return null;
   if (memory.status === "active") {
+    if (memory.confidence + CONFIDENCE_EPSILON < CONFIDENCE.ACTIVE_MIN) return null;
     // Other ones were switched off because nothing matched them. A command was, because nobody follows it.
     const isUnused = memory.type === "command" && !memory.auto_inject;
-    return !isUnused && memory.confidence + CONFIDENCE_EPSILON >= compileThreshold ? "confirmed" : null;
-  }
-  return memory.status === "candidate"
-    && memory.auto_inject
+    if (isConfirmedByUser(memory)) return isUnused ? null : "confirmed";
+  } else if (memory.status !== "candidate") return null;
+  return memory.auto_inject
     && memory.capture_context?.scope_unresolved !== true
     && !isHighRiskRule(memory.text)
     ? "waiting"
@@ -107,17 +109,17 @@ export function sessionListGroup(memory: MemoryItem, compileThreshold: number): 
 function memoriesHere(
   db: RecallDb,
   req: { repo: string; session_id?: string },
-  group: SessionListGroup,
-  compileThreshold: number,
-): MemoryItem[] {
-  const which = group === "confirmed"
-    ? { status: "active" as const }
-    : { status: "candidate" as const, auto_inject: true };
-  const ofProject = memoryRepoAliases(db, req.repo).flatMap((alias) =>
-    queryMemories(db, { repo: alias, ...which }));
-  const everywhere = queryMemories(db, { scope: "global", ...which });
-  return oldestFirst(filterSessionScoped(dedupeById([...ofProject, ...everywhere]), req.session_id)
-    .filter((memory) => sessionListGroup(memory, compileThreshold) === group));
+): Record<SessionListGroup, MemoryItem[]> {
+  const found = [{ status: "active" as const }, { status: "candidate" as const, auto_inject: true }].flatMap((which) => [
+    ...memoryRepoAliases(db, req.repo).flatMap((alias) => queryMemories(db, { repo: alias, ...which })),
+    ...queryMemories(db, { scope: "global", ...which }),
+  ]);
+  const here: Record<SessionListGroup, MemoryItem[]> = { confirmed: [], waiting: [] };
+  for (const memory of oldestFirst(filterSessionScoped(dedupeById(found), req.session_id))) {
+    const group = sessionListGroup(memory);
+    if (group) here[group].push(memory);
+  }
+  return here;
 }
 
 /** The confirmed ones first. When not everything fits, the newest of each group stay. */
@@ -195,9 +197,13 @@ function newestFirst<T extends { created_at: string }>(entries: T[]): T[] {
 
 function toListedMemory(memory: MemoryItem): ListedMemory {
   const text = cut(renderMemoryText(memory), SESSION_LIST_LINE_MAX_CHARS);
-  const path = memory.path_scope && cut(memory.path_scope.replace(/\s+/g, " "), PATH_MAX_CHARS);
-  const line = path ? `${text} (only for ${path})` : text;
+  const line = memory.path_scope ? `${text} (only for ${renderPath(memory.path_scope)})` : text;
   return { id: memory.id, created_at: memory.created_at, line };
+}
+
+/** Only a path is printed. Anything else there would read like one more sentence of the user. */
+function renderPath(path: string): string {
+  return path.length <= PATH_MAX_CHARS && PATH_RE.test(path) ? path : "certain files";
 }
 
 function cut(text: string, most: number): string {

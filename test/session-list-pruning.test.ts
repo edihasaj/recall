@@ -26,7 +26,7 @@ function said(db: Db, days: number, over: Partial<Parameters<typeof createMemory
   const at = new Date(Date.now() - days * 86_400_000).toISOString();
   const id = createMemory(db, {
     type: "rule", text: TEXT, scope: "repo", repo: REPO, source: "user_correction", confidence: 0.9, dedupe: false,
-    evidence: [{ type: "session_correction", session: "s1", timestamp: at, context: TEXT }], ...over,
+    evidence: [{ type: "session_correction", session: "s1", timestamp: at, context: over.confidence === ONCE.confidence ? TEXT : "user explicitly confirmed" }], ...over,
   });
   db.update(memories).set({ created_at: at, updated_at: at }).where(eq(memories.id, id)).run();
   return id;
@@ -87,6 +87,19 @@ describe("what stands on the list is not put away because no message matched it"
     expect(pruneMemories(db).candidate_age_archived).toEqual([id]);
     expect(isListed(db)).toBe(false);
   });
+
+  it.each([
+    ["an agent reported it too", { status: "candidate" as const, confidence: 0.5 }],
+    ["it is active, but not because he said so again", { status: "active" as const, confidence: 0.9 }],
+  ])("one that was said once leaves it after 90 days without use, also when %s", (_, standing) => {
+    for (const days of [80, 91]) {
+      const db = freshDb();
+      const id = said(db, days, ONCE);
+      db.update(memories).set({ ...standing, repetition_count: 2 }).where(eq(memories.id, id)).run();
+      expect(isListed(db)).toBe(true);
+      expect(prune(db)).toEqual(days > 90 ? [id] : []);
+    }
+  });
 });
 
 describe("everything else is pruned as before", () => {
@@ -111,7 +124,7 @@ describe("everything else is pruned as before", () => {
 
   it.each([
     ["what an agent reported", { evidence: [{ type: "session_correction" as const, session: "mcp-capture", timestamp: "2026-01-01T00:00:00.000Z" }] }],
-    ["what was found in the files", { source: "repo_scan" as const }],
+    ["what was found in the files", { source: "repo_scan" as const, evidence: [] }],
     ["what held for one session", { scope: "session" as const }],
   ])("%s", (_, over) => {
     const db = freshDb();

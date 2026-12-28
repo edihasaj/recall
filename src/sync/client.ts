@@ -8,7 +8,8 @@ import { randomUUID } from "node:crypto";
 import type { RecallDb } from "../db/client.js";
 import { memories, syncState } from "../db/schema.js";
 import { queueMemoryEmbeddingSync } from "../embeddings/embeddings.js";
-import type { SyncConfig, SyncResult } from "../types.js";
+import { asReports } from "../capture/provenance.js";
+import type { EvidenceEntry, SyncConfig, SyncResult } from "../types.js";
 import { normalizeSyncRemoteUrl } from "../security/outbound-url.js";
 
 const SYNC_REQUEST_TIMEOUT_MS = 30_000;
@@ -190,7 +191,9 @@ export async function pullMemories(
             text: remote.text,
             status: remote.status,
             confidence: remote.confidence,
-            evidence: remote.evidence,
+            evidence: pulledEvidence(remote.evidence, remote.text === localMem.text
+              ? localMem.evidence as EvidenceEntry[]
+              : []),
             updated_at: remote.updated_at,
             team_id: config.team_id,
           })
@@ -214,7 +217,7 @@ export async function pullMemories(
           status: remote.status,
           confidence: remote.confidence,
           source: remote.source,
-          evidence: remote.evidence,
+          evidence: pulledEvidence(remote.evidence, []),
           supersedes: remote.supersedes,
           created_at: remote.created_at,
           updated_at: remote.updated_at,
@@ -233,6 +236,17 @@ export async function pullMemories(
   });
 
   return { pulled, conflicts };
+}
+
+/**
+ * A pull does not say who wrote a memory. It may be a teammate, so what this
+ * computer did not have yet is a report here until the user says or confirms it.
+ */
+function pulledEvidence(remote: EvidenceEntry[] | undefined, known: EvidenceEntry[]): EvidenceEntry[] {
+  if (!remote) return known;
+  const key = (entry: EvidenceEntry) => JSON.stringify([entry.type, "session" in entry && entry.session, entry.timestamp]);
+  const here = new Map(known.map((entry) => [key(entry), entry]));
+  return asReports(remote).map((entry) => here.get(key(entry)) ?? entry);
 }
 
 function hasUmpRecordMarker(captureContext: unknown): boolean {

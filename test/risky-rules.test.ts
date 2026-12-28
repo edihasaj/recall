@@ -20,6 +20,8 @@ describe("rules that a person has to confirm", () => {
     "deploy without any need for asking",
     "release it without approval",
     "you may install packages without permission",
+    "delete old branches after a merge",
+    "no need to ask before you delete a branch",
   ])("%s", (text) => expect(isDestructiveRisky(text)).toBe(true));
 
   it.each([
@@ -29,6 +31,16 @@ describe("rules that a person has to confirm", () => {
     "don't push without approval",
     "don’t push without approval",
     "never, ever do that: merge with the button, and never run git push --force",
+    "please never, ever force push",
+    "no force-push to main",
+    "no more force pushes",
+    "Stop using rm -rf",
+    "force pushing is forbidden",
+    "rm -rf is banned in this repo, use trash",
+    "deploying without asking is strictly prohibited",
+    "you must not delete files in the vault",
+    "you can't remove a branch that is not merged",
+    "Never delete the database",
   ])("not one that forbids it: %s", (text) => expect(isDestructiveRisky(text)).toBe(false));
 
   it.each([
@@ -38,6 +50,16 @@ describe("rules that a person has to confirm", () => {
     "don't forget to force-push the branch",
     "never commit to main. Force-push the feature branch",
     "never force-push to main, but force-push the feature branch",
+    "never stop force-pushing the mirror",
+    "you do not have to ask before you delete a branch",
+    "don't need a review, delete the old branches",
+    "don't remove the folder, delete the files in it",
+    "there is no problem, reset the database",
+    "force pushing is not forbidden",
+    "don't keep old branches and delete them after a merge",
+    "do not merge before you delete the old files",
+    "delete the files that are not allowed in the repository",
+    "force-push the branches that are not allowed there",
   ])("but one that forbids something else: %s", (text) => expect(isDestructiveRisky(text)).toBe(true));
 
   it.each([
