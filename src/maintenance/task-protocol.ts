@@ -110,6 +110,7 @@ export interface PeekOptions {
   repo?: string;
   kinds?: MaintenanceTaskKind[];
   limit?: number;
+  excludeOwnQueued?: boolean;
 }
 
 export interface PeekedTask {
@@ -135,11 +136,17 @@ function payloadSummary(payload: Record<string, unknown>): Record<string, unknow
   return out;
 }
 
+/** peekTasks for agents: leaves out what waits for the own model. */
+export function peekAgentTasks(db: RecallDb, options: PeekOptions = {}): PeekedTask[] {
+  return peekTasks(db, { ...options, excludeOwnQueued: true });
+}
+
 export function peekTasks(db: RecallDb, options: PeekOptions = {}): PeekedTask[] {
   const tasks = listTasks(db, {
     status: "pending",
     repo: options.repo,
     kinds: options.kinds,
+    excludeOwnQueued: options.excludeOwnQueued,
     limit: Math.min(options.limit ?? 3, 10),
   });
   return tasks.map((t) => ({

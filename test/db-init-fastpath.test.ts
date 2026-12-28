@@ -121,12 +121,13 @@ describe("initDb fast path", () => {
     // every later migration is rolled back too and its schema change undone.
     const rolledBack = first.$client.prepare(`
       delete from __drizzle_migrations
-      where created_at in (select created_at from __drizzle_migrations order by created_at desc limit 3)
+      where created_at in (select created_at from __drizzle_migrations order by created_at desc limit 4)
     `).run();
-    expect(rolledBack.changes).toBe(3);
+    expect(rolledBack.changes).toBe(4);
+    first.$client.exec("alter table memory_maintenance_tasks drop column not_before"); // 0014_own_model_not_before
     first.$client.exec("drop table temporal_facts"); // 0013_temporal_facts
     first.$client.exec("alter table memories drop column note"); // 0012_memory_notes
-    first.$client.pragma(`user_version = ${RECALL_DB_USER_VERSION - 3}`);
+    first.$client.pragma(`user_version = ${RECALL_DB_USER_VERSION - 4}`);
     first.$client.close();
 
     const migrated = initStandaloneDb(path);

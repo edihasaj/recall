@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { RecallDb } from "../db/client.js";
 import { enqueueExtractRulesFromPrompt, enqueueVerifyCapture } from "../maintenance/tasks.js";
-import { hasAnyLlmProvider } from "../maintenance/dispatcher.js";
+import { resolveLlmProvider } from "../credentials/keychain.js";
 import { qualityReasons } from "../maintenance/cleanup.js";
 import { appendEvidence, countDistinctCorrectionSessions, createMemory, getMemory, incrementMemoryRepetition, listRepos, promoteMemory, restoreAutoInject, updateMemoryCaptureContext } from "../models/memory.js";
 import type { CreateMemoryInput } from "../models/memory.js";
@@ -17,7 +17,7 @@ import { isAgentAuthoredPrompt } from "./agent-authored.js";
 import { isNonUserCaptureContext } from "./context.js";
 import { decideCaptureScope, inferScope } from "./scope.js";
 import { mergeConflict } from "./merge-guard.js";
-import { detectCorrections, ensureSentence, isHighRiskRule, isPromptWorthLLM } from "./correction-detect.js";
+import { detectCorrections, ensureSentence, isEligibleForOwnCapture, isHighRiskRule, isPromptWorthLLM, truncateOwnCaptureText } from "./correction-detect.js";
 import { findDuplicateMemory, isSimilarToRejectedFragmentSemantic } from "./correction-rejected.js";
 import { skipReason, type CaptureReason } from "./outcome.js";
 
@@ -81,15 +81,21 @@ export async function processCorrection(
   // call; the hook does not block while the dispatcher processes it.
   //
   // We deliberately bypass the regex extractor here. The LLM is the judge.
+  // Capture switched off: do not even ask the Keychain for a provider.
+  const llmCaptureOn = process.env.RECALL_LLM_CAPTURE_DISABLED !== "true";
+  const selectedProvider = llmCaptureOn ? resolveLlmProvider() : null;
   if (
-    process.env.RECALL_LLM_CAPTURE_DISABLED !== "true" &&
-    hasAnyLlmProvider() &&
-    (ctx.force_semantic_capture || isPromptWorthLLM(text))
+    llmCaptureOn &&
+    selectedProvider &&
+    ((selectedProvider === "own" && isEligibleForOwnCapture(text)) ||
+      ctx.force_semantic_capture ||
+      isPromptWorthLLM(text))
   ) {
-    const promptId = stablePromptId(ctx.sessionId, ctx.repo, text);
+    const captureText = selectedProvider === "own" ? truncateOwnCaptureText(text) : text;
+    const promptId = stablePromptId(ctx.sessionId, ctx.repo, captureText);
     const taskId = enqueueExtractRulesFromPrompt(db, {
       prompt_id: promptId,
-      raw_prompt: text,
+      raw_prompt: captureText,
       repo: ctx.repo ?? null,
       path: ctx.path ?? null,
       agent: ctx.agent ?? null,
@@ -97,6 +103,8 @@ export async function processCorrection(
       prev_assistant_turn: ctx.prev_assistant_turn ?? null,
       recent_tool_calls: ctx.recent_tool_calls ?? null,
       affects: ctx.affects ?? null,
+      // Later another process may see other settings. It must not send this to anybody else.
+      ...(selectedProvider === "own" ? { queued_for: "own" as const } : {}),
     });
     // Best-effort wake-up; missing daemon is fine, the timer-based cycle
     // will still run.

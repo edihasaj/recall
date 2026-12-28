@@ -21,7 +21,7 @@
 import { createHash } from "node:crypto";
 import type { RecallDb } from "../db/client.js";
 import { callLlm, type LlmProvider } from "../llm/client.js";
-import { hasProviderConfigured } from "../credentials/keychain.js";
+import { resolveLlmProvider } from "../credentials/keychain.js";
 import { retrievalText } from "../models/retrieval-text.js";
 import type { MemoryItem } from "../types.js";
 
@@ -44,10 +44,7 @@ const SYSTEM = [
 ].join(" ");
 
 function provider(): LlmProvider | null {
-  for (const candidate of ["anthropic", "azure-openai", "openai"] as LlmProvider[]) {
-    if (hasProviderConfigured(candidate)) return candidate;
-  }
-  return null;
+  return resolveLlmProvider();
 }
 
 export function llmJudgeMinGrade(): number {
@@ -100,6 +97,7 @@ async function callJudge(db: RecallDb, query: string, memories: MemoryItem[]): P
     max_output_tokens: 1500,
     json_output: true,
     task_kind: "relevance_judge",
+    timeout_ms: timeoutMs(),
   }).then((result) => parseGrades(result.text, memories));
   const timeout = new Promise<null>((resolve) => setTimeout(() => resolve(null), timeoutMs()).unref());
   return Promise.race([call.catch(() => null), timeout]);

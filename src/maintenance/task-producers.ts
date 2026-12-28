@@ -42,6 +42,7 @@ export function enqueueExtractRulesFromPrompt(
     prev_assistant_turn?: string | null;
     recent_tool_calls?: unknown;
     affects?: string | null;
+    queued_for?: "own";
   },
 ): string | null {
   return insertTaskIdempotent(db, {
@@ -58,6 +59,7 @@ export function enqueueExtractRulesFromPrompt(
       prev_assistant_turn: payload.prev_assistant_turn ?? null,
       recent_tool_calls: payload.recent_tool_calls ?? null,
       affects: payload.affects ?? null,
+      ...(payload.queued_for ? { queued_for: payload.queued_for } : {}),
     },
   });
 }

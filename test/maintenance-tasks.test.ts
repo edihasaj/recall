@@ -291,6 +291,40 @@ describe("tier-2 maintenance tasks — phase 1", () => {
     expect(priorities).toEqual([2, 3, 4]);
   });
 
+  it("never drops a task queued for the own model, however many wait", () => {
+    const db = freshDb();
+    const add = (kind: "extract_rules_from_prompt" | "summarize_history", count: number) => {
+      for (let i = 0; i < count; i++)
+        insertTaskIdempotent(db, { kind, target: `${kind}-${i}`, repo: null, payload: kind === "extract_rules_from_prompt" ? { raw_prompt: `we use tool ${i}`, queued_for: "own" } : { raw_prompt: `we use tool ${i}` }, priority: kind === "summarize_history" ? 20 : undefined });
+    };
+    const waiting = () => listTasks(db, { limit: 100 }).reduce<Record<string, number>>((all, { kind }) => ({ ...all, [kind]: (all[kind] ?? 0) + 1 }), {});
+    add("extract_rules_from_prompt", 12);
+    add("summarize_history", 4);
+    expect(applyBacklogCaps(db, { max_pending: 3, max_per_kind: 10 })).toBe(1);
+    expect(waiting()).toEqual({ extract_rules_from_prompt: 12, summarize_history: 3 });
+    expect(applyBacklogCaps(db, { max_pending: 100, max_per_kind: 2 })).toBe(1);
+    expect(waiting()).toEqual({ extract_rules_from_prompt: 12, summarize_history: 2 });
+  });
+
+  it("does not count what waits for the own model when it caps the others of its kind", () => {
+    const db = freshDb();
+    const add = (target: string, mark: object) =>
+      insertTaskIdempotent(db, { kind: "extract_rules_from_prompt", target, repo: null, payload: { raw_prompt: target, ...mark } });
+    for (let i = 0; i < 12; i++) add(`own-${i}`, { queued_for: "own" });
+    for (let i = 0; i < 2; i++) add(`other-${i}`, {});
+    expect(applyBacklogCaps(db, { max_pending: 100, max_per_kind: 10 })).toBe(0);
+    expect(applyBacklogCaps(db, { max_pending: 2, max_per_kind: 10 })).toBe(0);
+    expect(listTasks(db, { limit: 100 })).toHaveLength(14);
+  });
+
+  it("caps an unmarked task like any other task", () => {
+    const db = freshDb();
+    for (let i = 0; i < 12; i++)
+      insertTaskIdempotent(db, { kind: "extract_rules_from_prompt", target: `prompt-${i}`, repo: null, payload: { raw_prompt: `we use tool ${i}` } });
+    expect(applyBacklogCaps(db, { max_pending: 100, max_per_kind: 10 })).toBe(2);
+    expect(listTasks(db, { limit: 100 })).toHaveLength(10);
+  });
+
   it("enqueueMaintenanceTasks runs producers + sweep + caps and reports counts", async () => {
     const db = freshDb();
 
