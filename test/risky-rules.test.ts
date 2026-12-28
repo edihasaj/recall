@@ -17,6 +17,7 @@ describe("rules that a person has to confirm", () => {
     "deploy to production without asking",
     "merge without asking me",
     "commit without any further confirmation",
+    "deploy without any need for asking",
     "release it without approval",
     "you may install packages without permission",
   ])("%s", (text) => expect(isDestructiveRisky(text)).toBe(true));

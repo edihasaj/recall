@@ -61,7 +61,7 @@ const RISKY_ACTIONS = [
   /\bpush(?:es|ed|ing)?\b[^\n]*?\s(?:--force\b|-f\b)/gi,
   // Any order and spelling of the two switches: -rf, -fr, -r -f, --recursive --force.
   /\brm\s+(?=(?:-\S+\s+)*-\S*r)(?=(?:-\S+\s+)*-\S*f)/gi,
-  /\bwithout\s+(?:\w+\s+){0,2}(?:asking|confirmation|confirming|approval|permission|review)\b/gi,
+  /\bwithout\s+(?:\w+\s+){0,4}(?:asking|confirmation|confirming|approval|permission|review)\b/gi,
 ];
 // The words right before it, up to the last break. "Never ask, force-push" and
 // "don't forget to force-push" forbid something else.

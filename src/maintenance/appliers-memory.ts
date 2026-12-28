@@ -218,20 +218,21 @@ export function applyMergeDuplicates(
   if (isUmpSourceRecord(winner)) {
     throw new ApplyError(`winner ${winnerId} is a UMP source record`, "invalid-state");
   }
-  // The user's own words do not give way to what an agent made of them.
-  if (!isUsersOwn(winner) && candidates.some(({ id }) => {
-    const other = getMemory(db, id);
-    return other && other.status !== "rejected" && isUsersOwn(other);
-  })) {
+  const others = candidates
+    .flatMap(({ id }) => (id === winnerId ? [] : getMemory(db, id) ?? []))
+    .filter(({ status }) => status !== "rejected");
+  // The user's own words do not give way to what an agent reported, and nothing of a report gets into them.
+  if (!isUsersOwn(winner) && others.some(isUsersOwn)) {
     throw new ApplyError(`winner ${winnerId} is not what the user said`, "invalid-state");
   }
+  const keepsItsWords = isUsersOwn(winner) && !others.every(isUsersOwn);
 
   const now = new Date().toISOString();
   const changed: string[] = [];
   const actor = `maintenance:${task.claimed_by ?? "unknown"}`;
 
   // Update winner if requested.
-  const nextText = result.winner_text ?? winner.text;
+  const nextText = (keepsItsWords ? null : result.winner_text) ?? winner.text;
   const nextScope = result.winner_scope ?? winner.scope;
   const nextPathScope = result.winner_path_scope !== undefined
     ? (result.winner_path_scope ?? null)

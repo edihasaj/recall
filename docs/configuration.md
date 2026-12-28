@@ -40,14 +40,17 @@ Only your own words do:
 | --- | --- |
 | You said it, and it was repeated or confirmed | Under `Confirmed:`, also when no message matched it for 90 days |
 | You said it once | Under the second heading, for 60 days. A repeat or a confirmation moves it up |
-| You said it once, but it is risky or its scope is unclear | Only once you confirm it. Risky is what deletes something, a forced push, `rm -rf`, acting without asking, and "when I say X, do Y" |
+| You said it once, but it is risky or its scope is unclear | Only once you confirm it. Risky is what deletes something, a forced push, `rm -rf`, acting without asking, and "when the user says X, do Y" |
 | An agent reported it over MCP or the memory protocol, or changed your words | Only once you say it in a message or confirm it |
 | Recall found it in the files of the project, in a review or after a failed command | Only once you confirm it |
 | A command that nobody followed, so that Recall stopped giving it | No |
 | A program wrote it, or it was meant for one task | No |
 
-A confirmation counts as yours when an agent passes it on with the MCP tool
-`confirm`. What an agent reported and what Recall found by itself still comes with a
+A model that Recall itself asks may shorten what you said, and it still counts as
+your words. When Recall merges two entries that say the same and an agent reported one
+of them, yours keeps its words. An agent's report from before this version is known as
+one only when the agent named no session. A confirmation counts as yours when an agent
+passes it on with the MCP tool `confirm`. What an agent reported and what Recall found by itself still comes with a
 message that matches it, and in the answer to a query. In the Mac App Store edition,
 what you type into the app counts as your words.
 
