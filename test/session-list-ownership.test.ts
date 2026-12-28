@@ -1,10 +1,10 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mkdtempSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { eq } from "drizzle-orm";
 import { closeDb, initStandaloneDb } from "../src/db/client.js";
-import { memories } from "../src/db/schema.js";
+import { memories, memoryMaintenanceTasks } from "../src/db/schema.js";
 import { buildSessionList, sessionListGroup } from "../src/compiler/session-list.js";
 import { isUsersOwn } from "../src/capture/provenance.js";
 import { confirmMemory, createMemory, getMemory, queryMemories, reactivateMemory, rejectMemory } from "../src/models/memory.js";
@@ -39,7 +39,10 @@ beforeEach(() => {
   process.env.RECALL_EMBEDDINGS_DISABLED = "true";
   delete process.env.RECALL_SESSION_LIST;
 });
-afterEach(() => closeDb());
+afterEach(() => {
+  vi.unstubAllEnvs();
+  closeDb();
+});
 
 describe("only the user's own words stand on the list", () => {
   it("not what an agent reported, also not when two of them did", async () => {
@@ -49,6 +52,9 @@ describe("only the user's own words stand on the list", () => {
     expect(getMemory(db, id)!.evidence).toMatchObject([{ reported_by_agent: true }, { reported_by_agent: true }]);
     expect(isUsersOwn(getMemory(db, id)!)).toBe(false);
     expect(listText(db)).not.toContain("uv");
+    // The same agent saying it again is no second report.
+    expect(await capture(db, "mcp:codex", "agent-2")).toBe(id);
+    expect(getMemory(db, id)!.evidence).toHaveLength(2);
   });
 
   it("but what an agent reported and the user confirmed", async () => {
@@ -140,6 +146,15 @@ describe("what an agent worked out for a task is not the user's own", () => {
     return submitTask(db, id, "worker", result, { by_agent });
   };
 
+  it.each([["mcp:codex", true], ["hook:claude-code", false]] as const)("queues a message with the sign of who said it: %s", async (source, reported) => {
+    vi.stubEnv("OPENAI_API_KEY", "test-key");
+    vi.stubEnv("RECALL_LLM_CAPTURE_DISABLED", undefined);
+    const db = freshDb();
+    await captureCorrectionFallback(db, { text: SAID, repo: REPO, session_id: "s1" }, source);
+    const [task] = db.select().from(memoryMaintenanceTasks).all();
+    expect(task?.payload).toMatchObject({ raw_prompt: SAID, reported_by_agent: reported });
+  });
+
   it("keeps the sign of a report through the queue", () => {
     const db = freshDb();
     const id = extract(db, { reported_by_agent: true });
@@ -197,6 +212,14 @@ describe("what an agent worked out for a task is not the user's own", () => {
     expect(merge(db, own, reported).status).toBe("applied");
     expect(getMemory(db, reported)!.status).toBe("rejected");
     expect(listText(db)).toContain("use uv for the dependencies");
+  });
+
+  it("asks nothing about one of his that was rejected", () => {
+    const db = freshDb();
+    const rejected = add(db, [entry()]);
+    rejectMemory(db, rejected, "user");
+    const reported = add(db, [entry({ session: "mcp-capture" })], { text: "uv is the tool here" });
+    expect(merge(db, reported, rejected).status).toBe("applied");
   });
 
   it("takes the winner off when an agent wrote it anew", () => {

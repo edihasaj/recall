@@ -89,6 +89,10 @@ describe("the text at the start of a session", () => {
     }
   });
 
+  it("stays below the 10,000 characters at which an agent cuts it", () => {
+    expect(formatSessionStartContext(start(9_990 - backlog.length))).not.toContain(backlog);
+  });
+
   it("is empty when there is nothing to say", () => {
     expect(formatSessionStartContext({})).toBe("");
   });
