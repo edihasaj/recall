@@ -5,6 +5,7 @@ export default defineConfig({
   test: {
     // scripts/tests uses Node's test runner; Vitest owns the TypeScript suite.
     include: ["test/**/*.test.ts"],
+    globalSetup: ["test/setup/temp-folder.ts"],
     // Avoid overloading SQLite and child-process integration tests on large
     // developer machines, and more workers than CPUs on small review runners.
     maxWorkers: Math.min(4, availableParallelism()),
