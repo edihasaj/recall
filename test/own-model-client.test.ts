@@ -107,6 +107,22 @@ describe("own client", () => {
     }
   });
 
+  it("does not know where the thoughts end when it was asked about the mark itself", async () => {
+    const rule = '{"rules":[{"text":"Always strip the mark"}]}';
+    const answer = (message: Record<string, string>, finish_reason: string, asked: { system?: string; user?: string }) => {
+      stub.respond(() => ({ status: 200, json: { choices: [{ message, finish_reason }] } }));
+      return callLlm(freshOwnStore(), { provider: "own", system: "s", user: "u", ...asked, json_output: true, task_kind: "t" });
+    };
+    // It can be the answer, or a draft behind a mark that the thoughts quote.
+    const content = `He wrote "strip </think>\n\n${rule}\n\nBecause`;
+    for (const asked of [{ user: "Always strip </think> blocks" }, { system: "Strip </think>" }]) {
+      await expect(answer({ content }, "length", asked)).rejects.toThrow(LlmRequestError);
+      await expect(answer({ content }, "stop", asked)).resolves.toMatchObject({ text: rule });
+      await expect(answer({ content: rule, reasoning: "He wants" }, "length", asked)).resolves.toMatchObject({ text: rule });
+    }
+    await expect(answer({ content }, "length", {})).resolves.toMatchObject({ text: rule });
+  });
+
   it("reads a long answer full of braces at once", () => {
     const rule = '{"rules":[{"text":"Write } and \\" as they are {"}]}';
     expect(ownAnswerText(`${rule}\n\n${"} ".repeat(50_000)}`, true)).toBe(rule);
