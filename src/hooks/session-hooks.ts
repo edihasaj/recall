@@ -348,9 +348,10 @@ function giveSessionListPart(
   db: RecallDb,
   req: { session_id: string; repo: string; part: number; started_by?: string; source: ActivitySource; mode?: SessionListMode },
 ): (SessionListPart & { total_parts: number }) | undefined {
-  // A resumed session still holds what it was given before. The parts come at the
-  // same time, so each one asks only for itself.
-  if (req.started_by === "resume" && sessionListParts(db, req.session_id).some(({ part }) => part === req.part)) {
+  // A resumed session still holds what it was given before, unless it goes on in
+  // another project. The parts come at the same time, so each one asks only for itself.
+  if (req.started_by === "resume"
+    && sessionListParts(db, req.session_id).some(({ part, repo }) => part === req.part && repo === req.repo)) {
     return undefined;
   }
   const { parts } = buildSessionList(db, {

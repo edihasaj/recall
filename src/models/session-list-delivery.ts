@@ -27,12 +27,13 @@ export function recordSessionListPart(
   });
 }
 
-/** The parts of the list that a session was given. */
+/** The parts of the list that a session was given, and for which project. */
 export function sessionListParts(
   db: RecallDb,
   sessionId: string,
-): Array<{ part: number; memory_ids: string[] }> {
+): Array<{ part: number; repo: string | null; memory_ids: string[] }> {
   return db.select({
+    repo: activityEvents.repo,
     part: sql<number>`json_extract(${activityEvents.request}, '$.part')`,
     memory_ids: activityEvents.memory_ids,
   })
@@ -43,7 +44,7 @@ export function sessionListParts(
       sql`json_extract(${activityEvents.request}, '$.name') = ${EVENT_NAME}`,
     ))
     .all()
-    .map((row) => ({ part: row.part, memory_ids: row.memory_ids as unknown as string[] }));
+    .map((row) => ({ part: row.part, repo: row.repo, memory_ids: row.memory_ids as unknown as string[] }));
 }
 
 /** Every memory that a session has seen, from the list or as a match of a message. */

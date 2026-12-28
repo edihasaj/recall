@@ -19,9 +19,9 @@ function freshDb() {
   return initStandaloneDb(join(dir, `test-${dbCounter++}.db`));
 }
 
-function addActive(db: ReturnType<typeof freshDb>, text: string) {
+function addActive(db: ReturnType<typeof freshDb>, text: string, repo = "owner/widget") {
   return createMemory(db, {
-    type: "rule", text, scope: "repo", repo: "owner/widget",
+    type: "rule", text, scope: "repo", repo,
     source: "user_correction", confidence: 0.9, dedupe: false,
   });
 }
@@ -104,6 +104,18 @@ describe("session list hooks", () => {
     const resumed = await handleSessionStartHook(
       { session_id: "s1", agent: "claude-code", repo: "owner/widget", source: "resume" }, { db });
     expect(resumed.injection).toBeUndefined();
+  });
+
+  it("resume in another project gives the list of that one, once", async () => {
+    const db = freshDb();
+    addActive(db, "rule of the widget");
+    addActive(db, "rule of the gadget", "owner/gadget");
+    const session = { session_id: "s1", agent: "claude-code", source: "resume" };
+    await handleSessionStartHook({ ...session, repo: "owner/widget", source: "startup" }, { db });
+    const there = await handleSessionStartHook({ ...session, repo: "owner/gadget" }, { db });
+    expect(there.injection?.text).toContain("rule of the gadget");
+    for (const repo of ["owner/gadget", "owner/widget"])
+      expect((await handleSessionStartHook({ ...session, repo }, { db })).injection).toBeUndefined();
   });
 
   // The agent asks for all parts at the same moment, so one must not hold back another.
