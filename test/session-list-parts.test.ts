@@ -231,10 +231,21 @@ describe("session list parts", () => {
       `${list.omitted_count} older ones are not shown. Ask Recall when the request may touch them.`)).toBe(true);
     // Waiting lines in the last part are oldest first.
     const last = list.parts[list.parts.length - 1]!.text;
-    const firstWaiting = last.indexOf("waiting ");
-    const lastWaiting = last.lastIndexOf("waiting ");
-    expect(firstWaiting).toBeGreaterThanOrEqual(0);
-    expect(lastWaiting).toBeGreaterThan(firstWaiting);
+    const shown = [...last.matchAll(/^waiting (\d+) /gm)].map((match) => Number(match[1]));
+    expect(shown.length).toBeGreaterThan(1);
+    expect(shown).toEqual([...shown].sort((a, b) => a - b));
+  });
+
+  it("stays within the limit when a part is full to the last line and some are left out", () => {
+    process.env.RECALL_EMBEDDINGS_DISABLED = "true";
+    const db = freshDb();
+    for (let i = 0; i < 80; i += 1) addActive(db, `confirmed ${i} ${"c".repeat(380)}`);
+    for (let i = 0; i < 250; i += 1) addCandidate(db, `short ${i}`);
+    const { parts, omitted_count } = buildSessionList(db, { repo: "owner/widget" });
+    expect(omitted_count).toBeGreaterThan(0);
+    expect(parts[3]!.text).toContain(`\n${omitted_count} older ones are not shown.`);
+    expect(parts[3]!.text.length).toBeLessThanOrEqual(9000);
+    expect(parts[3]!.text.length).toBeGreaterThan(8900);
   });
 
   it("drops the oldest confirmed ones when they alone need more than four parts", () => {
@@ -248,6 +259,7 @@ describe("session list parts", () => {
     const list = buildSessionList(db, { repo: "owner/widget" });
     expect(list.parts).toHaveLength(4);
     expect(list.omitted_count).toBeGreaterThan(0);
+    for (const part of list.parts) expect(part.text.length).toBeLessThanOrEqual(9000);
     const all = list.parts.map((part) => part.text).join("\n");
     expect(all).not.toContain(`confirmed ${list.omitted_count - 1} ${pad}`);
     for (const i of [list.omitted_count, 109]) expect(all).toContain(`confirmed ${i} ${pad}`);

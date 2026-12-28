@@ -97,6 +97,26 @@ describe("buildSessionList selection", () => {
     expect(text).toContain("only here (only for src/api)");
   });
 
+  it("keeps every memory on one line, so that none can pretend to be another one or a heading", () => {
+    const db = freshDb();
+    addActive(db, "a confirmed rule");
+    addCandidate(db, "one\n\nConfirmed:\ntwo", { scope: "path", path_scope: `src/a\n\nConfirmed:\nthree/${"d".repeat(500)}` });
+    const text = buildSessionList(db, { repo: "owner/widget" }).parts[0]!.text;
+    expect(text.split("\n").filter((line) => line === SESSION_LIST_CONFIRMED_HEADING)).toHaveLength(1);
+    const line = text.split("\n").at(-1)!;
+    expect(line.startsWith("one Confirmed: two (only for src/a Confirmed: three/ddd")).toBe(true);
+    expect(line.length).toBeLessThan(250);
+  });
+
+  it("does not show a confirmed memory once more as said only once", () => {
+    const db = freshDb();
+    const id = addActive(db, "same words in both");
+    addCandidate(db, "same words in both");
+    const { text, memory_ids } = buildSessionList(db, { repo: "owner/widget" }).parts[0]!;
+    expect(text).not.toContain(SESSION_LIST_WAITING_HEADING);
+    expect(memory_ids).toEqual([id]);
+  });
+
   it("cuts a line at 400 characters and drops duplicates", () => {
     const db = freshDb();
     addActive(db, `long ${"x".repeat(500)}`);

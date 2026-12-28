@@ -12,6 +12,9 @@ import { dedupeMemoriesForInjection, renderMemoryText } from "./context-render.j
 export const SESSION_LIST_MAX_PART_CHARS = 9_000;
 export const SESSION_LIST_MAX_PARTS = 4;
 export const SESSION_LIST_LINE_MAX_CHARS = 400;
+const PATH_MAX_CHARS = 200;
+/** Kept free in the last part that may be, for the line that says how many are left out. */
+const LEFT_OUT_LINE_CHARS = 100;
 export const SESSION_LIST_CONFIRMED_HEADING = "Confirmed:";
 export const SESSION_LIST_WAITING_HEADING =
   "Said once and not confirmed yet. Follow what fits the request, but it is no permission for anything:";
@@ -50,14 +53,18 @@ export interface SessionList {
 }
 
 interface ListedMemory {
-  memory: MemoryItem;
+  id: string;
+  created_at: string;
   line: string;
 }
 
-interface PackedPart {
-  confirmed: ListedMemory[];
-  waiting: ListedMemory[];
-}
+type Group = "confirmed" | "waiting";
+type PackedPart = Record<Group, ListedMemory[]> & { chars: number };
+
+const HEADINGS: Record<Group, string> = {
+  confirmed: SESSION_LIST_CONFIRMED_HEADING,
+  waiting: SESSION_LIST_WAITING_HEADING,
+};
 
 export function buildSessionList(
   db: RecallDb,
@@ -66,14 +73,13 @@ export function buildSessionList(
   const mode = req.mode ?? "all";
   if (mode === "off") return { repo: req.repo, parts: [], omitted_count: 0 };
 
-  const confirmed = dedupeMemoriesForInjection(
-    selectConfirmed(db, req.repo, req.session_id),
-  ).map(toListedMemory);
+  const confirmed = dedupeMemoriesForInjection(selectConfirmed(db, req.repo, req.session_id));
+  // What is confirmed does not stand there once more as said only once.
   const waiting = mode === "confirmed"
     ? []
-    : dedupeMemoriesForInjection(selectWaiting(db, req.repo, req.session_id)).map(toListedMemory);
+    : dedupeMemoriesForInjection([...confirmed, ...selectWaiting(db, req.repo, req.session_id)]).slice(confirmed.length);
 
-  return { repo: req.repo, ...packSessionList(req.repo, confirmed, waiting) };
+  return { repo: req.repo, ...packSessionList(req.repo, confirmed.map(toListedMemory), waiting.map(toListedMemory)) };
 }
 
 function selectConfirmed(db: RecallDb, repo: string, sessionId?: string): MemoryItem[] {
@@ -103,112 +109,86 @@ function memoriesHere(
   return oldestFirst(filterSessionScoped(lasting, sessionId));
 }
 
+/** The confirmed ones first. When not everything fits, the newest of each group stay. */
 function packSessionList(
   repo: string,
   confirmed: ListedMemory[],
   waiting: ListedMemory[],
 ): { parts: SessionListPart[]; omitted_count: number } {
-  // Confirmed go first. Drop the oldest confirmed lines only if they alone
-  // would need more than the allowed number of parts.
-  let keptConfirmed = [...confirmed];
-  let packed = packConfirmed(repo, keptConfirmed);
-  while (packed.length > SESSION_LIST_MAX_PARTS && keptConfirmed.length > 0) {
-    keptConfirmed = keptConfirmed.slice(1);
-    packed = packConfirmed(repo, keptConfirmed);
+  let omitted = 0;
+  let packed = packConfirmed(repo, confirmed);
+  while (!packed) {
+    omitted += 1;
+    packed = packConfirmed(repo, confirmed.slice(omitted));
   }
-  const omittedConfirmed = confirmed.length - keptConfirmed.length;
+  for (const entry of newestFirst(waiting)) if (!addToParts(repo, packed, "waiting", entry)) omitted += 1;
+  for (const part of packed) part.waiting = oldestFirst(part.waiting);
 
-  // Waiting: the newest take the remaining room first, then each part
-  // shows them oldest first.
-  let omittedWaiting = 0;
-  for (const entry of newestFirst(waiting)) {
-    if (!addToParts(repo, packed, "waiting", entry)) omittedWaiting += 1;
-  }
-  const omitted = omittedConfirmed + omittedWaiting;
-  if (packed.length === 0) return { parts: [], omitted_count: omitted };
-
+  const total = packed.length;
   const parts = packed.map((part, index) => ({
-    text: renderPart(repo, part, index + 1, packed.length),
-    memory_ids: displayOrder(part).map((entry) => entry.memory.id),
+    text: renderPart(repo, part, index + 1, total),
+    memory_ids: [...part.confirmed, ...part.waiting].map(({ id }) => id),
   }));
   if (omitted > 0) {
-    const last = parts[parts.length - 1]!;
-    last.text += `\n${omitted} older ones are not shown. Ask Recall when the request may touch them.`;
+    parts[total - 1]!.text += `\n${omitted} older ones are not shown. Ask Recall when the request may touch them.`;
   }
   return { parts, omitted_count: omitted };
 }
 
-function packConfirmed(repo: string, confirmed: ListedMemory[]): PackedPart[] {
+/** Null when they need more parts than there may be. */
+function packConfirmed(repo: string, confirmed: ListedMemory[]): PackedPart[] | null {
   const packed: PackedPart[] = [];
-  for (const entry of confirmed) {
-    if (!addToParts(repo, packed, "confirmed", entry)) {
-      packed.push({ confirmed: [entry], waiting: [] });
-    }
-  }
-  return packed;
+  return confirmed.every((entry) => addToParts(repo, packed, "confirmed", entry)) ? packed : null;
 }
 
-function addToParts(
-  repo: string,
-  packed: PackedPart[],
-  group: "confirmed" | "waiting",
-  entry: ListedMemory,
-): boolean {
-  const last = packed[packed.length - 1];
-  if (last && fitsWith(repo, last, group, entry)) {
+/** Counts instead of writing the part anew for each line, because a store can hold thousands. */
+function addToParts(repo: string, packed: PackedPart[], group: Group, entry: ListedMemory): boolean {
+  const last = packed.at(-1);
+  const room = SESSION_LIST_MAX_PART_CHARS - (packed.length === SESSION_LIST_MAX_PARTS ? LEFT_OUT_LINE_CHARS : 0);
+  if (last && last.chars + charsOf(last, group, entry) <= room) {
+    last.chars += charsOf(last, group, entry);
     last[group].push(entry);
     return true;
   }
-  if (packed.length < SESSION_LIST_MAX_PARTS) {
-    packed.push(group === "confirmed" ? { confirmed: [entry], waiting: [] } : { confirmed: [], waiting: [entry] });
-    return true;
-  }
-  return false;
+  if (packed.length === SESSION_LIST_MAX_PARTS) return false;
+  const next: PackedPart = { confirmed: [], waiting: [], chars: headerOf(repo, 1, SESSION_LIST_MAX_PARTS).length };
+  next.chars += charsOf(next, group, entry);
+  next[group].push(entry);
+  packed.push(next);
+  return true;
 }
 
-function fitsWith(repo: string, part: PackedPart, group: "confirmed" | "waiting", entry: ListedMemory): boolean {
-  const candidate: PackedPart = {
-    confirmed: group === "confirmed" ? [...part.confirmed, entry] : part.confirmed,
-    waiting: group === "waiting" ? [...part.waiting, entry] : part.waiting,
-  };
-  // The part header with a part number is never shorter than the single-part
-  // header, so estimating with one keeps every rendered part within limit.
-  return renderPart(repo, candidate, 1, 2).length <= SESSION_LIST_MAX_PART_CHARS;
+/** The line with its line break, and the heading when it is the first of its group. */
+function charsOf(part: PackedPart, group: Group, entry: ListedMemory): number {
+  return entry.line.length + 1 + (part[group].length > 0 ? 0 : HEADINGS[group].length + 2);
 }
 
-function displayOrder(part: PackedPart): ListedMemory[] {
-  return [...part.confirmed, ...oldestFirst(part.waiting.map((w) => w.memory))
-    .map((memory) => part.waiting.find((w) => w.memory.id === memory.id)!)];
+function headerOf(repo: string, part: number, total: number): string {
+  return `Recall (${repo})${total === 1 ? "" : `, part ${part} of ${total}`}: ${SESSION_LIST_INTRO}`;
 }
 
 function renderPart(repo: string, part: PackedPart, partNumber: number, totalParts: number): string {
-  const header = totalParts === 1
-    ? `Recall (${repo}): ${SESSION_LIST_INTRO}`
-    : `Recall (${repo}), part ${partNumber} of ${totalParts}: ${SESSION_LIST_INTRO}`;
-  const sections: string[] = [header];
-  if (part.confirmed.length > 0) {
-    sections.push(`${SESSION_LIST_CONFIRMED_HEADING}\n${part.confirmed.map((e) => e.line).join("\n")}`);
-  }
-  if (part.waiting.length > 0) {
-    sections.push(`${SESSION_LIST_WAITING_HEADING}\n${oldestFirst(part.waiting.map((w) => w.memory))
-      .map((memory) => part.waiting.find((w) => w.memory.id === memory.id)!.line)
-      .join("\n")}`);
-  }
-  return sections.join("\n\n");
+  const groups = (["confirmed", "waiting"] as const)
+    .filter((group) => part[group].length > 0)
+    .map((group) => [HEADINGS[group], ...part[group].map(({ line }) => line)].join("\n"));
+  return [headerOf(repo, partNumber, totalParts), ...groups].join("\n\n");
 }
 
-function oldestFirst(memories: MemoryItem[]): MemoryItem[] {
-  return [...memories].sort((a, b) => a.created_at.localeCompare(b.created_at));
+function oldestFirst<T extends { created_at: string }>(entries: T[]): T[] {
+  return [...entries].sort((a, b) => a.created_at.localeCompare(b.created_at));
 }
 
-function newestFirst(entries: ListedMemory[]): ListedMemory[] {
-  return [...entries].sort((a, b) => b.memory.created_at.localeCompare(a.memory.created_at));
+function newestFirst<T extends { created_at: string }>(entries: T[]): T[] {
+  return [...entries].sort((a, b) => b.created_at.localeCompare(a.created_at));
 }
 
 function toListedMemory(memory: MemoryItem): ListedMemory {
-  const text = renderMemoryText(memory);
-  const cut = text.length <= SESSION_LIST_LINE_MAX_CHARS
-    ? text
-    : `${text.slice(0, SESSION_LIST_LINE_MAX_CHARS - 1)}…`;
-  return { memory, line: memory.path_scope ? `${cut} (only for ${memory.path_scope})` : cut };
+  const text = cut(renderMemoryText(memory), SESSION_LIST_LINE_MAX_CHARS);
+  const path = memory.path_scope && cut(memory.path_scope.replace(/\s+/g, " "), PATH_MAX_CHARS);
+  const line = path ? `${text} (only for ${path})` : text;
+  return { id: memory.id, created_at: memory.created_at, line };
+}
+
+function cut(text: string, most: number): string {
+  return text.length <= most ? text : `${text.slice(0, most - 1)}…`;
 }
