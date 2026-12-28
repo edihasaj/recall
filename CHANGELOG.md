@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- Recall now works with a model of your own. Set a server that speaks the
+  OpenAI chat format (Ollama, LM Studio, vLLM, SGLang, llama.cpp) with
+  `recall maintenance credentials set own --url http://127.0.0.1:11434/v1 --model my-model`
+  or `RECALL_OWN_LLM_URL` / `RECALL_OWN_LLM_MODEL`. It is tried first, costs 0,
+  and capture sends every user message to it without the signal-word pre-screen.
+  With a server on your own computer or network, nothing leaves it. Plain `http`
+  is allowed only for this computer or a private network. Optional `RECALL_OWN_LLM_BODY` and
+  `RECALL_OWN_LLM_ANSWER_START` settings cover models that think first;
+  `recall doctor` reports whether the server answered.
+- What you typed is no longer dropped from the queue while the model is away.
+  When more than 10 messages waited, the newest ones were deleted at the next
+  maintenance run.
 - `recall explain "part of a sentence"` says what became of something you told an
   agent: saved, repeated, not saved and why, or waiting for a model. It names the
   memory and its state now, also when it was merged into another one or deleted,

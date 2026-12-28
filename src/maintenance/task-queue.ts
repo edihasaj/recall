@@ -1,4 +1,4 @@
-import { and, eq, inArray, lt, sql } from "drizzle-orm";
+import { and, eq, inArray, lt, ne, sql } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import type { RecallDb } from "../db/client.js";
 import { memories, memoryMaintenanceTasks } from "../db/schema.js";
@@ -413,6 +413,12 @@ export function abandonInvalidOpenTasks(db: RecallDb, now: Date = new Date()): n
   return changed;
 }
 
+/**
+ * Such a task holds what the user typed, and nothing can make it again. While
+ * the model is away it waits; only its age ends it (expireStalePendingTasks).
+ */
+const USER_WORDS_KIND = "extract_rules_from_prompt" satisfies MaintenanceTaskKind;
+
 export function applyBacklogCaps(
   db: RecallDb,
   config: Pick<EnqueueConfig, "max_pending" | "max_per_kind">,
@@ -436,7 +442,7 @@ export function applyBacklogCaps(
 
   const pendingCount = db.select({ n: sql<number>`count(*)` })
     .from(memoryMaintenanceTasks)
-    .where(eq(memoryMaintenanceTasks.status, "pending"))
+    .where(and(eq(memoryMaintenanceTasks.status, "pending"), ne(memoryMaintenanceTasks.kind, USER_WORDS_KIND)))
     .get()?.n ?? 0;
 
   if (pendingCount > config.max_pending) {
@@ -451,7 +457,10 @@ function dropLowestPriorityPending(
   limit: number,
   filter: { kind?: MaintenanceTaskKind } = {},
 ): number {
-  const conditions = [eq(memoryMaintenanceTasks.status, "pending")];
+  const conditions = [
+    eq(memoryMaintenanceTasks.status, "pending"),
+    ne(memoryMaintenanceTasks.kind, USER_WORDS_KIND),
+  ];
   if (filter.kind) conditions.push(eq(memoryMaintenanceTasks.kind, filter.kind));
 
   const ids = db.select({ id: memoryMaintenanceTasks.id })

@@ -3,7 +3,9 @@ import {
   getProviderConfig,
   type AzureOpenAiConfig,
   type LlmProvider,
+  type OwnLlmConfig,
 } from "../credentials/keychain.js";
+import { assertOwnLlmUrlAllowed } from "../security/outbound-url.js";
 import type { RecallDb } from "../db/client.js";
 import { llmUsage } from "../db/schema.js";
 
@@ -41,6 +43,7 @@ export class LlmCredentialError extends Error {}
 export class LlmRequestError extends Error {}
 
 export const DEFAULT_MODELS: Record<LlmProvider, string> = {
+  own: "",
   openai: "gpt-6-luna",
   anthropic: "claude-haiku-5-5",
   // For Azure the "model" is the deployment name, set by the user when they
@@ -77,14 +80,18 @@ export async function callLlm(
   }
   const model = input.model ?? (provider === "azure-openai"
     ? (config as AzureOpenAiConfig).deployment
-    : DEFAULT_MODELS[provider]);
+    : provider === "own"
+      ? (config as OwnLlmConfig).model
+      : DEFAULT_MODELS[provider]);
 
   const started = Date.now();
   let result: LlmCallResult | null = null;
   let errorMessage: string | undefined;
 
   try {
-    if (provider === "openai") {
+    if (provider === "own") {
+      result = await callOwn(config as OwnLlmConfig, model, input);
+    } else if (provider === "openai") {
       result = await callOpenAi((config as { key: string }).key, model, input);
     } else if (provider === "anthropic") {
       result = await callAnthropic((config as { key: string }).key, model, input);
@@ -103,7 +110,7 @@ export async function callLlm(
         task_kind: input.task_kind,
         task_id: input.task_id ?? null,
         repo: input.repo ?? null,
-        usage: result?.usage ?? { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0, cost_usd: null },
+        usage: result?.usage ?? { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0, cost_usd: provider === "own" ? 0 : null },
         duration_ms: Date.now() - started,
         ok: Boolean(result),
         error: errorMessage,
@@ -111,6 +118,103 @@ export async function callLlm(
     } catch {
       // telemetry must never break the caller
     }
+  }
+}
+
+export function buildOwnRequestBody(
+  config: OwnLlmConfig,
+  model: string,
+  input: LlmCallInput,
+  includeResponseFormat: boolean,
+): Record<string, unknown> {
+  const messages: Array<{ role: string; content: string }> = [
+    { role: "system", content: input.system },
+    { role: "user", content: input.user },
+  ];
+  const body: Record<string, unknown> = {
+    max_tokens: input.max_output_tokens ?? 2048,
+    temperature: input.temperature ?? 0,
+    ...(includeResponseFormat && input.json_output ? { response_format: { type: "json_object" } } : {}),
+    // Whoever runs the server knows it best, so these win. A null leaves a field out.
+    ...(config.body ?? {}),
+    model,
+    messages,
+  };
+  for (const [name, value] of Object.entries(body)) if (value === null) delete body[name];
+  if (config.answer_start !== undefined) {
+    body.messages = [...messages, { role: "assistant", content: config.answer_start }];
+    body.continue_final_message = true;
+    body.add_generation_prompt = false;
+  }
+  return body;
+}
+
+async function callOwn(
+  config: OwnLlmConfig,
+  model: string,
+  input: LlmCallInput,
+): Promise<LlmCallResult> {
+  const started = Date.now();
+  await assertOwnLlmUrlAllowed(config.url);
+  const doFetch = async (includeResponseFormat: boolean) => {
+    const response = await fetch(`${config.url}/chat/completions`, {
+      method: "POST",
+      redirect: "error",
+      signal: AbortSignal.timeout(120_000),
+      headers: {
+        "Content-Type": "application/json",
+        ...(config.key ? { Authorization: `Bearer ${config.key}` } : {}),
+      },
+      body: JSON.stringify(buildOwnRequestBody(config, model, input, includeResponseFormat)),
+    });
+    return response;
+  };
+  let response = await doFetch(true);
+  if (response.status === 400 && input.json_output) {
+    // Some local servers do not know response_format; retry once without it.
+    response = await doFetch(false);
+  }
+  if (!response.ok) {
+    throw new LlmRequestError(`Own model server returned ${response.status}.`);
+  }
+  const payload = await response.json() as {
+    choices?: Array<{ message?: { content?: string } }>;
+    usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number };
+  };
+  // Many local servers hand over what the model thought together with the answer.
+  const text = (payload.choices?.[0]?.message?.content ?? "").replace(/^\s*<think>[\s\S]*?<\/think>/, "").trim();
+  const prompt_tokens = payload.usage?.prompt_tokens ?? 0;
+  const completion_tokens = payload.usage?.completion_tokens ?? 0;
+  return {
+    text,
+    model,
+    provider: "own",
+    duration_ms: Date.now() - started,
+    usage: {
+      prompt_tokens,
+      completion_tokens,
+      total_tokens: payload.usage?.total_tokens ?? prompt_tokens + completion_tokens,
+      cost_usd: 0,
+    },
+  };
+}
+
+/** A short look at the own server: it answered, it refused the key, or nobody is there. */
+export async function checkOwnLlmServer(): Promise<"ok" | "refused" | "unreachable"> {
+  const config = getProviderConfig("own");
+  if (!config || config.provider !== "own") return "unreachable";
+  try {
+    await assertOwnLlmUrlAllowed(config.url);
+    const response = await fetch(`${config.url}/models`, {
+      method: "GET",
+      redirect: "error",
+      signal: AbortSignal.timeout(2_000),
+      headers: config.key ? { Authorization: `Bearer ${config.key}` } : {},
+    });
+    if (response.status === 401 || response.status === 403) return "refused";
+    return response.ok ? "ok" : "unreachable";
+  } catch {
+    return "unreachable";
   }
 }
 
@@ -339,6 +443,8 @@ async function recordUsage(
 
 function missingCredentialMessage(provider: LlmProvider): string {
   switch (provider) {
+    case "own":
+      return `No own model server is configured. Run \`recall maintenance credentials set own --url http://127.0.0.1:11434/v1 --model my-model\` or set RECALL_OWN_LLM_URL and RECALL_OWN_LLM_MODEL.`;
     case "openai":
       return `No API key for provider "openai". Set it via \`recall maintenance credentials set openai <key>\` or the OPENAI_API_KEY env var.`;
     case "anthropic":

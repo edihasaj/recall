@@ -15,7 +15,8 @@ import {
   LlmRequestError,
   type LlmProvider,
 } from "../llm/client.js";
-import { hasProviderConfigured } from "../credentials/keychain.js";
+import { resolveLlmProvider } from "../credentials/keychain.js";
+import { MaintenanceTaskKind as MaintenanceTaskKindSchema } from "../types/maintenance.js";
 import { buildPrompt } from "./dispatcher-prompts.js";
 
 export { buildPrompt } from "./dispatcher-prompts.js";
@@ -58,6 +59,19 @@ export interface DispatchReport {
   outcomes: DispatchOutcome[];
 }
 
+export function parseDispatcherKinds(raw?: string): MaintenanceTaskKind[] | undefined {
+  if (raw === undefined || raw.trim().length === 0) return undefined;
+  const valid = new Set<string>(MaintenanceTaskKindSchema.options);
+  const kinds: MaintenanceTaskKind[] = [];
+  for (const part of raw.split(",")) {
+    const kind = part.trim();
+    if (!kind) continue;
+    if (valid.has(kind)) kinds.push(kind as MaintenanceTaskKind);
+    else console.log(`[recall] dispatcher: ignoring unknown task kind "${kind}" in RECALL_DISPATCHER_KINDS`);
+  }
+  return kinds;
+}
+
 export async function dispatchPendingTasks(
   db: RecallDb,
   options: DispatchOptions = {},
@@ -74,6 +88,7 @@ export async function dispatchPendingTasks(
     outcomes: [],
   };
   if (!provider) return report;
+  if (options.kinds && options.kinds.length === 0) return report;
 
   abandonInvalidOpenTasks(db);
   const pending = listTasks(db, {
@@ -233,17 +248,11 @@ async function runSingle(
 }
 
 export function hasAnyLlmProvider(): boolean {
-  return resolveProvider() != null;
+  return resolveLlmProvider() != null;
 }
 
 function resolveProvider(preferred?: LlmProvider): LlmProvider | null {
-  const candidates: LlmProvider[] = preferred
-    ? [preferred]
-    : ["anthropic", "azure-openai", "openai"];
-  for (const provider of candidates) {
-    if (hasProviderConfigured(provider)) return provider;
-  }
-  return null;
+  return resolveLlmProvider(preferred);
 }
 
 function parseJson(text: string): unknown | null {

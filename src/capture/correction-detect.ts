@@ -121,6 +121,18 @@ export function isPromptWorthLLM(text: string): boolean {
   return PROMPT_SCREEN_RE.test(trimmed);
 }
 
+export function isEligibleForOwnCapture(text: string): boolean {
+  const trimmed = text.trim();
+  if (trimmed.length < 8) return false;
+  if (trimmed.startsWith("```")) return false;
+  return true;
+}
+
+export function truncateOwnCaptureText(text: string): string {
+  if (text.length <= 8000) return text;
+  return `${text.slice(0, 5000)} […] ${text.slice(-2000)}`;
+}
+
 export function isQuestionOnlyText(text: string): boolean {
   return QUESTION_ONLY.test(text.trim());
 }

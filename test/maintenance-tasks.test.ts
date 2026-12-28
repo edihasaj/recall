@@ -291,6 +291,21 @@ describe("tier-2 maintenance tasks — phase 1", () => {
     expect(priorities).toEqual([2, 3, 4]);
   });
 
+  it("never drops what the user typed, however many wait for the model", () => {
+    const db = freshDb();
+    const add = (kind: "extract_rules_from_prompt" | "summarize_history", count: number) => {
+      for (let i = 0; i < count; i++)
+        insertTaskIdempotent(db, { kind, target: `${kind}-${i}`, repo: null, payload: { raw_prompt: `we use tool ${i}` }, priority: kind === "summarize_history" ? 20 : undefined });
+    };
+    const waiting = () => listTasks(db, { limit: 100 }).reduce<Record<string, number>>((all, { kind }) => ({ ...all, [kind]: (all[kind] ?? 0) + 1 }), {});
+    add("extract_rules_from_prompt", 12);
+    add("summarize_history", 4);
+    expect(applyBacklogCaps(db, { max_pending: 3, max_per_kind: 10 })).toBe(1);
+    expect(waiting()).toEqual({ extract_rules_from_prompt: 12, summarize_history: 3 });
+    expect(applyBacklogCaps(db, { max_pending: 100, max_per_kind: 2 })).toBe(1);
+    expect(waiting()).toEqual({ extract_rules_from_prompt: 12, summarize_history: 2 });
+  });
+
   it("enqueueMaintenanceTasks runs producers + sweep + caps and reports counts", async () => {
     const db = freshDb();
 

@@ -114,6 +114,7 @@ export function registerMaintenanceCommands(program: Command): void {
         console.log("No API keys configured. Set one with:");
         console.log("  recall maintenance credentials set openai <key>");
         console.log("  recall maintenance credentials set anthropic <key>");
+        console.log("  recall maintenance credentials set own --url http://127.0.0.1:11434/v1 --model my-model");
         return;
       }
       for (const cred of creds) {
@@ -125,15 +126,66 @@ export function registerMaintenanceCommands(program: Command): void {
   credentialsCmd
     .command("set")
     .description("Store credentials for an LLM provider in the macOS Keychain")
-    .argument("<provider>", "openai|anthropic|azure")
-    .argument("[key]", "API key (prompts via stdin if omitted; required for openai/anthropic and for azure unless --stdin-json is used)")
+    .argument("<provider>", "openai|anthropic|azure|own")
+    .argument("[key]", "API key (prompts via stdin if omitted; required for openai/anthropic and for azure unless --stdin-json is used; optional for own)")
     .option("--endpoint <url>", "Azure OpenAI resource endpoint (e.g. https://myresource.openai.azure.com)")
     .option("--deployment <name>", "Azure OpenAI deployment name")
     .option("--api-version <version>", "Azure OpenAI api-version (e.g. 2024-10-21)")
-    .option("--stdin-json", "Read the azure config (endpoint/deployment/api_version/key) as a JSON object from stdin")
+    .option("--url <url>", "Own model server address ending in /v1 (e.g. http://127.0.0.1:11434/v1)")
+    .option("--model <name>", "Own model name (e.g. my-model)")
+    .option("--key <key>", "Own model server key, if the server wants one")
+    .option("--key-file <path>", "File that holds the key of the own model server, read again for each call")
+    .option("--body <json>", 'Own model extra request body as a JSON object, e.g. {"reasoning_effort":"none"}')
+    .option("--answer-start <text>", "Own model answer prefix for servers that continue a prefilled assistant message")
+    .option("--stdin-json", "Read the azure or own config as a JSON object from stdin")
     .action(async (providerArg: string, keyArg: string | undefined, opts) => {
-      const { setApiKey, setAzureConfig } = await import("../credentials/keychain.js");
+      const { setApiKey, setAzureConfig, setOwnConfig } = await import("../credentials/keychain.js");
       const provider = providerArg === "azure" ? "azure-openai" : providerArg;
+
+      if (provider === "own") {
+        let ownConfig;
+        if (opts.stdinJson) {
+          const body = await readStdinText();
+          if (!body) {
+            console.error("No JSON payload received on stdin.");
+            process.exit(1);
+          }
+          try {
+            ownConfig = JSON.parse(body) as { url: string; model: string; key?: string; key_file?: string; body?: Record<string, unknown>; answer_start?: string };
+          } catch (err) {
+            console.error(`Failed to parse stdin JSON: ${(err as Error).message}`);
+            process.exit(1);
+          }
+        } else {
+          if (!opts.url || !opts.model) {
+            console.error(
+              "Own model setup requires --url and --model.\n" +
+                "Example: recall maintenance credentials set own \\\n" +
+                "  --url http://127.0.0.1:11434/v1 \\\n" +
+                "  --model my-model",
+            );
+            process.exit(1);
+          }
+          ownConfig = {
+            url: opts.url,
+            model: opts.model,
+            key: opts.key ?? keyArg,
+            ...(opts.keyFile ? { key_file: opts.keyFile } : {}),
+            ...(opts.body ? { body: opts.body } : {}),
+            ...(opts.answerStart !== undefined ? { answer_start: opts.answerStart } : {}),
+          };
+        }
+        try {
+          setOwnConfig(ownConfig);
+          console.log(`Stored own model config in Keychain (service com.recall.llm).`);
+          console.log(`  url:   ${ownConfig.url}`);
+          console.log(`  model: ${ownConfig.model}`);
+        } catch (err) {
+          console.error(`Failed to store own model config: ${(err as Error).message}`);
+          process.exit(1);
+        }
+        return;
+      }
 
       if (provider === "openai" || provider === "anthropic") {
         const key = keyArg ?? await readStdinKey();
@@ -203,19 +255,19 @@ export function registerMaintenanceCommands(program: Command): void {
         return;
       }
 
-      console.error(`Provider must be "openai", "anthropic", or "azure", got "${providerArg}".`);
+      console.error(`Provider must be "openai", "anthropic", "azure", or "own", got "${providerArg}".`);
       process.exit(1);
     });
 
   credentialsCmd
     .command("clear")
     .description("Remove provider credentials from the macOS Keychain")
-    .argument("<provider>", "openai|anthropic|azure")
+    .argument("<provider>", "openai|anthropic|azure|own")
     .action(async (providerArg: string) => {
       const { deleteApiKey } = await import("../credentials/keychain.js");
       const provider = providerArg === "azure" ? "azure-openai" : providerArg;
-      if (provider !== "openai" && provider !== "anthropic" && provider !== "azure-openai") {
-        console.error(`Provider must be "openai", "anthropic", or "azure", got "${providerArg}".`);
+      if (provider !== "openai" && provider !== "anthropic" && provider !== "azure-openai" && provider !== "own") {
+        console.error(`Provider must be "openai", "anthropic", "azure", or "own", got "${providerArg}".`);
         process.exit(1);
       }
       const removed = deleteApiKey(provider);
@@ -226,7 +278,7 @@ export function registerMaintenanceCommands(program: Command): void {
   maintenanceCmd
     .command("dispatch")
     .description("Run the daemon-owned dispatcher once against pending maintenance tasks (requires a configured LLM provider)")
-    .option("--provider <provider>", "openai|anthropic|azure-openai (defaults to whichever is configured)")
+    .option("--provider <provider>", "own|anthropic|azure-openai|openai (defaults to whichever is configured)")
     .option("--model <model>", "Model override")
     .option("--kind <kind>", "Restrict to a single task kind (repeatable)", (value: string, acc: string[] = []) => [...acc, value], [] as string[])
     .option("--repo <repo>", "Restrict to a single repo")

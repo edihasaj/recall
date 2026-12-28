@@ -318,7 +318,7 @@ By default the purge removes:
 - the resolved Recall data directory (`RECALL_DATA_DIR` or `~/.recall`),
   including its database, WAL files, snapshots, logs, caches, models, and sync
   state;
-- Recall-managed OpenAI, Anthropic, and Azure OpenAI entries from the macOS
+- Recall-managed OpenAI, Anthropic, Azure OpenAI, and own model entries from the macOS
   Keychain;
 - generated `.recall/context.md` files under `RECALL_REPO_ROOTS` or
   `~/Projects`, but never a user-authored file at that path;
@@ -384,7 +384,29 @@ Give Recall an API key and it will run maintenance itself on a schedule, with no
    ```
 4. Let the daemon take over. It runs the dispatcher on the cadence below (default: daily).
 
-Provider auto-selection order when multiple are configured and you don't pass `--provider`: **anthropic → azure-openai → openai**. For Azure, the deployment name stored at setup time is used as the model (unless you pass `--model` to override). If the deployment name matches a known base model (`gpt-4o-mini`, `gpt-4o`, etc.), Recall applies the same per-token cost estimate as direct OpenAI; if it doesn't match, `llm_usage.cost_usd` is left null (tokens still tracked).
+Provider auto-selection order when multiple are configured and you don't pass `--provider`: **own → anthropic → azure-openai → openai**. `--provider` always wins. For Azure, the deployment name stored at setup time is used as the model (unless you pass `--model` to override). If the deployment name matches a known base model (`gpt-4o-mini`, `gpt-4o`, etc.), Recall applies the same per-token cost estimate as direct OpenAI; if it doesn't match, `llm_usage.cost_usd` is left null (tokens still tracked). The `own` provider always records a cost of 0.
+
+### Your own model server
+
+The `own` provider talks to any server that speaks the OpenAI chat format, such as Ollama, LM Studio, vLLM, SGLang, or llama.cpp. It costs nothing per call, and with a server on your own computer or network nothing leaves it.
+
+```bash
+recall maintenance credentials set own --url http://127.0.0.1:11434/v1 --model my-model
+# add --key <key> or --key-file <path> only if the server wants a key
+```
+
+On macOS the setting is kept in the Keychain like the others. Elsewhere, or instead, set `RECALL_OWN_LLM_URL`, `RECALL_OWN_LLM_MODEL`, and, only if the server wants a key, `RECALL_OWN_LLM_KEY` or `RECALL_OWN_LLM_KEY_FILE`. With a file the key itself stands in no setting and no service definition, and a new key counts at once. Without a key no `Authorization` header is sent.
+
+The address must end in `/v1` (a path may come before it, such as `https://my-proxy.example/llm/v1`) and must not contain a user name, password, query, or fragment. `https` is allowed everywhere. Plain `http` is allowed only when every address the name resolves to is this computer or a private network (loopback, `10/8`, `172.16/12`, `192.168/16`, `100.64/10`, `fc00::/7`); link-local addresses such as `169.254/16` and `fe80::/10` are refused. This is checked again before each call, and redirects are not followed. If any own setting is present but cannot be used, Recall chooses no provider automatically rather than falling back to a paid service; `recall doctor` says why. Passing `--provider` explicitly still works. Messages over 8,000 characters are sent as the first 5,000 and last 2,000 characters with ` […] ` between them.
+
+Two optional settings handle models that think first:
+
+| Variable | Effect |
+|---|---|
+| `RECALL_OWN_LLM_BODY` | A JSON object merged into every request, for example `{"reasoning_effort":"none"}`. It wins over what Recall would send (`temperature`, `max_tokens`, `response_format`), and `null` leaves a field out: `{"temperature":null}`. It may not replace `messages` or `model`. |
+| `RECALL_OWN_LLM_ANSWER_START` | How each answer begins, for example `<think>` followed by two line breaks, `</think>`, and two line breaks. Write line breaks as `\n` (two characters); they are turned into real line breaks. Copy this line: `RECALL_OWN_LLM_ANSWER_START='<think>\n\n</think>\n\n'`. When set, the request ends with an assistant message of that text plus `"continue_final_message": true` and `"add_generation_prompt": false`. This form is for vLLM and SGLang. |
+
+`max_tokens` is sent instead of `max_completion_tokens`, because most of these servers only know that name. `response_format` is sent only when JSON is wanted, and if the server refuses it with a 400, the same question is asked once more without it. When the `own` provider would be used, every user message of at least 8 characters goes to the model for capture, without the signal-word pre-screen (agent texts, non-user contexts, and pure code blocks are still excluded). What a model thought before its answer (`<think>…</think>`) is cut off. While the server is away the messages wait, up to 14 days, and none is dropped to keep the queue short. `recall doctor` shows the selected provider and whether the own server answered a short request to `/models`, refused the key, or was not there.
 
 ### Path 2 — Delegated fallback (no API key)
 
@@ -399,12 +421,19 @@ The dispatcher handles all LLM-needing task kinds: `extract_rules_from_prompt` (
 | `RECALL_DISPATCHER_ENABLED` | `true` | Set to `false` to disable the daemon-owned dispatcher (delegated path still works). |
 | `RECALL_DISPATCHER_INTERVAL_SECONDS` | `86400` | Seconds between timer-driven dispatcher ticks. Daily by default. `POST /dispatch/wake` (called by the capture hook) bypasses the timer, debounced 3 s — so capture latency stays low regardless. Lower this to 900 (15 min) if you frequently work without the daemon reachable. |
 | `RECALL_DISPATCHER_MAX_TASKS_PER_RUN` | `5` | Max tasks per tick. Floor on memory_maintenance_tasks churn. |
+| `RECALL_DISPATCHER_KINDS` | all | Comma-separated task kinds the background service works off by itself, for example `extract_rules_from_prompt`. Unknown kinds are ignored with one line in the log. Set it before `recall daemon install`, which hands it to the background service. |
 | `OPENAI_API_KEY` | — | Fallback when Keychain is unavailable or `recall maintenance credentials set openai` hasn't been run. |
 | `ANTHROPIC_API_KEY` | — | Same, for Anthropic. |
 | `AZURE_OPENAI_ENDPOINT` | — | Azure resource URL (e.g. `https://myresource.openai.azure.com`). |
 | `AZURE_OPENAI_DEPLOYMENT` | — | Azure deployment name (acts as the model). |
 | `AZURE_OPENAI_API_VERSION` | — | Azure API version (e.g. `2024-10-21`). |
 | `AZURE_OPENAI_API_KEY` | — | Azure API key. All four `AZURE_OPENAI_*` must be set together to count as configured. |
+| `RECALL_OWN_LLM_URL` | — | Own model server address ending in `/v1`. |
+| `RECALL_OWN_LLM_MODEL` | — | Own model name. URL and model are required together. |
+| `RECALL_OWN_LLM_KEY` | — | Own model server key, if the server wants one. |
+| `RECALL_OWN_LLM_KEY_FILE` | — | File that holds this key. It wins over `RECALL_OWN_LLM_KEY`. |
+| `RECALL_OWN_LLM_BODY` | — | JSON object merged into every own-model request. |
+| `RECALL_OWN_LLM_ANSWER_START` | — | Answer prefix for vLLM/SGLang prefilled-assistant continuation. |
 
 ### Cleanup env vars
 

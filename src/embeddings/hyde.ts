@@ -16,7 +16,7 @@ import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import type { RecallDb } from "../db/client.js";
 import { callLlm, type LlmProvider } from "../llm/client.js";
-import { hasProviderConfigured } from "../credentials/keychain.js";
+import { resolveLlmProvider } from "../credentials/keychain.js";
 import {
   atomicWriteUtf8File,
   readUtf8FileIfExists,
@@ -35,9 +35,7 @@ let diskCacheLoaded = false;
 let diskCache: Record<string, string> = {};
 
 function resolveProvider(): LlmProvider | null {
-  const order: LlmProvider[] = ["anthropic", "azure-openai", "openai"];
-  for (const p of order) if (hasProviderConfigured(p)) return p;
-  return null;
+  return resolveLlmProvider();
 }
 
 function defaultModel(provider: LlmProvider): string {

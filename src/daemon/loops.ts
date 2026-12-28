@@ -3,7 +3,7 @@ import type { RecallDb } from "../db/client.js";
 import { emit as emitEvent } from "./events.js";
 import { loadMaintenanceConfigFromEnv, runMaintenanceCycle } from "../maintenance/lifecycle.js";
 import { formatMaintenanceSummary, shouldLogMaintenance } from "../maintenance/logging.js";
-import { dispatchPendingTasks } from "../maintenance/dispatcher.js";
+import { dispatchPendingTasks, parseDispatcherKinds } from "../maintenance/dispatcher.js";
 import {
   dispatchBatchNeedsContinuation,
   maintenanceCreatedDispatchableTasks,
@@ -12,7 +12,7 @@ import {
 import { runDeterministicCleanup } from "../maintenance/cleanup.js";
 import { computeQualityReport, listQualitySnapshots, recordQualitySnapshot } from "../maintenance/quality.js";
 import { runValueRetrievalEval, summarizeValueRetrievalEval } from "../eval/retrieval.js";
-import { hasProviderConfigured } from "../credentials/keychain.js";
+import { resolveLlmProvider } from "../credentials/keychain.js";
 import { countContradictionCandidates, detectContradictions } from "../contradictions/detector.js";
 import type { ReliabilityProbeResult } from "../reliability/probe.js";
 import {
@@ -100,10 +100,7 @@ let dispatcherDormantLogged = false;
 
 async function runDispatcherOnce(): Promise<void> {
   if (dispatcherRunning) return;
-  const hasKey =
-    hasProviderConfigured("anthropic") ||
-    hasProviderConfigured("azure-openai") ||
-    hasProviderConfigured("openai");
+  const hasKey = resolveLlmProvider() != null;
   if (!hasKey) {
     if (!dispatcherDormantLogged) {
       console.log("[recall] dispatcher dormant: no LLM provider configured (set one via 'recall maintenance credentials set <provider> <key>'; preview prompts via 'recall maintenance dispatch --preview')");
@@ -116,6 +113,7 @@ async function runDispatcherOnce(): Promise<void> {
   dispatcherRunning = true;
   try {
     const report = await dispatchPendingTasks(db, {
+      kinds: parseDispatcherKinds(process.env.RECALL_DISPATCHER_KINDS),
       maxTasks: dispatcherConfig.maxTasksPerRun,
     });
     if (report.attempted > 0 || report.applied > 0) {

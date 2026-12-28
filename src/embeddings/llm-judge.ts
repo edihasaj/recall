@@ -21,7 +21,7 @@
 import { createHash } from "node:crypto";
 import type { RecallDb } from "../db/client.js";
 import { callLlm, type LlmProvider } from "../llm/client.js";
-import { hasProviderConfigured } from "../credentials/keychain.js";
+import { resolveLlmProvider } from "../credentials/keychain.js";
 import { retrievalText } from "../models/retrieval-text.js";
 import type { MemoryItem } from "../types.js";
 
@@ -44,10 +44,7 @@ const SYSTEM = [
 ].join(" ");
 
 function provider(): LlmProvider | null {
-  for (const candidate of ["anthropic", "azure-openai", "openai"] as LlmProvider[]) {
-    if (hasProviderConfigured(candidate)) return candidate;
-  }
-  return null;
+  return resolveLlmProvider();
 }
 
 export function llmJudgeMinGrade(): number {

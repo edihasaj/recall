@@ -92,6 +92,14 @@ export function formatDoctorReport(report: DoctorReport): string {
     lines.push("", "## Dispatcher (LLM refinement)");
     const provs = report.dispatcher.providers_configured;
     lines.push(`Providers visible to this CLI: ${provs.length === 0 ? "none; daemon may have separate credentials" : provs.join(", ")}`);
+    if (report.dispatcher.own_issue) {
+      lines.push(`Own model: the settings cannot be used — ${report.dispatcher.own_issue}`);
+    } else if (report.dispatcher.selected_provider) {
+      lines.push(`Selected provider: ${report.dispatcher.selected_provider}`);
+    }
+    if (report.dispatcher.selected_provider === "own") {
+      lines.push(`Own model server: ${report.dispatcher.own_server === "refused" ? "it refused the key" : report.dispatcher.own_server ?? "not checked"}`);
+    }
     const pendingEntries = Object.entries(report.dispatcher.pending_tasks);
     if (pendingEntries.length === 0) {
       lines.push("Pending tasks: 0");

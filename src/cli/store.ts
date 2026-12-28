@@ -105,6 +105,11 @@ export function registerStoreCommands(program: Command): void {
       }
 
       const finalReport = opts.fix ? getDoctorReport() : report;
+      if (finalReport.dispatcher?.selected_provider === "own") {
+        const { checkOwnLlmServer } = await import("../llm/client.js");
+        finalReport.dispatcher.own_server = await checkOwnLlmServer();
+        if (finalReport.dispatcher.own_server !== "ok") process.exitCode = 1;
+      }
       const codexEntry = finalReport.agents.find((agent) => agent.agent === "codex" && agent.detected);
       if (codexEntry) {
         const { inspectCodexTrust } = await import("../doctor/codex-trust.js");
