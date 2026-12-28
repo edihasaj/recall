@@ -5,10 +5,11 @@ import { tmpdir } from "node:os";
 import { closeDb, initStandaloneDb } from "../src/db/client.js";
 import { clearKeychainReadCache, deleteApiKey, hasProviderConfigured } from "../src/credentials/keychain.js";
 import { processCorrection } from "../src/capture/correction-capture.js";
+import { keepEnv } from "./helpers/own-server.js";
 
 // A stand-in for the macOS `security` program. It records the item name ($5)
 // it was asked for and answers only for the item "own"; the real Keychain is never asked.
-const savedEnv = { ...process.env };
+keepEnv();
 
 function standIn(): { askedFile: string } {
   const dir = mkdtempSync(join(tmpdir(), "recall-own-cache-"));
@@ -31,8 +32,6 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
   closeDb();
-  for (const key of Object.keys(process.env)) if (!(key in savedEnv)) delete process.env[key];
-  for (const [k, v] of Object.entries(savedEnv)) process.env[k] = v;
 });
 
 describe.runIf(process.platform === "darwin")("Keychain reads are kept for 30 seconds", () => {

@@ -7,15 +7,14 @@ import { enqueueExtractRulesFromPrompt, insertTaskIdempotent, peekAgentTasks, pe
 import { registerMaintenanceTools } from "../src/mcp/tools/maintenance.js";
 import { handleSessionStartHook } from "../src/cli/hook.js";
 import type { RecallDb } from "../src/db/client.js";
+import { keepEnv } from "./helpers/own-server.js";
 
 // What the user typed is for the background service only. No agent sees it.
 
-const savedEnv = { ...process.env };
+keepEnv();
 
 afterEach(() => {
   closeDb();
-  for (const key of Object.keys(process.env)) if (!(key in savedEnv)) delete process.env[key];
-  for (const [k, v] of Object.entries(savedEnv)) process.env[k] = v;
 });
 
 function freshDb(): RecallDb {

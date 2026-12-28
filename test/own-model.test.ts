@@ -18,12 +18,13 @@ import { formatDoctorReport } from "../src/doctor/report.js";
 import { readDispatcherHealth } from "../src/doctor/report-health.js";
 import { purgeLocalData } from "../src/data/purge.js";
 import { resolveDaemonProviderEnvironment } from "../src/daemon/provider-env.js";
+import { keepEnv } from "./helpers/own-server.js";
 
 const OWN_ENV = [
   "RECALL_OWN_LLM_URL", "RECALL_OWN_LLM_MODEL", "RECALL_OWN_LLM_KEY", "RECALL_OWN_LLM_KEY_FILE",
   "RECALL_OWN_LLM_BODY", "RECALL_OWN_LLM_ANSWER_START",
 ] as const;
-const savedEnv = { ...process.env };
+keepEnv();
 let server: Server | null = null;
 let redirectTo: string | null = null;
 let requests: Array<{ url: string; headers: Record<string, string>; body: unknown }> = [];
@@ -74,8 +75,6 @@ beforeEach(() => {
 afterEach(async () => {
   closeDb();
   if (server) { await new Promise<void>((resolve) => server!.close(() => resolve())); server = null; }
-  for (const key of Object.keys(process.env)) if (!(key in savedEnv)) delete process.env[key];
-  for (const [k, v] of Object.entries(savedEnv)) process.env[k] = v;
 });
 
 describe("own model URL checks", () => {

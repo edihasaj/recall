@@ -1,5 +1,5 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { clearOwnEnv, freshOwnStore } from "./helpers/own-server.js";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { clearOwnEnv, freshOwnStore, keepEnv } from "./helpers/own-server.js";
 import { callLlm } from "../src/llm/client.js";
 import { generateHydeText, resetHydeMemoryCache } from "../src/embeddings/hyde.js";
 import { judgeRelevance } from "../src/embeddings/llm-judge.js";
@@ -11,7 +11,7 @@ vi.mock("../src/llm/client.js", async (importOriginal) => {
   return { ...actual, callLlm: vi.fn(async () => { throw new Error("stub: no call made"); }) };
 });
 
-const savedEnv = { ...process.env };
+keepEnv();
 
 beforeEach(() => {
   clearOwnEnv();
@@ -21,11 +21,6 @@ beforeEach(() => {
   process.env.RECALL_OWN_LLM_URL = "http://127.0.0.1:11434/v1";
   process.env.RECALL_OWN_LLM_MODEL = "my-model";
   resetHydeMemoryCache();
-});
-
-afterEach(() => {
-  for (const key of Object.keys(process.env)) if (!(key in savedEnv)) delete process.env[key];
-  for (const [k, v] of Object.entries(savedEnv)) process.env[k] = v;
 });
 
 describe("own model limits for queries that wait", () => {

@@ -2,6 +2,7 @@ import { createServer, type Server } from "node:http";
 import { mkdtempSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
+import { afterEach } from "vitest";
 import { initStandaloneDb, type RecallDb } from "../../src/db/client.js";
 
 // A small stand-in for an own model server on 127.0.0.1, plus a fresh store.
@@ -65,6 +66,12 @@ export function useOwnEnv(url: string): void {
   for (const key of OWN_ENV) delete process.env[key];
   process.env.RECALL_OWN_LLM_URL = url;
   process.env.RECALL_OWN_LLM_MODEL = "my-model";
+}
+
+/** Puts the settings of the process back after each test of a file. */
+export function keepEnv(): void {
+  const before = { ...process.env };
+  afterEach(() => { process.env = { ...before }; });
 }
 
 export function clearOwnEnv(): void {

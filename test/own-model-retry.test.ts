@@ -8,14 +8,14 @@ import { DEFAULT_ENQUEUE_CONFIG, enqueueExtractRulesFromPrompt, enqueueMaintenan
 import { getTask } from "../src/maintenance/task-queue.js";
 import { OWN_LEASE_SECONDS } from "../src/maintenance/own-retry.js";
 import {
-  OK_ANSWER, clearOwnEnv, freshOwnStore, startOwnStub, useOwnEnv, type OwnStub,
+  OK_ANSWER, clearOwnEnv, freshOwnStore, keepEnv, startOwnStub, useOwnEnv, type OwnStub,
 } from "./helpers/own-server.js";
 import { initStandaloneDb, type RecallDb } from "../src/db/client.js";
 import { mkdtempSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 
-const savedEnv = { ...process.env };
+keepEnv();
 let stub: OwnStub;
 
 const MINUTE = 60_000;
@@ -52,8 +52,6 @@ afterEach(async () => {
   closeDb();
   await stub.close();
   vi.unstubAllGlobals();
-  for (const key of Object.keys(process.env)) if (!(key in savedEnv)) delete process.env[key];
-  for (const [k, v] of Object.entries(savedEnv)) process.env[k] = v;
 });
 
 describe("own model retry: a message the server refuses", () => {

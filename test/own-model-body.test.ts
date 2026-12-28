@@ -1,18 +1,13 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { getProviderConfig, ownConfigIssue } from "../src/credentials/keychain.js";
-import { clearOwnEnv } from "./helpers/own-server.js";
+import { clearOwnEnv, keepEnv } from "./helpers/own-server.js";
 
-const savedEnv = { ...process.env };
+keepEnv();
 
 beforeEach(() => {
   clearOwnEnv();
   process.env.RECALL_OWN_LLM_URL = "http://127.0.0.1:11434/v1";
   process.env.RECALL_OWN_LLM_MODEL = "my-model";
-});
-
-afterEach(() => {
-  for (const key of Object.keys(process.env)) if (!(key in savedEnv)) delete process.env[key];
-  for (const [k, v] of Object.entries(savedEnv)) process.env[k] = v;
 });
 
 describe("own model request body", () => {

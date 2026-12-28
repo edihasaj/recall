@@ -4,9 +4,9 @@ import type { AddressInfo } from "node:net";
 import { closeDb } from "../src/db/client.js";
 import { callLlm, LlmUnavailableError, OWN_CALL_TIMEOUT_MS, ownAnswerText } from "../src/llm/client.js";
 import { OWN_LEASE_SECONDS } from "../src/maintenance/own-retry.js";
-import { clearOwnEnv, freshOwnStore, useOwnEnv } from "./helpers/own-server.js";
+import { clearOwnEnv, freshOwnStore, keepEnv, useOwnEnv } from "./helpers/own-server.js";
 
-const savedEnv = { ...process.env };
+keepEnv();
 let hanging: Server | null = null;
 
 beforeEach(() => {
@@ -21,8 +21,6 @@ afterEach(async () => {
     await new Promise<void>((resolve) => hanging!.close(() => resolve()));
     hanging = null;
   }
-  for (const key of Object.keys(process.env)) if (!(key in savedEnv)) delete process.env[key];
-  for (const [k, v] of Object.entries(savedEnv)) process.env[k] = v;
 });
 
 describe("own model call limit and lease", () => {
