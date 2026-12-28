@@ -243,7 +243,7 @@ export async function pullMemories(
  * computer did not have yet is a report here until the user says or confirms it.
  */
 function pulledEvidence(remote: EvidenceEntry[] | undefined, known: EvidenceEntry[]): EvidenceEntry[] {
-  if (!remote) return known;
+  if (!remote?.length) return known;
   const key = (entry: EvidenceEntry) => JSON.stringify([entry.type, "session" in entry && entry.session, entry.timestamp]);
   const here = new Map(known.map((entry) => [key(entry), entry]));
   return asReports(remote).map((entry) => here.get(key(entry)) ?? entry);

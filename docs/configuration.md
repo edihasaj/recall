@@ -56,7 +56,9 @@ last weeks still says who sent it. A confirmation counts as yours when an agent 
 on with the MCP tool `confirm`, or with `recall confirm`. When an agent brings back a rule
 that you rejected, it is a report. What an agent reported and what Recall found by itself
 still comes with a message that matches it, and in the answer to a query. In the Mac App
-Store edition, what you type into the app counts as confirmed.
+Store edition, what you type into the app counts as confirmed. All this tells your words
+from an agent's report. It is no lock: a program that pretends to be you on your own
+computer could change the store as well.
 
 Recall distinguishes live-task constraints from durable rules. Phrases such as
 `do not commit/push` normally apply to the current task, while habitual

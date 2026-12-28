@@ -65,9 +65,11 @@ describe("a memory that comes from the team", () => {
   });
 
   it("keeps the entries when the answer has none", async () => {
-    const id = add([said("mine")]);
-    await pull({ origin_id: id });
-    expect(getMemory(db, id)!.evidence).toEqual([said("mine")]);
+    for (const evidence of [undefined, []]) {
+      const id = add([said("mine")]);
+      await pull({ origin_id: id, status: "active", evidence });
+      expect(getMemory(db, id)).toMatchObject({ status: "active", evidence: [said("mine")] });
+    }
     await pull({ origin_id: "without-any" });
     expect(getMemory(db, "without-any")!.evidence).toEqual([]);
   });
