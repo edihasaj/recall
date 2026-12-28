@@ -46,23 +46,35 @@ describe("own client", () => {
     const rule = '{"rules":[{"text":"Strip the <think>x</think> block before parsing JSON."}]}';
     for (const said of [rule, `</think>${rule}`, `<think>a </think> b</think>\n\n${rule}`, `maybe {"rules":[]}</think> ${rule}`])
       expect(ownAnswerText(said, true)).toBe(rule);
-    // Also with something around it: a code fence, a sentence, more braces.
-    for (const around of [`\`\`\`json\n${rule}\n\`\`\``, `Here it is:\n${rule}`, `${rule}\n\nNote: use {braces} in code.`])
-      for (const said of [around, `one {thought}</think>${around}`]) expect(ownAnswerText(said, true)).toBe(rule);
-    // JSON that is no object stays as it is, and so do two answers. Whoever asked says what is wrong with it.
-    for (const said of ['[{"rules":[]}]', '{"rules":[]}\n\nNo, better:\n{"rules":[{"text":"Use pnpm"}]}']) expect(ownAnswerText(said, true)).toBe(said);
-    // A draft among the thoughts is no answer.
-    expect(ownAnswerText('maybe {"rules":[]}</think>', true)).toBe("");
-    stub.respond(() => ({ status: 200, json: { choices: [{ message: { content: rule } }] } }));
-    const res = await callLlm(freshOwnStore(), { provider: "own", system: "s", user: "u", json_output: true, task_kind: "t" });
-    expect(JSON.parse(res.text)).toEqual(JSON.parse(rule));
+    // Also with something around it: a code fence, a sentence, more braces, the mark once more.
+    for (const around of [
+      `\`\`\`json\n${rule}\n\`\`\``, `Here it is:\n${rule}`, `${rule}\n\nNote: use {braces} in code.`,
+      `${rule} </think> he wants it`, `\`\`\`\n${rule}\n\`\`\`\nSo the </think> block goes, and </think> is left.`,
+    ])
+      for (const said of [around, `one {thought}</think>${around}`, `{ one</think>${around}`, `maybe {"rules":[]}</think>${around}`])
+        expect(ownAnswerText(said, true)).toBe(rule);
+    // A thought opens a brace, and only the remark behind the answer closes it.
+    expect(ownAnswerText(`if { then</think>${rule} Mind the } here`, true)).toBe(rule);
   });
 
-  it("cuts up to the last </think> for JSON through a call", async () => {
-    stub.respond(() => ({ status: 200, json: { choices: [{ message: { content: 'junk <think>x</think> more </think> {"rules":[]}' } }] } }));
-    const res = await callLlm(freshOwnStore(), { provider: "own", system: "s", user: "u", json_output: true, task_kind: "t" });
-    expect(res.text).toBe('{"rules":[]}');
+  it("takes no answer when it is not clear which one is meant", async () => {
+    const [one, two] = ['{"rules":[{"text":"Strip the </think> mark."}]}', '{"rules":[{"text":"Use pnpm"}]}'];
+    // Two answers, or a part of one that was never closed. Whoever asked says what is wrong with it.
+    for (const said of [`${one} No, better: ${two}`, `${two} No, better: ${one}`, `[${one}, ${two}]`, `{"rules":[${two}`, `if { then ${two}`]) {
+      expect(ownAnswerText(said, true)).toBe(said);
+      expect(ownAnswerText(`one</think> ${said}`, true)).toBe(said);
+    }
+    // A draft among the thoughts is no answer.
+    for (const draft of [one, two]) expect(ownAnswerText(`maybe ${draft}</think>`, true)).toBe("");
   });
+
+  it("hands the JSON of an answer over through a call", async () => {
+    const rule = '{"rules":[{"text":"Strip the <think>x</think> block before parsing JSON."}]}';
+    stub.respond(() => ({ status: 200, json: { choices: [{ message: { content: rule } }] } }));
+    const res = await callLlm(freshOwnStore(), { provider: "own", system: "s", user: "u", json_output: true, task_kind: "t" });
+    expect(res.text).toBe(rule);
+  });
+
 
   it("takes no draft for the answer when the server cut the model off among its thoughts", async () => {
     const draft = '{"rules":[{"text":"Always use pnpm"}]}';
@@ -70,11 +82,30 @@ describe("own client", () => {
       stub.respond(() => ({ status: 200, json: { choices: [{ message: { content }, finish_reason: "length" }] } }));
       return callLlm(freshOwnStore(), { provider: "own", system: "s", user: "u", json_output, task_kind: "t" });
     };
-    for (const said of [`<think>Draft: ${draft} but he only meant`, `Draft: ${draft} but he only meant`, '{"rules":[{"te'])
+    for (const said of [`<think>Draft: ${draft} but he only meant`, `Draft: ${draft} but he only meant`, `${draft} No, better: ${draft}`, '{"rules":[{"te', "<think>one</think>He only"])
       await expect(answer(said)).rejects.toThrow(LlmRequestError);
-    // Some servers fill the answer up with blanks. And half a text is still a text.
-    await expect(answer(`${draft}\n\n   `)).resolves.toMatchObject({ text: draft });
+    // Finished, and only a remark behind it was cut off. Or the server filled the answer up with blanks.
+    for (const said of [`${draft}\n\n   `, `${draft}\n\nBecause he`, `one</think>\n\nHere it is: ${draft}\n\nBecause`, `one</think>\`\`\`json\n${draft}\n\`\`\`\nThe`, `\`\`\`\n${draft}\n\`\`\`\nThe`])
+      await expect(answer(said)).resolves.toMatchObject({ text: draft });
+    // Half a text is still a text.
     await expect(answer("Half a", false)).resolves.toMatchObject({ text: "Half a" });
+  });
+
+  it("knows that no draft is among the answer when the server hands the thoughts over apart", async () => {
+    const draft = '{"rules":[{"text":"Always use pnpm"}]}';
+    for (const field of ["reasoning_content", "reasoning"]) {
+      stub.respond(() => ({ status: 200, json: { choices: [{ message: { content: `Here it is: ${draft}\n\nBecause`, [field]: "He wants" }, finish_reason: "length" }] } }));
+      const res = await callLlm(freshOwnStore(), { provider: "own", system: "s", user: "u", json_output: true, task_kind: "t" });
+      expect(res.text).toBe(draft);
+    }
+  });
+
+  it("reads a long answer full of braces at once", () => {
+    const rule = '{"rules":[{"text":"Write } and \\" as they are {"}]}';
+    expect(ownAnswerText(`${rule}\n\n${"} ".repeat(50_000)}`, true)).toBe(rule);
+    const started = Date.now();
+    for (const said of [`{"open ${"} ".repeat(50_000)}`, "{ ".repeat(50_000), "{} ".repeat(50_000), "{x} ".repeat(50_000)]) ownAnswerText(said, true);
+    expect(Date.now() - started).toBeLessThan(1_000);
   });
 
   it("a lookup that never answers loses against the time limit", async () => {

@@ -5,6 +5,7 @@ import {
 import { assertOwnLlmUrlAllowed } from "../security/outbound-url.js";
 import type { LlmCallInput, LlmCallResult } from "./client.js";
 import { LlmRequestError, LlmUnavailableError } from "./errors.js";
+import { holdsFinishedJson, ownAnswerText } from "./own-answer.js";
 
 /** Longest time one own model call may take; a retry after a 400 makes a second call. */
 export const OWN_CALL_TIMEOUT_MS = 120_000;
@@ -61,16 +62,15 @@ export async function callOwn(
   const payload = await readOwnJson(response);
   const choice = payload.choices?.[0];
   const said = choice?.message?.content ?? "";
-  // Cut off in the middle of what the model thought, a draft would look like the answer.
-  if (input.json_output && choice?.finish_reason === "length" && !isJson(said)) {
+  const thoughtsApart = Boolean(choice?.message?.reasoning_content || choice?.message?.reasoning);
+  // Stopped in the middle of what it thought, a draft would look like the answer.
+  if (input.json_output && choice?.finish_reason === "length" && !holdsFinishedJson(said, thoughtsApart)) {
     throw new LlmRequestError("Own model answer was cut off at its token limit.");
   }
-  // Many local servers hand over what the model thought together with the answer.
-  const text = ownAnswerText(said, input.json_output === true);
   const prompt_tokens = payload.usage?.prompt_tokens ?? 0;
   const completion_tokens = payload.usage?.completion_tokens ?? 0;
   return {
-    text,
+    text: ownAnswerText(said, input.json_output === true),
     model,
     provider: "own",
     duration_ms: Date.now() - started,
@@ -84,7 +84,10 @@ export async function callOwn(
 }
 
 interface OwnChatPayload {
-  choices?: Array<{ message?: { content?: string }; finish_reason?: string }>;
+  choices?: Array<{
+    message?: { content?: string; reasoning_content?: string; reasoning?: string };
+    finish_reason?: string;
+  }>;
   usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number };
 }
 
@@ -129,59 +132,6 @@ async function readOwnJson(response: Response): Promise<OwnChatPayload> {
     return await response.json() as OwnChatPayload;
   } catch {
     throw new LlmUnavailableError("Own model server returned an answer that is not JSON.");
-  }
-}
-
-const CLOSING_MARK = "</think>";
-
-/**
- * Some chat templates put the opening think mark into the prompt, so the answer
- * holds only the closing one. Cut up to the last closing mark then. A closing
- * mark that sits inside prose after an opening mark is left alone.
- */
-export function ownAnswerText(content: string, jsonOutput = false): string {
-  if (jsonOutput) return ownJsonAnswer(content);
-  const closing = content.lastIndexOf(CLOSING_MARK);
-  const opening = content.indexOf("<think>");
-  if (closing >= 0 && (opening < 0 || content.trimStart().startsWith("<think>"))) {
-    return content.slice(closing + CLOSING_MARK.length).trim();
-  }
-  return content.trim();
-}
-
-/** The JSON behind the thoughts. A saved rule can quote the mark, so one inside the JSON ends no thought. */
-function ownJsonAnswer(content: string): string {
-  let answer = content.trim();
-  for (;;) {
-    const json = jsonIn(answer);
-    const closing = answer.indexOf(CLOSING_MARK);
-    if (closing < 0 || (json && !answer.replace(json, "").includes(CLOSING_MARK))) return json ?? answer;
-    answer = answer.slice(closing + CLOSING_MARK.length).trim();
-  }
-}
-
-/** The JSON of a text, whatever the model wrote around it. Of two objects nobody can say which one is meant. */
-function jsonIn(text: string): string | null {
-  if (isJson(text)) return text;
-  const first = firstObject(text);
-  return first && !firstObject(first.behind) ? first.json : null;
-}
-
-function firstObject(text: string): { json: string; behind: string } | null {
-  const start = text.indexOf("{");
-  for (let end = text.lastIndexOf("}"); end > start && start >= 0; end = text.lastIndexOf("}", end - 1)) {
-    const json = text.slice(start, end + 1);
-    if (isJson(json)) return { json, behind: text.slice(end + 1) };
-  }
-  return null;
-}
-
-function isJson(text: string): boolean {
-  try {
-    JSON.parse(text);
-    return true;
-  } catch {
-    return false;
   }
 }
 

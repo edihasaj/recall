@@ -20,8 +20,8 @@ export {
   OWN_CALL_TIMEOUT_MS,
   buildOwnRequestBody,
   checkOwnLlmServer,
-  ownAnswerText,
 } from "./own-client.js";
+export { ownAnswerText } from "./own-answer.js";
 
 export interface LlmCallInput {
   provider: LlmProvider;
