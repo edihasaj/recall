@@ -17,6 +17,12 @@
   queued for your own model waits for it up to 14 days, is not dropped while the
   server is away, is never sent to another provider, and is not shown to other
   agents. A Keychain entry wins over the variables.
+- Recall also keeps lasting facts, and not only rules: who owns or decides
+  something, where it runs, what depends on what, names, numbers and deadlines,
+  and what replaced what. Until now the model was asked only for rules, so "Drita
+  owns the support queue now" was dropped. How things are at the moment, guesses
+  and plans that are not decided still stay out. A fact waits for a second mention
+  or a confirmation, as a rule does.
 - `recall explain "part of a sentence"` says what became of something you told an
   agent: saved, repeated, not saved and why, or waiting for a model. It names the
   memory and its state now, also when it was merged into another one or deleted,
