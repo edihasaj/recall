@@ -41,7 +41,13 @@ function findJson(content: string): { json: string; noDraft: boolean } | null {
   if (!stretch || !object || another) return null;
   const standsFirst = /^\s*(```\w*\s*)?$/.test(content.slice(stretch.start, object.start));
   if (stretch !== stretches.at(-1) && !standsFirst) return null;
-  return { json: content.slice(object.start, object.end), noDraft: stretch !== stretches[0] || standsFirst };
+  // Words behind a later mark can be the beginning of the real answer.
+  const later = stretches[stretches.indexOf(stretch) + 1];
+  const nothingBehind = !later || content.slice(later.start).replaceAll(CLOSING_MARK, "").trim() === "";
+  return {
+    json: content.slice(object.start, object.end),
+    noDraft: nothingBehind && (stretch !== stretches[0] || standsFirst),
+  };
 }
 
 function behindTheThoughts(content: string): string {
@@ -73,15 +79,17 @@ function stretchesOf(content: string): Stretch[] {
   return stretches;
 }
 
-/** Behind the } that belongs to the { at this place. A brace inside a string counts for nothing. */
+/** Behind the } that belongs to the { at this place. What stands inside a string counts for nothing. */
 function endOfBraces(text: string, start: number): number | null {
   let depth = 0;
   let quoted = false;
   for (let i = start; i < text.length; i += 1) {
     if (quoted && text[i] === "\\") i += 1;
     else if (text[i] === '"') quoted = !quoted;
-    else if (!quoted && text[i] === "{") depth += 1;
-    else if (!quoted && text[i] === "}" && (depth -= 1) === 0) return i + 1;
+    else if (quoted) continue;
+    else if (text[i] === "{") depth += 1;
+    else if (text[i] === "}" && (depth -= 1) === 0) return i + 1;
+    else if (text.startsWith(CLOSING_MARK, i)) return null;
   }
   return null;
 }

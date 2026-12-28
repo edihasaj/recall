@@ -55,6 +55,8 @@ describe("own client", () => {
         expect(ownAnswerText(said, true)).toBe(rule);
     // A thought opens a brace, and only the remark behind the answer closes it.
     expect(ownAnswerText(`if { then</think>${rule} Mind the } here`, true)).toBe(rule);
+    const plain = '{"rules":[{"text":"Use pnpm"}]}';
+    expect(ownAnswerText(`if { "then</think>${plain} Mind the " and } here`, true)).toBe(plain);
   });
 
   it("takes no answer when it is not clear which one is meant", async () => {
@@ -82,10 +84,10 @@ describe("own client", () => {
       stub.respond(() => ({ status: 200, json: { choices: [{ message: { content }, finish_reason: "length" }] } }));
       return callLlm(freshOwnStore(), { provider: "own", system: "s", user: "u", json_output, task_kind: "t" });
     };
-    for (const said of [`<think>Draft: ${draft} but he only meant`, `Draft: ${draft} but he only meant`, `${draft} No, better: ${draft}`, '{"rules":[{"te', "<think>one</think>He only"])
+    for (const said of [`<think>Draft: ${draft} but he only meant`, `Draft: ${draft} but he only meant`, `${draft} No, better: ${draft}`, '{"rules":[{"te', "<think>one</think>He only", `${draft}</think>He only`, `${draft}</think>\n</think>He only`])
       await expect(answer(said)).rejects.toThrow(LlmRequestError);
     // Finished, and only a remark behind it was cut off. Or the server filled the answer up with blanks.
-    for (const said of [`${draft}\n\n   `, `${draft}\n\nBecause he`, `one</think>\n\nHere it is: ${draft}\n\nBecause`, `one</think>\`\`\`json\n${draft}\n\`\`\`\nThe`, `\`\`\`\n${draft}\n\`\`\`\nThe`])
+    for (const said of [`${draft}\n\n   `, `${draft}\n\nBecause he`, `one</think>\n\nHere it is: ${draft}\n\nBecause`, `one</think>\`\`\`json\n${draft}\n\`\`\`\nThe`, `\`\`\`\n${draft}\n\`\`\`\nThe`, `${draft}\n</think>\n`])
       await expect(answer(said)).resolves.toMatchObject({ text: draft });
     // Half a text is still a text.
     await expect(answer("Half a", false)).resolves.toMatchObject({ text: "Half a" });
@@ -104,7 +106,7 @@ describe("own client", () => {
     const rule = '{"rules":[{"text":"Write } and \\" as they are {"}]}';
     expect(ownAnswerText(`${rule}\n\n${"} ".repeat(50_000)}`, true)).toBe(rule);
     const started = Date.now();
-    for (const said of [`{"open ${"} ".repeat(50_000)}`, "{ ".repeat(50_000), "{} ".repeat(50_000), "{x} ".repeat(50_000)]) ownAnswerText(said, true);
+    for (const said of [`{"open ${"} ".repeat(50_000)}`, "{ ".repeat(50_000), "{} ".repeat(50_000), "{x} ".repeat(50_000), "{ x</think>".repeat(50_000)]) ownAnswerText(said, true);
     expect(Date.now() - started).toBeLessThan(1_000);
   });
 
