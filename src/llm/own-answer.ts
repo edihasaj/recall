@@ -17,10 +17,13 @@ export function ownAnswerText(content: string, jsonOutput = false): string {
   return content.trim();
 }
 
-/** Whether the JSON is there and no draft among thoughts, for an answer that was cut off somewhere. */
+/**
+ * Whether the JSON is there and can be no draft, for an answer that was cut off somewhere. The mark before it can be one
+ * that the thoughts quote, so it has to stand first. Words behind a later mark can be the beginning of the real answer.
+ */
 export function holdsFinishedJson(content: string, thoughtsApart: boolean): boolean {
   const found = findJson(content);
-  return found !== null && (thoughtsApart || found.noDraft);
+  return found !== null && found.nothingBehind && (thoughtsApart || found.standsFirst);
 }
 
 /** The objects between two marks. A model can think, answer, and quote the mark in a remark behind its answer. */
@@ -34,20 +37,16 @@ interface Stretch {
  * behind the last mark, it is an object that a stretch begins with, because a thought does not begin that way.
  * Of two objects nobody can say which one is meant.
  */
-function findJson(content: string): { json: string; noDraft: boolean } | null {
+function findJson(content: string): { json: string; standsFirst: boolean; nothingBehind: boolean } | null {
   const stretches = stretchesOf(content);
   const stretch = [...stretches].reverse().find(({ objects }) => objects.length > 0);
   const [object, another] = stretch?.objects ?? [];
   if (!stretch || !object || another) return null;
   const standsFirst = /^\s*(```\w*\s*)?$/.test(content.slice(stretch.start, object.start));
   if (stretch !== stretches.at(-1) && !standsFirst) return null;
-  // Words behind a later mark can be the beginning of the real answer.
   const later = stretches[stretches.indexOf(stretch) + 1];
   const nothingBehind = !later || content.slice(later.start).replaceAll(CLOSING_MARK, "").trim() === "";
-  return {
-    json: content.slice(object.start, object.end),
-    noDraft: nothingBehind && (stretch !== stretches[0] || standsFirst),
-  };
+  return { json: content.slice(object.start, object.end), standsFirst, nothingBehind };
 }
 
 function behindTheThoughts(content: string): string {

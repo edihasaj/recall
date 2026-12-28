@@ -84,10 +84,12 @@ describe("own client", () => {
       stub.respond(() => ({ status: 200, json: { choices: [{ message: { content }, finish_reason: "length" }] } }));
       return callLlm(freshOwnStore(), { provider: "own", system: "s", user: "u", json_output, task_kind: "t" });
     };
-    for (const said of [`<think>Draft: ${draft} but he only meant`, `Draft: ${draft} but he only meant`, `${draft} No, better: ${draft}`, '{"rules":[{"te', "<think>one</think>He only", `${draft}</think>He only`, `${draft}</think>\n</think>He only`])
+    for (const said of [`<think>Draft: ${draft} but he only meant`, `Draft: ${draft} but he only meant`, `${draft} No, better: ${draft}`, '{"rules":[{"te', "<think>one</think>He only", `${draft}</think>He only`, `${draft}</think>\n</think>He only`,
+      // The thoughts quote the mark, because the user wrote about it.
+      `<think>He wrote "Always strip </think> blocks". Draft: ${draft} but wait, he only`, `one</think>\n\nHere it is: ${draft}\n\nBecause`])
       await expect(answer(said)).rejects.toThrow(LlmRequestError);
     // Finished, and only a remark behind it was cut off. Or the server filled the answer up with blanks.
-    for (const said of [`${draft}\n\n   `, `${draft}\n\nBecause he`, `one</think>\n\nHere it is: ${draft}\n\nBecause`, `one</think>\`\`\`json\n${draft}\n\`\`\`\nThe`, `\`\`\`\n${draft}\n\`\`\`\nThe`, `${draft}\n</think>\n`])
+    for (const said of [`${draft}\n\n   `, `${draft}\n\nBecause he`, `one</think>\n\n${draft}\n\nBecause`, `one</think>\`\`\`json\n${draft}\n\`\`\`\nThe`, `\`\`\`\n${draft}\n\`\`\`\nThe`, `${draft}\n</think>\n`])
       await expect(answer(said)).resolves.toMatchObject({ text: draft });
     // Half a text is still a text.
     await expect(answer("Half a", false)).resolves.toMatchObject({ text: "Half a" });
@@ -95,10 +97,13 @@ describe("own client", () => {
 
   it("knows that no draft is among the answer when the server hands the thoughts over apart", async () => {
     const draft = '{"rules":[{"text":"Always use pnpm"}]}';
+    const answer = (field: string, content: string) => {
+      stub.respond(() => ({ status: 200, json: { choices: [{ message: { content, [field]: "He wants" }, finish_reason: "length" }] } }));
+      return callLlm(freshOwnStore(), { provider: "own", system: "s", user: "u", json_output: true, task_kind: "t" });
+    };
     for (const field of ["reasoning_content", "reasoning"]) {
-      stub.respond(() => ({ status: 200, json: { choices: [{ message: { content: `Here it is: ${draft}\n\nBecause`, [field]: "He wants" }, finish_reason: "length" }] } }));
-      const res = await callLlm(freshOwnStore(), { provider: "own", system: "s", user: "u", json_output: true, task_kind: "t" });
-      expect(res.text).toBe(draft);
+      await expect(answer(field, `Here it is: ${draft}\n\nBecause`)).resolves.toMatchObject({ text: draft });
+      await expect(answer(field, `${draft}</think>He only`)).rejects.toThrow(LlmRequestError);
     }
   });
 
