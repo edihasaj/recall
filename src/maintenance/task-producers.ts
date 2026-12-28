@@ -22,7 +22,6 @@ import {
 import type { EnqueueConfig, EnqueueCounts } from "./task-queue.js";
 import type { MaintenanceTaskKind } from "../types.js";
 import { isUmpSourceCaptureContext } from "../capture/provenance.js";
-import { resolveLlmProvider } from "../credentials/keychain.js";
 
 // --- Producers ---
 
@@ -43,6 +42,7 @@ export function enqueueExtractRulesFromPrompt(
     prev_assistant_turn?: string | null;
     recent_tool_calls?: unknown;
     affects?: string | null;
+    queued_for?: "own";
   },
 ): string | null {
   return insertTaskIdempotent(db, {
@@ -59,6 +59,7 @@ export function enqueueExtractRulesFromPrompt(
       prev_assistant_turn: payload.prev_assistant_turn ?? null,
       recent_tool_calls: payload.recent_tool_calls ?? null,
       affects: payload.affects ?? null,
+      ...(payload.queued_for ? { queued_for: payload.queued_for } : {}),
     },
   });
 }
@@ -440,8 +441,7 @@ export async function enqueueMaintenanceTasks(
   counts.merge_duplicates = await produceMergeDuplicateTasks(db, config);
   counts.note_memory = produceNoteMemoryTasks(db, config);
 
-  // What the user typed waits for the own model only; a paid provider keeps the caps as before.
-  const dropped = applyBacklogCaps(db, config, { exemptUserWords: resolveLlmProvider() === "own" });
+  const dropped = applyBacklogCaps(db, config);
 
   const total = Object.values(counts).reduce((sum, n) => sum + (n ?? 0), 0);
 

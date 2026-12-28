@@ -1,7 +1,8 @@
-import { and, eq, inArray, isNull, lt, lte, notInArray, or, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, lt, lte, or, sql } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import type { RecallDb } from "../db/client.js";
 import { memories, memoryMaintenanceTasks } from "../db/schema.js";
+import { NOT_QUEUED_FOR_OWN } from "./task-backlog.js";
 import { isNonUserCaptureContext } from "../capture/context.js";
 import type {
   MaintenanceTask,
@@ -87,6 +88,11 @@ function rowToTask(row: TaskRow): MaintenanceTask {
 
 export function targetKey(kind: MaintenanceTaskKind, target: string): string {
   return `${kind}:${target}`;
+}
+
+/** Queued while the own model was chosen. Only that one may work on it, and no agent sees it. */
+export function isQueuedForOwn(task: Pick<MaintenanceTask, "payload">): boolean {
+  return (task.payload as { queued_for?: unknown } | null)?.queued_for === "own";
 }
 
 export function hasActiveTaskForTarget(
@@ -223,7 +229,8 @@ export interface ListTasksQuery {
   limit?: number;
   /** Only tasks whose not_before is empty or not later than this ISO time. */
   takeableAt?: string;
-  excludeKinds?: MaintenanceTaskKind[];
+  /** Leaves out what waits for the own model. */
+  excludeOwnQueued?: boolean;
 }
 
 export function listTasks(db: RecallDb, query: ListTasksQuery = {}): MaintenanceTask[] {
@@ -238,9 +245,7 @@ export function listTasks(db: RecallDb, query: ListTasksQuery = {}): Maintenance
   if (query.repo) {
     conditions.push(eq(memoryMaintenanceTasks.repo, query.repo));
   }
-  if (query.excludeKinds?.length) {
-    conditions.push(notInArray(memoryMaintenanceTasks.kind, query.excludeKinds));
-  }
+  if (query.excludeOwnQueued) conditions.push(NOT_QUEUED_FOR_OWN);
   if (query.takeableAt) {
     conditions.push(or(
       isNull(memoryMaintenanceTasks.not_before),
@@ -406,4 +411,3 @@ export {
   deferPendingTask,
   expireStalePendingTasks,
 } from "./task-backlog.js";
-export type { BacklogCapOptions } from "./task-backlog.js";

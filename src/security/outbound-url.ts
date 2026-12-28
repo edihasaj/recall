@@ -141,6 +141,7 @@ export type AddressLookup = (hostname: string) => Promise<Array<{ address: strin
 export async function assertOwnLlmUrlAllowed(
   raw: string,
   lookupAddresses: AddressLookup = (hostname) => lookup(hostname, { all: true, verbatim: true }),
+  signal?: AbortSignal,
 ): Promise<void> {
   const normalized = normalizeOwnLlmBaseUrl(raw);
   const hostname = new URL(normalized).hostname.toLowerCase().replace(/\.$/, "").replace(/^\[|\]$/g, "");
@@ -153,13 +154,29 @@ export async function assertOwnLlmUrlAllowed(
   }
   let addresses: Array<{ address: string }>;
   try {
-    addresses = await lookupAddresses(hostname);
+    addresses = await lookupWithSignal(hostname, lookupAddresses, signal);
   } catch {
     throw new Error("The own model address could not be checked, so plain HTTP was refused.");
   }
   if (addresses.length === 0 || addresses.some((entry) => !isLoopbackOrPrivateIp(entry.address))) {
     throw new Error("Plain HTTP is allowed only for this computer or a private network.");
   }
+}
+
+/** The lookup of a name knows no signal, so it runs against the time limit of the call. */
+async function lookupWithSignal(
+  hostname: string,
+  lookupAddresses: AddressLookup,
+  signal?: AbortSignal,
+): Promise<Array<{ address: string }>> {
+  if (!signal) return lookupAddresses(hostname);
+  if (signal.aborted) throw new Error("timed out");
+  return Promise.race([
+    lookupAddresses(hostname),
+    new Promise<Array<{ address: string }>>((_resolve, reject) => {
+      signal.addEventListener("abort", () => reject(new Error("timed out")), { once: true });
+    }),
+  ]);
 }
 
 export function normalizeAzureOpenAiEndpoint(raw: string): string {

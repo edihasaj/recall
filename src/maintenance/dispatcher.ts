@@ -110,6 +110,8 @@ export async function dispatchPendingTasks(
     repo: options.repo,
     limit: options.maxTasks ?? 5,
     takeableAt: new Date().toISOString(),
+    // What waits for the own model goes to nobody else.
+    excludeOwnQueued: provider !== "own",
   });
 
   for (const task of pending) {

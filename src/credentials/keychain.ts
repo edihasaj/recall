@@ -185,24 +185,35 @@ export function clearKeychainReadCache(): void {
   keychainReadCache.clear();
 }
 
-/** Reads one Keychain item. Misses are remembered too, for the same time. */
-function readKeychainItem(account: string): string | null {
-  if (process.platform !== "darwin") return null;
+type KeychainRead = { state: "value"; value: string | null } | { state: "unreadable" };
+
+function readKeychainEntry(account: string): KeychainRead {
+  if (process.platform !== "darwin") return { state: "value", value: null };
   const hit = keychainReadCache.get(account);
-  if (hit && Date.now() - hit.at < KEYCHAIN_READ_CACHE_MS) return hit.value;
-  let value: string | null = null;
+  if (hit && Date.now() - hit.at < KEYCHAIN_READ_CACHE_MS) return { state: "value", value: hit.value };
   try {
     const raw = execFileSync(
       "security",
       ["find-generic-password", "-s", KEYCHAIN_SERVICE, "-a", account, "-w"],
       { encoding: "utf-8", stdio: ["ignore", "pipe", "ignore"] },
     );
-    value = raw.trim().length > 0 ? raw.trim() : null;
-  } catch {
-    value = null;
+    const value = raw.trim().length > 0 ? raw.trim() : null;
+    keychainReadCache.set(account, { value, at: Date.now() });
+    return { state: "value", value };
+  } catch (err) {
+    // `security` ends with 44 when there is no such item. After any other failure,
+    // such as a locked Keychain, nobody knows what is in it.
+    const { status, code } = (err ?? {}) as { status?: unknown; code?: unknown };
+    if (status !== 44 && code !== "ENOENT") return { state: "unreadable" };
+    keychainReadCache.set(account, { value: null, at: Date.now() });
+    return { state: "value", value: null };
   }
-  keychainReadCache.set(account, { value, at: Date.now() });
-  return value;
+}
+
+/** Reads one Keychain item. Misses are remembered too, for the same time. */
+function readKeychainItem(account: string): string | null {
+  const entry = readKeychainEntry(account);
+  return entry.state === "value" ? entry.value : null;
 }
 
 function forgetKeychainItem(account: string): void {
@@ -295,10 +306,6 @@ function readAzureConfig(): AzureOpenAiConfig | null {
   return null;
 }
 
-function readOwnKeychainRaw(): string | null {
-  return readKeychainItem("own");
-}
-
 interface OwnSettings {
   config: OwnLlmConfig | null;
   /** Why settings that are present cannot be used. Null when there are none, or when they are fine. */
@@ -344,10 +351,13 @@ function checkOwnSettings(raw: unknown): OwnSettings {
 
 /** The Keychain entry wins; without one the RECALL_OWN_LLM_* variables count. */
 function readOwnSettings(): OwnSettings {
-  const stored = readOwnKeychainRaw();
-  if (stored != null) {
+  const stored = readKeychainEntry("own");
+  if (stored.state === "unreadable") {
+    return { config: null, issue: "The own model settings in the Keychain cannot be read. The Keychain may be locked; unlock it and try again." };
+  }
+  if (stored.value != null) {
     try {
-      return checkOwnSettings(JSON.parse(stored));
+      return checkOwnSettings(JSON.parse(stored.value));
     } catch {
       return { config: null, issue: "The stored own model settings are not valid JSON." };
     }

@@ -13,12 +13,10 @@
   `recall doctor` reports whether the server answered and exits with 1 when it
   cannot be reached or refuses the key.
 - Own model: a server that is away is retried after 15 minutes, and a message it
-  refuses waits a day, so one bad message no longer blocks the others. Messages
-  wait up to 14 days and are not dropped while the server is away. Other agents
-  no longer see what you typed, and a Keychain entry wins over the variables.
-- What you typed is no longer dropped from the queue while the model is away.
-  When more than 10 messages waited, the newest ones were deleted at the next
-  maintenance run.
+  refuses waits a day, so one bad message does not block the others. A message
+  queued for your own model waits for it up to 14 days, is not dropped while the
+  server is away, is never sent to another provider, and is not shown to other
+  agents. A Keychain entry wins over the variables.
 - `recall explain "part of a sentence"` says what became of something you told an
   agent: saved, repeated, not saved and why, or waiting for a model. It names the
   memory and its state now, also when it was merged into another one or deleted,

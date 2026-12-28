@@ -44,25 +44,23 @@ export async function callOwn(
 ): Promise<LlmCallResult> {
   const started = Date.now();
   const timeoutMs = input.timeout_ms ?? OWN_CALL_TIMEOUT_MS;
-  try {
-    await assertOwnLlmUrlAllowed(config.url);
-  } catch (err) {
-    throw new LlmUnavailableError(err instanceof Error ? err.message : String(err));
-  }
+  const signal = AbortSignal.timeout(timeoutMs);
   const doFetch = (includeResponseFormat: boolean) => postOwnChat(
     config,
     buildOwnRequestBody(config, model, input, includeResponseFormat),
-    timeoutMs,
+    signal,
   );
   let response = await doFetch(true);
-  if (response.status === 400 && input.json_output) {
+  // A body that sets response_format itself would send the same request twice.
+  const bodySetsResponseFormat = config.body != null && "response_format" in config.body;
+  if (response.status === 400 && input.json_output && !bodySetsResponseFormat) {
     // Some local servers do not know response_format; retry once without it.
     response = await doFetch(false);
   }
   if (!response.ok) throw ownStatusError(response.status);
   const payload = await readOwnJson(response);
   // Many local servers hand over what the model thought together with the answer.
-  const text = ownAnswerText(payload.choices?.[0]?.message?.content ?? "");
+  const text = ownAnswerText(payload.choices?.[0]?.message?.content ?? "", input.json_output === true);
   const prompt_tokens = payload.usage?.prompt_tokens ?? 0;
   const completion_tokens = payload.usage?.completion_tokens ?? 0;
   return {
@@ -89,13 +87,18 @@ const OWN_UNAVAILABLE_STATUSES = new Set([401, 403, 404, 408, 429]);
 async function postOwnChat(
   config: OwnLlmConfig,
   body: Record<string, unknown>,
-  timeoutMs: number,
+  signal: AbortSignal,
 ): Promise<Response> {
+  try {
+    await assertOwnLlmUrlAllowed(config.url, undefined, signal);
+  } catch (err) {
+    throw new LlmUnavailableError(err instanceof Error ? err.message : String(err));
+  }
   try {
     return await fetch(`${config.url}/chat/completions`, {
       method: "POST",
       redirect: "error",
-      signal: AbortSignal.timeout(timeoutMs),
+      signal,
       headers: {
         "Content-Type": "application/json",
         ...(config.key ? { Authorization: `Bearer ${config.key}` } : {}),
@@ -128,8 +131,11 @@ async function readOwnJson(response: Response): Promise<OwnChatPayload> {
  * holds only the closing one. Cut up to the last closing mark then. A closing
  * mark that sits inside prose after an opening mark is left alone.
  */
-export function ownAnswerText(content: string): string {
+export function ownAnswerText(content: string, jsonOutput = false): string {
   const closing = content.lastIndexOf("</think>");
+  if (jsonOutput && closing >= 0) {
+    return content.slice(closing + "</think>".length).trim();
+  }
   const opening = content.indexOf("<think>");
   if (closing >= 0 && (opening < 0 || content.trimStart().startsWith("<think>"))) {
     return content.slice(closing + "</think>".length).trim();

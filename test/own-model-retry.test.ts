@@ -22,8 +22,8 @@ const MINUTE = 60_000;
 const DAY = 86_400_000;
 const HOUR = 60 * MINUTE;
 
-function enqueue(db: RecallDb, id: string, text: string) {
-  enqueueExtractRulesFromPrompt(db, { prompt_id: `prompt:own-retry:${id}`, raw_prompt: text, repo: null, path: null, agent: null, session_id: "s1" });
+function enqueue(db: RecallDb, id: string, text: string, queued_for?: "own") {
+  enqueueExtractRulesFromPrompt(db, { prompt_id: `prompt:own-retry:${id}`, raw_prompt: text, repo: null, path: null, agent: null, session_id: "s1", ...(queued_for ? { queued_for } : {}) });
 }
 
 function messageSent(req: { body: Record<string, unknown> }): boolean {
@@ -199,10 +199,10 @@ describe("own model retry: lease and expiry", () => {
     expect(leaseSeconds).toBe(OWN_LEASE_SECONDS);
   });
 
-  it("gives up what the user typed after 14 days, whatever the summary window says", () => {
+  it("gives up a marked task after 14 days, whatever the summary window says", () => {
     const db = freshOwnStore();
     const old = new Date(Date.now() - 15 * DAY).toISOString();
-    enqueue(db, "old-words", "we use tool one");
+    enqueue(db, "old-words", "we use tool one", "own");
     insertTaskIdempotent(db, { kind: "summarize_history", target: "h-1", repo: null, payload: {} });
     db.update(memoryMaintenanceTasks).set({ created_at: old }).where(eq(memoryMaintenanceTasks.kind, "extract_rules_from_prompt")).run();
     db.update(memoryMaintenanceTasks).set({ created_at: old }).where(eq(memoryMaintenanceTasks.kind, "summarize_history")).run();
@@ -212,12 +212,20 @@ describe("own model retry: lease and expiry", () => {
     expect(left).toEqual(["summarize_history"]);
   });
 
-  it("keeps what the user typed for 13 days even when the window is short", () => {
+  it("keeps a marked task for 13 days even when the window is short", () => {
     const db = freshOwnStore();
-    enqueue(db, "recent-words", "we use tool one");
+    enqueue(db, "recent-words", "we use tool one", "own");
     db.update(memoryMaintenanceTasks).set({ created_at: new Date(Date.now() - 13 * DAY).toISOString() }).run();
     expect(expireStalePendingTasks(db, 1)).toBe(0);
     expect(getTask(db, allTasks(db)[0].id)?.status).toBe("pending");
+  });
+
+  it("expires an unmarked task by the given window, not the 14 days", () => {
+    const db = freshOwnStore();
+    enqueue(db, "unmarked", "we use tool one");
+    db.update(memoryMaintenanceTasks).set({ created_at: new Date(Date.now() - 13 * DAY).toISOString() }).run();
+    expect(expireStalePendingTasks(db, 1)).toBe(1);
+    expect(getTask(db, allTasks(db)[0].id)?.status).toBe("abandoned");
   });
 });
 
@@ -243,13 +251,13 @@ describe("own model retry: a store from before the update", () => {
   });
 });
 
-describe("own model caps follow the provider that would be chosen", () => {
+describe("backlog caps never drop a task queued for the own model", () => {
   const config = { ...DEFAULT_ENQUEUE_CONFIG, max_per_kind: 10, max_pending: 100 };
-  const seedTyped = (db: RecallDb) => {
-    for (let i = 0; i < 12; i++) enqueue(db, `typed-${i}`, `we use tool ${i}`);
+  const seedTyped = (db: RecallDb, queued_for?: "own") => {
+    for (let i = 0; i < 12; i++) enqueue(db, `typed-${i}`, `we use tool ${i}`, queued_for);
   };
 
-  it("caps what the user typed for a paid provider, as before the own model", async () => {
+  it("caps unmarked tasks for a paid provider, as before the own model", async () => {
     clearOwnEnv();
     process.env.OPENAI_API_KEY = "sk-test";
     const db = freshOwnStore();
@@ -259,9 +267,19 @@ describe("own model caps follow the provider that would be chosen", () => {
     expect(listTasks(db, { status: "pending" })).toHaveLength(10);
   });
 
-  it("keeps all of it while the own model is chosen", async () => {
+  it("keeps 15 marked tasks in a maintenance run without any own setting", async () => {
+    clearOwnEnv();
+    delete process.env.OPENAI_API_KEY;
     const db = freshOwnStore();
-    seedTyped(db);
+    for (let i = 0; i < 15; i++) enqueue(db, `marked-${i}`, `we use tool ${i}`, "own");
+    const counts = await enqueueMaintenanceTasks(db, { ...DEFAULT_ENQUEUE_CONFIG, max_per_kind: 10, max_pending: 100 });
+    expect(counts.dropped_over_cap).toBe(0);
+    expect(listTasks(db, { status: "pending" })).toHaveLength(15);
+  });
+
+  it("keeps marked tasks while the own model is chosen", async () => {
+    const db = freshOwnStore();
+    seedTyped(db, "own");
     const counts = await enqueueMaintenanceTasks(db, config);
     expect(counts.dropped_over_cap).toBe(0);
     expect(listTasks(db, { status: "pending" })).toHaveLength(12);

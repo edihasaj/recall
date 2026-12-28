@@ -412,6 +412,8 @@ Two optional settings handle models that think first:
 
 Other agents do not see these messages. `maintenance_peek`, `maintenance_claim`, and the session start line leave them out.
 
+A message queued for your own model is never sent to another provider and waits up to 14 days. After `recall maintenance credentials clear own`, waiting messages wait for an own model again and are given up after 14 days. After changing the `RECALL_OWN_LLM_*` variables, the background service has to be installed again to see them; until then the messages wait.
+
 #### When the own server cannot take a message
 
 Each message is tried on its own, so one that keeps failing does not hold back the others.

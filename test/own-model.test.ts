@@ -194,7 +194,10 @@ describe("own model client, what the server's owner decides", () => {
     responder = () => ({ status: 200, json: { choices: [{ message: { content: '<think>maybe {"rules":[1]}\n</think>\n\n{"rules":[]}' } }] } });
     expect((await ask()).res.text).toBe('{"rules":[]}');
     responder = () => ({ status: 200, json: { choices: [{ message: { content: 'They write <think>a</think> in a rule' } }] } });
-    expect((await ask()).res.text).toBe("They write <think>a</think> in a rule");
+    // When text is wanted, a mention in prose is left alone; when JSON is wanted it is cut.
+    const textRes = await callLlm(freshDb(), { provider: "own", system: "s", user: "u", task_kind: "t" });
+    expect(textRes.text).toBe("They write <think>a</think> in a rule");
+    expect((await ask()).res.text).toBe("in a rule");
   });
 
   it("tells a refused key from a server that is not there", async () => {

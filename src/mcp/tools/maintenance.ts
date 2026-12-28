@@ -4,7 +4,7 @@ import {
   TaskClaimConflictError,
   claimTask,
   getTask,
-  isAgentHiddenKind,
+  isQueuedForOwn,
   peekAgentTasks,
   releaseTask,
   submitTask,
@@ -51,9 +51,9 @@ export function registerMaintenanceTools({ db, tool }: ToolContext): void {
       lease_seconds: z.number().int().positive().max(3600).optional().describe(`Lease duration; default ${DEFAULT_LEASE_SECONDS}s.`),
     },
     async ({ task_id, agent, lease_seconds }) => {
-      // Hidden kinds look just like a missing task to an agent.
+      // What waits for the own model looks just like a missing task to an agent.
       const hidden = getTask(db, task_id);
-      if (hidden && isAgentHiddenKind(hidden.kind)) {
+      if (hidden && isQueuedForOwn(hidden)) {
         return {
           content: [{ type: "text" as const, text: JSON.stringify({ error: "not-found", task_id }) }],
           isError: true,

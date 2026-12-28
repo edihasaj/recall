@@ -1,4 +1,4 @@
-import { and, eq, inArray, lt, ne, sql, type SQL } from "drizzle-orm";
+import { and, eq, inArray, lt, sql, type SQL } from "drizzle-orm";
 import type { RecallDb } from "../db/client.js";
 import { memoryMaintenanceTasks } from "../db/schema.js";
 import type { MaintenanceTaskKind } from "../types.js";
@@ -6,12 +6,11 @@ import type { EnqueueConfig } from "./task-queue.js";
 
 // Pending work that waits: expiry, the backlog caps and the wait after a failed call.
 
-/**
- * Holds what the user typed. Nothing can make it again, so while the model is
- * away it waits; only its age ends it (expireStalePendingTasks).
- */
-const USER_WORDS_KIND = "extract_rules_from_prompt" satisfies MaintenanceTaskKind;
+/** Tasks queued for the own model wait 14 days at most, whatever the summary window says. */
 export const USER_WORDS_MAX_AGE_DAYS = 14;
+
+const QUEUED_FOR_OWN = sql`json_extract(${memoryMaintenanceTasks.payload}, '$.queued_for') IS 'own'`;
+export const NOT_QUEUED_FOR_OWN = sql`json_extract(${memoryMaintenanceTasks.payload}, '$.queued_for') IS NOT 'own'`;
 
 /**
  * Abandon pending tasks that have been waiting longer than `maxAgeDays`. The
@@ -35,9 +34,9 @@ export function expireStalePendingTasks(
       kindFilter,
     ))
     .run().changes;
-  // What the user typed has its own, fixed age, whatever the summary window says.
-  return expire(ne(memoryMaintenanceTasks.kind, USER_WORDS_KIND), maxAgeDays)
-    + expire(eq(memoryMaintenanceTasks.kind, USER_WORDS_KIND), USER_WORDS_MAX_AGE_DAYS);
+  // Only tasks queued for the own model have the fixed 14 days; others use the given window.
+  return expire(NOT_QUEUED_FOR_OWN, maxAgeDays)
+    + expire(QUEUED_FOR_OWN, USER_WORDS_MAX_AGE_DAYS);
 }
 
 function isoDaysBefore(now: Date, days: number): string {
@@ -55,17 +54,10 @@ export function deferPendingTask(db: RecallDb, taskId: string, untilIso: string)
     .run();
 }
 
-export interface BacklogCapOptions {
-  /** Tasks of what the user typed are not dropped. Only when the own model is chosen. */
-  exemptUserWords?: boolean;
-}
-
 export function applyBacklogCaps(
   db: RecallDb,
   config: Pick<EnqueueConfig, "max_pending" | "max_per_kind">,
-  options: BacklogCapOptions = {},
 ): number {
-  const exempt = options.exemptUserWords === true;
   let dropped = 0;
 
   const overKindRows = db.select({
@@ -73,40 +65,36 @@ export function applyBacklogCaps(
     count: sql<number>`count(*)`.as("count"),
   })
     .from(memoryMaintenanceTasks)
-    .where(and(eq(memoryMaintenanceTasks.status, "pending"), exemptKindFilter(exempt)))
+    .where(and(eq(memoryMaintenanceTasks.status, "pending"), NOT_QUEUED_FOR_OWN))
     .groupBy(memoryMaintenanceTasks.kind)
     .all();
 
   for (const { kind, count } of overKindRows) {
     if (count <= config.max_per_kind) continue;
     const toDrop = count - config.max_per_kind;
-    dropped += dropLowestPriorityPending(db, toDrop, { kind: kind as MaintenanceTaskKind, exempt });
+    dropped += dropLowestPriorityPending(db, toDrop, { kind: kind as MaintenanceTaskKind });
   }
 
   const pendingCount = db.select({ n: sql<number>`count(*)` })
     .from(memoryMaintenanceTasks)
-    .where(and(eq(memoryMaintenanceTasks.status, "pending"), exemptKindFilter(exempt)))
+    .where(and(eq(memoryMaintenanceTasks.status, "pending"), NOT_QUEUED_FOR_OWN))
     .get()?.n ?? 0;
 
   if (pendingCount > config.max_pending) {
-    dropped += dropLowestPriorityPending(db, pendingCount - config.max_pending, { exempt });
+    dropped += dropLowestPriorityPending(db, pendingCount - config.max_pending);
   }
 
   return dropped;
 }
 
-function exemptKindFilter(exempt: boolean): SQL | undefined {
-  return exempt ? ne(memoryMaintenanceTasks.kind, USER_WORDS_KIND) : undefined;
-}
-
 function dropLowestPriorityPending(
   db: RecallDb,
   limit: number,
-  filter: { kind?: MaintenanceTaskKind; exempt?: boolean } = {},
+  filter: { kind?: MaintenanceTaskKind } = {},
 ): number {
   const conditions: (SQL | undefined)[] = [
     eq(memoryMaintenanceTasks.status, "pending"),
-    exemptKindFilter(filter.exempt === true),
+    NOT_QUEUED_FOR_OWN,
   ];
   if (filter.kind) conditions.push(eq(memoryMaintenanceTasks.kind, filter.kind));
 

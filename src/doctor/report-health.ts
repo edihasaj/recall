@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import Database from "better-sqlite3";
-import { LLM_PROVIDER_ORDER, hasProviderConfigured, ownConfigIssue } from "../credentials/keychain.js";
+import { LLM_PROVIDER_ORDER, hasProviderConfigured, ownConfigIssue, resolveLlmProvider } from "../credentials/keychain.js";
 import type { CleanupHealth, DispatcherHealth } from "./report-types.js";
 
 export function readDispatcherHealth(dbPath: string): DispatcherHealth | null {
@@ -38,7 +38,7 @@ export function readDispatcherHealth(dbPath: string): DispatcherHealth | null {
 
     return {
       providers_configured: providers,
-      selected_provider: ownIssue ? null : providers[0] ?? null,
+      selected_provider: resolveLlmProvider(),
       own_issue: ownIssue,
       own_server: providers.includes("own") ? null : undefined,
       pending_tasks: pending,

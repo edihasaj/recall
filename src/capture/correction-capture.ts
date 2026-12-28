@@ -103,6 +103,8 @@ export async function processCorrection(
       prev_assistant_turn: ctx.prev_assistant_turn ?? null,
       recent_tool_calls: ctx.recent_tool_calls ?? null,
       affects: ctx.affects ?? null,
+      // Later another process may see other settings. It must not send this to anybody else.
+      ...(selectedProvider === "own" ? { queued_for: "own" as const } : {}),
     });
     // Best-effort wake-up; missing daemon is fine, the timer-based cycle
     // will still run.
