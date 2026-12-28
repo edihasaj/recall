@@ -55,31 +55,34 @@ const DESTRUCTIVE_VERB_RE =
 const HIGH_RISK_TARGET_RE =
   /\b(?:plugin|plugins|setting|settings|config|configs|configuration|file|files|folder|folders|directory|directories|memor(?:y|ies)|database|db|repo|repos|repository|branch|branches|commit|commits|history|backup|backups|secret|secrets|credential|credentials|key|keys|token|tokens)\b/i;
 
-// Risky whatever they are about.
-const RISKY_ACTIONS = [
-  /\bforced?[\s-]?push/gi,
-  /\bpush(?:es|ed|ing)?\b[^\n]*?\s(?:--force\b|-f\b)/gi,
-  // Any order and spelling of the two switches: -rf, -fr, -r -f, --recursive --force.
-  /\brm\s+(?=(?:-\S+\s+)*-\S*r)(?=(?:-\S+\s+)*-\S*f)/gi,
-  /\bwithout\s+(?:\w+\s+){0,4}(?:asking|confirmation|confirming|approval|permission|review)\b/gi,
-];
-// A sentence that forbids it protects, so nobody has to confirm it. The word stands
-// before the action, with no break between them. "Never ask, force-push", "don't
-// forget to force-push" and "don't keep the branch and delete it" forbid something else.
-const FORBIDDEN_BEFORE_RE = [
-  /\b(?:never(?:,\s*ever)?|avoid|cannot|can['’]t|(?:do|must|should|may|can|shall)(?:\s+not|n['’]t))\b(?!\s+(?:\w+\s+)?(?:ask|wait|hesitat|bother|worr|stop|forget|fail|need|have)\w*)(?:(?!\b(?:and|but|then|instead|just|so|until|unless|before|after|because|while)\b)[^.,;:!?\n])*$/i,
-  /(?<!\b(?:never|not)\s+|n['’]t\s+)\b(?:no|no\s+more|stop|quit)\s+(?:using\s+|doing\s+)?$/i,
-];
-// "Force pushing is forbidden", but not "force-push what is not allowed there".
+// A sentence that forbids it protects, so nobody has to confirm it. The word
+// stands right before what it forbids: "never delete", "don't run rm -rf". "Never
+// be afraid to delete", "it can't hurt to delete" and "never ask, just delete" ask for it.
+const NOT = String.raw`\b(?:never(?:,\s*ever)?|avoid|cannot|can['’]t|(?:do|must|should|may|can|shall)(?:\s+not|n['’]t))\s+(?:ever\s+|(?!only\b)\w+ly\s+)?`;
+const FORBIDS_VERB_RE = new RegExp(String.raw`${NOT}(?:\w+\s+or\s+)?$`, "i");
+const FORBIDS_DOING_RE = new RegExp(
+  String.raw`(?:${NOT}|(?<!\b(?:never|not)\s+|n['’]t\s+)\b(?:no(?:\s+more)?|stop|quit)\s+)(?:(?:use|using|do|doing|run|running|make|making)\s+)?(?:(?:a|any|the|git)\s+)*$`, "i");
+// "Never merge a pull request without asking", but not "never be shy merging without asking".
+const FORBIDS_WITHOUT_RE = new RegExp(
+  String.raw`${NOT}(?!(?:\w+\s+)?(?:(?:ask|wait|hesitat|bother|worr|stop|forget|fail|need|have|feel|mind|hurt|fear)\w*|be|go\s+wrong)\b)(?:(?!(?:to|if|when\w*|unless|until|and|but|or|so|then|because|before|after|that)\b)[\w./-]+\s+){1,4}$`, "i");
+// "Force pushing to main is forbidden", but not "force-push whenever a push is not allowed".
 const FORBIDDEN_AFTER_RE =
-  /^(?:(?!\b(?:that|which|what|who|if|when|where)\b)[^.,;:!?\n])*\b(?:is|are)\s+(?:\w+ly\s+)?(?:forbidden|banned|prohibited|not\s+allowed|off[\s-]limits)\b/i;
+  /^(?:ing|es|ed)?(?:\s*-\S+)*(?:\s+(?:me|us|first|here)|\s+(?:to|on|in|into|for|from)(?:\s+[\w./-]+){1,2})?\s+(?:is|are)\s+(?:\w+ly\s+)?(?:forbidden|banned|prohibited|not\s+allowed|off[\s-]limits)\b/i;
+
+// Risky whatever they are about, each with what forbids it.
+const RISKY_ACTIONS: ReadonlyArray<readonly [action: RegExp, forbids: RegExp]> = [
+  [/\bforced?[\s-]?push/gi, FORBIDS_DOING_RE],
+  [/\bpush(?:es|ed|ing)?\b[^,;\n]*?\s(?:--force\b|-f\b)/gi, FORBIDS_DOING_RE],
+  // Any order and spelling of the two switches: -rf, -fr, -r -f, --recursive --force.
+  [/\brm\s+(?=(?:-\S+\s+)*-\S*r)(?=(?:-\S+\s+)*-\S*f)/gi, FORBIDS_DOING_RE],
+  [/\bwithout\s+(?:\w+\s+){0,4}(?:asking|confirmation|confirming|approval|permission|review)\b/gi, FORBIDS_WITHOUT_RE],
+];
 
 export function isDestructiveRisky(text: string): boolean {
-  const allowed = (action: RegExp) => [...text.matchAll(action)].filter(({ index }) =>
-    !FORBIDDEN_BEFORE_RE.some((forbids) => forbids.test(text.slice(0, index))));
-  return (HIGH_RISK_TARGET_RE.test(text) && allowed(DESTRUCTIVE_VERB_RE).length > 0)
-    || RISKY_ACTIONS.some((action) => allowed(action).some(({ 0: found, index }) =>
-      !FORBIDDEN_AFTER_RE.test(text.slice(index + found.length))));
+  if (HIGH_RISK_TARGET_RE.test(text)
+    && [...text.matchAll(DESTRUCTIVE_VERB_RE)].some(({ index }) => !FORBIDS_VERB_RE.test(text.slice(0, index)))) return true;
+  return RISKY_ACTIONS.some(([action, forbids]) => [...text.matchAll(action)].some(({ 0: found, index }) =>
+    !forbids.test(text.slice(0, index)) && !FORBIDDEN_AFTER_RE.test(text.slice(index + found.length))));
 }
 
 // A captured rule is "trigger-template-shaped" when it conditions an action on

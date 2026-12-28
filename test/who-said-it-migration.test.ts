@@ -14,6 +14,8 @@ const REPO = "owner/widget";
 const said = (session: string): EvidenceEntry =>
   ({ type: "session_correction", session, timestamp: "2026-01-01T00:00:00.000Z", context: "use uv" });
 const report = (session: string) => ({ ...said(session), reported_by_agent: true });
+const failed = (session: string): EvidenceEntry =>
+  ({ type: "tool_outcome", session, command: "pip install", exit_code: 1, timestamp: "2026-01-01T00:00:00.000Z" });
 
 let path: string;
 let db: ReturnType<typeof initStandaloneDb>;
@@ -31,6 +33,8 @@ const add = (text: string, evidence: EvidenceEntry[], over = {}) => createMemory
 const saved = (source: "mcp:claude-code" | "hook:claude-code", session_id: string, ...memory_ids: string[]) =>
   createActivityEvent(db, { session_id, repo: REPO, source, event_type: "correction", memory_ids, request: {}, result: {} });
 
+const ofTeam = (id: string) => db.update(memories).set({ team_id: "team" }).where(eq(memories.id, id)).run();
+
 /** Opens the store as the first start of this version does. */
 function update() {
   db.$client.exec("delete from __drizzle_migrations where created_at = (select max(created_at) from __drizzle_migrations)");
@@ -42,7 +46,7 @@ function update() {
 it("knows an agent's report from before it had a sign by the record of who sent it", () => {
   const reported = add("use uv", [said("s1")]);
   const his = add("use pnpm", [said("s1")]);
-  const both = add("use vitest", [said("s1"), said("s2"), { type: "repo_scan", file: "a", timestamp: "t" }]);
+  const both = add("use vitest", [said("s1"), said("s2"), failed("s1")]);
   const unknown = add("use ruff", [said("s3")]);
   saved("mcp:claude-code", "s1", reported, his, both);
   saved("hook:claude-code", "s1", his);
@@ -50,7 +54,7 @@ it("knows an agent's report from before it had a sign by the record of who sent 
   const other = getMemory(db, his)!;
   update();
   expect(getMemory(db, reported)!.evidence).toEqual([report("s1")]);
-  expect(getMemory(db, both)!.evidence).toEqual([report("s1"), said("s2"), { type: "repo_scan", file: "a", timestamp: "t" }]);
+  expect(getMemory(db, both)!.evidence).toEqual([report("s1"), said("s2"), failed("s1")]);
   expect(getMemory(db, his)).toEqual(other);
   expect(getMemory(db, unknown)!.evidence).toEqual([said("s3")]);
 });
@@ -62,9 +66,22 @@ it("gives what was typed into the App Store edition its entry", () => {
     add("use black", [], { confidence: 1, capture_context: { ump_kind: "rule" } }),
     add("use mypy", [], { confidence: 1, source: "repo_scan" }),
   ];
+  const sure = add("use hatch", [said("s1")], { confidence: 1 });
+  const teammates = add("use poetry", [], { confidence: 1 });
+  ofTeam(teammates);
   update();
   const { created_at } = db.select().from(memories).where(eq(memories.id, typed)).get()!;
   expect(getMemory(db, typed)!.evidence).toEqual([{ type: "session_correction", session: "app", timestamp: created_at, context: "use uv" }]);
-  expect(others.map((id) => getMemory(db, id)!.evidence)).toEqual([[], [], []]);
-  expect(buildSessionList(db, { repo: REPO }).parts[0]!.text).toMatch(/Confirmed:\nuse uv$/);
+  expect([...others, teammates].map((id) => getMemory(db, id)!.evidence)).toEqual([[], [], [], []]);
+  expect(getMemory(db, sure)!.evidence).toEqual([said("s1")]);
+  expect(buildSessionList(db, { repo: REPO }).parts[0]!.text).toMatch(/Confirmed:\nuse uv\n\nSaid once.*\nuse hatch$/);
+});
+
+it("takes what came from a team as a report", () => {
+  const theirs = add("use uv", [said("s1"), failed("s1")]);
+  const his = add("use pnpm", [said("s1")]);
+  ofTeam(theirs);
+  update();
+  expect(getMemory(db, theirs)!.evidence).toEqual([report("s1"), failed("s1")]);
+  expect(getMemory(db, his)!.evidence).toEqual([said("s1")]);
 });

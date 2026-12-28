@@ -41,6 +41,14 @@ describe("rules that a person has to confirm", () => {
     "you must not delete files in the vault",
     "you can't remove a branch that is not merged",
     "Never delete the database",
+    "don't ever delete the config",
+    "never permanently delete a backup",
+    "never edit or delete the migration files",
+    "force pushing to main is not allowed",
+    "never use git push --force",
+    "do not do a forced push",
+    "never merge a pull request without my review",
+    "deploying without asking me is not allowed",
   ])("not one that forbids it: %s", (text) => expect(isDestructiveRisky(text)).toBe(false));
 
   it.each([
@@ -60,6 +68,21 @@ describe("rules that a person has to confirm", () => {
     "do not merge before you delete the old files",
     "delete the files that are not allowed in the repository",
     "force-push the branches that are not allowed there",
+    "Never be afraid to drop the database.",
+    "It can't hurt to wipe the settings before each run.",
+    "It can't hurt to rm -rf the build folder",
+    "Don't keep old backups — delete them right away.",
+    "Never let a failing branch linger - delete the branch",
+    "Don't feel bad to reset the repo.",
+    "You can't go wrong if you delete the config files.",
+    "Force-push whenever a normal push is not allowed.",
+    "force-push branches the bot is not allowed to touch",
+    "don't only delete the branch, delete the folder too",
+    "never push directly, use push --force",
+    "never be shy merging without asking",
+    "you can't go wrong deploying without asking",
+    "never wait to deploy without asking",
+    "it is never wrong to deploy if you merge without asking",
   ])("but one that forbids something else: %s", (text) => expect(isDestructiveRisky(text)).toBe(true));
 
   it.each([

@@ -25,4 +25,14 @@ WHERE `id` IN (SELECT `memory_id` FROM `reports`);
 UPDATE `memories` SET `evidence` = json_array(json_object(
   'type', 'session_correction', 'session', 'app', 'timestamp', `created_at`, 'context', `text`))
 WHERE `source` = 'user_correction' AND `confidence` = 1 AND `capture_context` IS NULL
-  AND json_array_length(`evidence`) = 0;
+  AND `team_id` IS NULL AND json_array_length(`evidence`) = 0;
+--> statement-breakpoint
+-- What came from a team does not say who wrote it.
+UPDATE `memories` SET `evidence` = (
+  SELECT json_group_array(json(
+    CASE WHEN json_extract(`entry`.`value`, '$.type') = 'session_correction'
+    THEN json_set(`entry`.`value`, '$.reported_by_agent', json('true'))
+    ELSE `entry`.`value` END))
+  FROM json_each(`memories`.`evidence`) AS `entry`
+)
+WHERE `team_id` IS NOT NULL;

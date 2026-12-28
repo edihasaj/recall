@@ -191,9 +191,10 @@ export async function pullMemories(
             text: remote.text,
             status: remote.status,
             confidence: remote.confidence,
-            evidence: pulledEvidence(remote.evidence, remote.text === localMem.text
+            // What he rejected here is not his word any more, also when another computer still has it.
+            evidence: pulledEvidence(remote.evidence, remote.text === localMem.text && localMem.status !== "rejected"
               ? localMem.evidence as EvidenceEntry[]
-              : []),
+              : asReports(localMem.evidence as EvidenceEntry[])),
             updated_at: remote.updated_at,
             team_id: config.team_id,
           })

@@ -16,8 +16,9 @@
   Run `recall setup` again after the update, because a long list comes from several
   hooks.
 - A rule that asks for a forced push, for `rm -rf` or for acting without asking now
-  waits for your confirmation, like other destructive rules. A rule that forbids any of
-  them, for example "never delete the .env file", no longer does: it protects.
+  waits for your confirmation, like other destructive rules. A rule that plainly forbids
+  one of them, for example "never delete the .env file", no longer does: it protects.
+- `rollback` over MCP refuses an audit entry of another memory.
 - `recall correct` outside a terminal and the local `/correct` route now save a report of
   a program, not your own words. Both still learn as before.
 - Recall now works with a model of your own. Set a server that speaks the

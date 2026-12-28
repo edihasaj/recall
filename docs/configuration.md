@@ -40,9 +40,9 @@ Only your own words do:
 | --- | --- |
 | You said it in two sessions, or confirmed it | Under `Confirmed:`, also when no message matched it for 90 days |
 | You said it once | Under the second heading, for 60 days. One that became active because it helped or because an agent reported it too stays until it was not used for 90 days. A repeat or a confirmation by you moves it up |
-| You said it once, but it is risky or its scope is unclear | Only once you confirm it. Risky is a sentence that asks to delete, remove or reset files, settings, branches and the like, that asks for a forced push, for `rm -rf` or for acting without asking, or that is written as "when the user says X, do Y". A sentence that forbids it is not |
-| An agent or another program reported it: over MCP, the memory protocol or the local HTTP service, or with `recall correct` outside a terminal | Only once you say it in a message or confirm it |
-| An agent changed your words or where they hold, or read your message for Recall because no model is set up | The same |
+| You said it once, but it is risky or its scope is unclear | Only once you confirm it. Risky is a sentence that asks to delete, remove or reset files, settings, branches and the like, that asks for a forced push, for `rm -rf` or for acting without asking, or that is written as "when the user says X, do Y". A sentence that plainly forbids it, such as "never delete the .env file", is not |
+| An agent or another program reported it: over MCP, the memory protocol or the local route `/correct`, or with `recall correct` outside a terminal | Only once you say it in a message or confirm it |
+| An agent changed your words or where they hold while it worked through Recall's queue, or read your message there because no model is set up | The same |
 | It came from your team, or from another computer of yours | The same |
 | Recall found it in the files of the project, in a review or after a failed command | Only once you confirm it |
 | A command that nobody followed, so that Recall stopped giving it | No |
@@ -53,8 +53,8 @@ your words. When Recall merges two entries that say the same and an agent report
 of them, yours keeps its words and holds where it held. An agent's report from before
 this version is known as one when the agent named no session, or when the activity of the
 last weeks still says who sent it. A confirmation counts as yours when an agent passes it
-on with the MCP tool `confirm`, or with `recall confirm`. When an agent brings back a rule
-that you rejected, it is a report. What an agent reported and what Recall found by itself
+on with the MCP tool `confirm`, or with `recall confirm`. When an agent or your team
+brings back a rule that you rejected, it is a report. What an agent reported and what Recall found by itself
 still comes with a message that matches it, and in the answer to a query. In the Mac App
 Store edition, what you type into the app counts as confirmed. All this tells your words
 from an agent's report. It is no lock: a program that pretends to be you on your own

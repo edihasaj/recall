@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { initStandaloneDb } from "../src/db/client.js";
 import { buildSessionList } from "../src/compiler/session-list.js";
-import { createMemory, getMemory } from "../src/models/memory.js";
+import { createMemory, getMemory, rejectMemory } from "../src/models/memory.js";
 import { pullMemories } from "../src/sync/client.js";
 import type { EvidenceEntry } from "../src/types.js";
 
@@ -72,6 +72,14 @@ describe("a memory that comes from the team", () => {
     }
     await pull({ origin_id: "without-any" });
     expect(getMemory(db, "without-any")!.evidence).toEqual([]);
+  });
+
+  it("does not give back what he rejected here", async () => {
+    const id = add([said("one"), said("two")]);
+    rejectMemory(db, id, "user");
+    await pull({ origin_id: id, evidence: [said("one"), said("two")] });
+    expect(getMemory(db, id)!.status).toBe("active");
+    expect(listText()).toBe("");
   });
 
   it("takes it off when somebody else changed the words", async () => {

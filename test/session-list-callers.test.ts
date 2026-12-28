@@ -14,7 +14,8 @@ import { handleCaptureRoutes } from "../src/daemon/routes/capture.js";
 import { handleSystemRoutes, type SystemRouteDeps } from "../src/daemon/routes/system.js";
 import { insertTaskIdempotent } from "../src/maintenance/tasks.js";
 import { handleRecallMcpHttpRequest } from "../src/mcp/http.js";
-import { createMemory, getMemory, queryMemories, rejectMemory } from "../src/models/memory.js";
+import { getAuditTrail, rollbackMemory } from "../src/audit/trail.js";
+import { confirmMemory, createMemory, getMemory, queryMemories, rejectMemory } from "../src/models/memory.js";
 
 const REPO = "owner/widget";
 const distribution = process.env.RECALL_DISTRIBUTION;
@@ -72,6 +73,25 @@ describe("who puts a memory on the list", () => {
     await call("reactivate", { memory_id: id });
     expect(getMemory(db, id)).toMatchObject({ status: "candidate", evidence: [{ reported_by_agent: true }] });
     expect(listText()).toBe("");
+  });
+
+  it("nor the one that takes a memory back to what it was, and never to another one", async () => {
+    const add = (text: string) => createMemory(db, {
+      type: "rule", text, scope: "repo", repo: REPO, source: "user_correction", confidence: 0.5, dedupe: false,
+      evidence: [{ type: "session_correction", session: "s1", timestamp: "2026-01-01T00:00:00.000Z", context: text }],
+    });
+    const [id, other] = [add("use uv"), add("use pnpm")];
+    confirmMemory(db, id!);
+    rejectMemory(db, id!, "user");
+    const [rejection] = getAuditTrail(db, id!).filter(({ action }) => action === "rejected");
+    expect(await call("rollback", { memory_id: other, audit_entry_id: rejection!.id })).toContain("failed");
+    expect(getMemory(db, other!)!.text).toBe("use pnpm");
+    expect(await call("rollback", { memory_id: id, audit_entry_id: rejection!.id })).toContain("successfully");
+    expect(getMemory(db, id!)).toMatchObject({ status: "active", evidence: [{ reported_by_agent: true }, { reported_by_agent: true }] });
+    expect(listText()).not.toContain("use uv");
+    // The user himself gets it back as it was.
+    expect(rollbackMemory(db, id!, rejection!.id, "cli")).toBe(true);
+    expect(listText()).toMatch(/Confirmed:\nuse uv/);
   });
 
   it("not the tool that an agent finishes a task with", async () => {
