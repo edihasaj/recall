@@ -114,6 +114,26 @@ describe("session list reminder", () => {
     expect(result.injection!.text.split(SESSION_LIST_REMINDER)).toHaveLength(2);
   });
 
+  it("does not give a memory of the list once more as a match", async () => {
+    const db = freshDb();
+    addActive(db, "Never mention internal verification infrastructure in a PR review.");
+    const ask = (session_id: string) => handlePromptHook(
+      { text: "let's do a review of the PR, please check internal verification infrastructure", session_id, repo: "owner/widget", agent: "claude-code" }, { db });
+    await startSession(db);
+    expect((await ask("s1")).injection?.text).toBe(SESSION_LIST_REMINDER);
+    // It would match in a session without a list.
+    expect((await ask("no-list")).injection?.text).toContain("internal verification infrastructure");
+  });
+
+  it("does not remind a message that a program wrote", async () => {
+    const db = freshDb();
+    addActive(db, "use spaces for indentation");
+    await startSession(db);
+    const result = await handlePromptHook(
+      { text: "<task-notification>The build is done.</task-notification>", session_id: "s1", repo: "owner/widget", agent: "claude-code" }, { db });
+    expect(result.injection).toBeUndefined();
+  });
+
   it("reminds for Codex sessions too", async () => {
     const db = freshDb();
     addActive(db, "use spaces for indentation");

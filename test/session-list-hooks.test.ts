@@ -31,7 +31,11 @@ beforeEach(() => {
   delete process.env.RECALL_HOOK_INJECT_CONTEXT;
   delete process.env.RECALL_SESSION_LIST;
 });
-afterEach(() => { closeDb(); delete process.env.RECALL_SESSION_LIST; });
+afterEach(() => {
+  closeDb();
+  delete process.env.RECALL_SESSION_LIST;
+  delete process.env.RECALL_HOOK_INJECT_CONTEXT;
+});
 
 describe("session list hooks", () => {
   it("session-start gives part 1 and writes down that it was given", async () => {
@@ -72,6 +76,24 @@ describe("session list hooks", () => {
       { session_id: "s1", agent: "claude-code", repo: "owner/widget", part: 3 }, { db });
     expect(result.text).toBeUndefined();
     expect(result.memory_ids).toBeUndefined();
+  });
+
+  it("gives the first part only with the start of the session", async () => {
+    const db = freshDb();
+    addActive(db, "first rule");
+    const result = await handleSessionListHook(
+      { session_id: "s1", agent: "claude-code", repo: "owner/widget", part: 1 }, { db });
+    expect(result.text).toBeUndefined();
+    expect(memoriesGivenInSession(db, "s1").size).toBe(0);
+  });
+
+  it("gives no part at all when the hooks shall give nothing", async () => {
+    const db = freshDb();
+    for (let i = 0; i < 120; i += 1) addActive(db, `rule ${i} ${"word ".repeat(30)}`);
+    process.env.RECALL_HOOK_INJECT_CONTEXT = "false";
+    const at = { session_id: "s1", agent: "claude-code", repo: "owner/widget" };
+    expect((await handleSessionStartHook(at, { db })).injection).toBeUndefined();
+    expect((await handleSessionListHook({ ...at, part: 2 }, { db })).text).toBeUndefined();
   });
 
   it("resume gives nothing when the list was already given in the session", async () => {

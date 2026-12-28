@@ -50,7 +50,10 @@ describe("standing on the list", () => {
   it("costs one entry for each part", async () => {
     for (let i = 0; i < 40; i += 1) add(`rule number ${i}`, 0.9);
     await handleSessionStartHook({ ...at, session_id: "s1" }, { db });
-    const entries = db.select().from(activityEvents).all().filter(({ request }) => JSON.stringify(request).includes("session_list_delivered"));
+    const named = (name: string) => db.select().from(activityEvents).all().filter(({ request }) => JSON.stringify(request).includes(name));
+    // What Recall picked for a session is written down under another name. The list was not picked.
+    expect(named("memory_emitted")).toEqual([]);
+    const entries = named("session_list_delivered");
     expect(entries).toHaveLength(1);
     expect(entries[0]!.memory_ids).toHaveLength(40);
   });

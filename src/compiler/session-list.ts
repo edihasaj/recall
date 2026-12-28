@@ -2,7 +2,7 @@ import type { RecallDb } from "../db/client.js";
 import type { MemoryItem } from "../types.js";
 import { queryMemories } from "../models/memory.js";
 import { hasNonDurableProvenance } from "../capture/provenance.js";
-import { isHighRiskRule, isTriggerTemplateRule } from "../capture/correction.js";
+import { isHighRiskRule } from "../capture/correction.js";
 import { memoryRepoAliases } from "../repo/aliases.js";
 import { getRepoQualityProfile } from "../repo/quality.js";
 import { CONFIDENCE_EPSILON } from "./context-query.js";
@@ -77,32 +77,30 @@ export function buildSessionList(
 }
 
 function selectConfirmed(db: RecallDb, repo: string, sessionId?: string): MemoryItem[] {
-  const repoActive = memoryRepoAliases(db, repo).flatMap((alias) =>
-    queryMemories(db, { repo: alias, status: "active", auto_inject: true }));
-  const globalActive = queryMemories(db, {
-    scope: "global", status: "active", auto_inject: true,
-  });
   const threshold = getRepoQualityProfile(db, repo).compile_confidence_threshold;
-  return oldestFirst(
-    filterSessionScoped(
-      dedupeById([...repoActive, ...globalActive]).filter((m) => !hasNonDurableProvenance(m)),
-      sessionId,
-    ).filter((m) => m.confidence + CONFIDENCE_EPSILON >= threshold),
-  );
+  return memoriesHere(db, repo, "active", sessionId)
+    .filter((m) => m.confidence + CONFIDENCE_EPSILON >= threshold);
 }
 
 function selectWaiting(db: RecallDb, repo: string, sessionId?: string): MemoryItem[] {
-  const repoCandidates = memoryRepoAliases(db, repo).flatMap((alias) =>
-    queryMemories(db, { repo: alias, status: "candidate", auto_inject: true }));
-  const globalCandidates = queryMemories(db, {
-    scope: "global", status: "candidate", auto_inject: true,
-  });
-  const eligible = dedupeById([...repoCandidates, ...globalCandidates])
+  return memoriesHere(db, repo, "candidate", sessionId)
     .filter((m) => m.source === "user_correction")
     .filter((m) => !isHighRiskRule(m.text))
-    .filter((m) => !isTriggerTemplateRule(m.text))
     .filter((m) => m.capture_context?.scope_unresolved !== true);
-  return oldestFirst(filterSessionScoped(eligible, sessionId));
+}
+
+/** What holds in this project, everywhere, or in this session. Not what no person said, or what was meant for one task. */
+function memoriesHere(
+  db: RecallDb,
+  repo: string,
+  status: "active" | "candidate",
+  sessionId?: string,
+): MemoryItem[] {
+  const ofProject = memoryRepoAliases(db, repo).flatMap((alias) =>
+    queryMemories(db, { repo: alias, status, auto_inject: true }));
+  const everywhere = queryMemories(db, { scope: "global", status, auto_inject: true });
+  const lasting = dedupeById([...ofProject, ...everywhere]).filter((m) => !hasNonDurableProvenance(m));
+  return oldestFirst(filterSessionScoped(lasting, sessionId));
 }
 
 function packSessionList(

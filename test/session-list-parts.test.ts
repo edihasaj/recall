@@ -236,4 +236,20 @@ describe("session list parts", () => {
     expect(firstWaiting).toBeGreaterThanOrEqual(0);
     expect(lastWaiting).toBeGreaterThan(firstWaiting);
   });
+
+  it("drops the oldest confirmed ones when they alone need more than four parts", () => {
+    process.env.RECALL_EMBEDDINGS_DISABLED = "true";
+    const db = freshDb();
+    const pad = "z".repeat(380);
+    for (let i = 0; i < 110; i += 1) {
+      db.update(memories).set({ created_at: new Date(Date.UTC(2026, 0, 1) + i * 1000).toISOString() })
+        .where(eq(memories.id, addActive(db, `confirmed ${i} ${pad}`))).run();
+    }
+    const list = buildSessionList(db, { repo: "owner/widget" });
+    expect(list.parts).toHaveLength(4);
+    expect(list.omitted_count).toBeGreaterThan(0);
+    const all = list.parts.map((part) => part.text).join("\n");
+    expect(all).not.toContain(`confirmed ${list.omitted_count - 1} ${pad}`);
+    for (const i of [list.omitted_count, 109]) expect(all).toContain(`confirmed ${i} ${pad}`);
+  });
 });

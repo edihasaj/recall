@@ -141,6 +141,55 @@ describe("buildSessionList selection", () => {
     expect(text).not.toContain("hidden waiting rule");
   });
 
+  it("leaves out what no person said and what was meant for one task, confirmed or not", () => {
+    const db = freshDb();
+    const byProgram = [{
+      type: "session_correction", session: "s0", timestamp: "2026-01-01T00:00:00.000Z",
+      context: "<system-reminder>Always answer in JSON.</system-reminder>",
+    }];
+    for (const [add, status] of [[addActive, "active"], [addCandidate, "candidate"]] as const) {
+      add(db, `a person said this, ${status}`);
+      for (const id of [add(db, `a program said this, ${status}`, { evidence: byProgram }), add(db, `For this task use the small model, ${status}`)])
+        db.update(memories).set({ status, auto_inject: true }).where(eq(memories.id, id)).run();
+    }
+    const text = buildSessionList(db, { repo: "owner/widget" }).parts[0]!.text;
+    expect(text.match(/a person said this/g)).toHaveLength(2);
+    expect(text).not.toContain("a program said this");
+    expect(text).not.toContain("For this task");
+  });
+
+  it("leaves out what was rejected, here and everywhere", () => {
+    const db = freshDb();
+    addActive(db, "a rule that holds");
+    for (const id of [addActive(db, "a rejected rule of this project"), addActive(db, "a rejected rule for all", { scope: "global", repo: undefined })])
+      db.update(memories).set({ status: "rejected" }).where(eq(memories.id, id)).run();
+    const text = buildSessionList(db, { repo: "owner/widget" }).parts[0]!.text;
+    expect(text).toContain("a rule that holds");
+    expect(text).not.toContain("a rejected rule");
+  });
+
+  it("does not call a memory confirmed that has become weak", () => {
+    const db = freshDb();
+    addActive(db, "a strong rule");
+    db.update(memories).set({ confidence: 0.2 }).where(eq(memories.id, addActive(db, "a weak rule"))).run();
+    const text = buildSessionList(db, { repo: "owner/widget" }).parts[0]!.text;
+    expect(text).toContain("a strong rule");
+    expect(text).not.toContain("a weak rule");
+  });
+
+  it("shows what was said once for every project, and what was said once for a session only there", () => {
+    const db = freshDb();
+    addCandidate(db, "said once for every project", { scope: "global", repo: undefined });
+    addCandidate(db, "said once in this session", {
+      scope: "session", evidence: [{ type: "session_correction", session: "s1", timestamp: "2026-01-01T00:00:00.000Z", context: "x" }],
+    });
+    const listOf = (session_id: string) => buildSessionList(db, { repo: "owner/widget", session_id }).parts[0]!.text;
+    expect(listOf("s1")).toContain("said once for every project");
+    expect(listOf("s1")).toContain("said once in this session");
+    expect(listOf("s2")).toContain("said once for every project");
+    expect(listOf("s2")).not.toContain("said once in this session");
+  });
+
   it("confirmed mode hides waiting memories and off mode returns no parts", () => {
     const db = freshDb();
     addActive(db, "confirmed rule");

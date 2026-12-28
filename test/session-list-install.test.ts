@@ -89,6 +89,21 @@ describe("session list hook installation", () => {
     expect(sessionListNotes[0]).toContain("recall setup");
   });
 
+  it("doctor says the same about older hooks of Codex, and nothing about new ones", () => {
+    const home = tempHome();
+    const codexHome = join(home, ".codex");
+    mkdirSync(codexHome, { recursive: true });
+    writeFileSync(join(codexHome, "config.toml"), "[features]\nhooks = true\n");
+    const hooksPath = join(codexHome, "hooks.json");
+    writeCodexHooksJson(hooksPath, codexOptions as never);
+    const notes = () => inspectAgentInstalls(home).filter((e) => e.agent === "codex").flatMap((e) => e.notes)
+      .filter((n) => n.includes("predate the session list"));
+    expect(notes()).toEqual([]);
+    writeFileSync(hooksPath, readFileSync(hooksPath, "utf-8").replaceAll("session-list", "another-hook"));
+    expect(notes()).toHaveLength(1);
+    expect(notes()[0]).toContain("recall setup");
+  });
+
   it("doctor stays quiet about the session list after a fresh install", () => {
     const home = tempHome();
     installClaudeCodeHooks({ ...claudeOptions, configPath: join(home, ".claude", "settings.json") });
