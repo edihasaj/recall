@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { eq } from "drizzle-orm";
 import { closeDb, initStandaloneDb } from "../src/db/client.js";
 import { memories } from "../src/db/schema.js";
-import { buildSessionList } from "../src/compiler/session-list.js";
+import { buildSessionList, sessionListGroup } from "../src/compiler/session-list.js";
 import { isUsersOwn } from "../src/capture/provenance.js";
 import { confirmMemory, createMemory, getMemory, queryMemories, reactivateMemory, rejectMemory } from "../src/models/memory.js";
 import { captureCorrectionFallback } from "../src/mcp/fallback.js";
@@ -13,7 +13,7 @@ import { claimTask, enqueueExtractRulesFromPrompt, getTask, insertTaskIdempotent
 import { planDedupeExact } from "../src/maintenance/cleanup.js";
 import { planGlobalizeCrossRepo } from "../src/maintenance/cleanup-promotion.js";
 import { makeRecallBackend } from "../src/ump/backend.js";
-import type { ActivitySource, EvidenceEntry } from "../src/types.js";
+import type { ActivitySource, EvidenceEntry, MemoryItem } from "../src/types.js";
 
 type Db = ReturnType<typeof initStandaloneDb>;
 const REPO = "owner/widget";
@@ -106,6 +106,25 @@ describe("only the user's own words stand on the list", () => {
     rejectMemory(db, id, "user");
     expect(reactivateMemory(db, id, entry({ session: "mcp", reported_by_agent: true }))).toBe(true);
     expect(listText(db)).not.toContain("uv");
+  });
+});
+
+describe("where a memory stands", () => {
+  const group = (over: Partial<MemoryItem>) => {
+    const db = freshDb();
+    return sessionListGroup({ ...getMemory(db, add(db, [entry()]))!, ...over }, 0.4);
+  };
+
+  it.each([
+    ["waiting", { status: "candidate", auto_inject: true }],
+    ["confirmed", { status: "active", auto_inject: true }],
+    ["confirmed", { status: "active", auto_inject: false }],
+    [null, { status: "candidate", auto_inject: false }],
+    [null, { status: "rejected", auto_inject: true }],
+    [null, { status: "active", auto_inject: false, type: "command" }],
+    [null, { status: "active", auto_inject: true, confidence: 0.3 }],
+  ] as const)("%s: %j", (expected, over) => {
+    expect(group(over)).toBe(expected);
   });
 });
 
