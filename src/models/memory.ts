@@ -5,7 +5,6 @@ import {
   hasNonDurableProvenance,
   isGeneratedCaptureContext,
   isUmpSourceRecord,
-  isUserWritten,
 } from "../capture/provenance.js";
 import { isAgentAuthoredPrompt } from "../capture/agent-authored.js";
 import type { RecallDb } from "../db/client.js";
@@ -224,8 +223,8 @@ export function reactivateMemory(
       status: "candidate",
       confidence: CONFIDENCE.TRANSIENT_MAX + 0.05,
       dedupe_key: dedupeKey,
-      // The user took his word back. Only he can give it again.
-      evidence: [...(isUserWritten(evidence) ? mem.evidence : asReports(mem.evidence)), evidence] as any,
+      // What the user said before he rejected it is not his word any more.
+      evidence: [...asReports(mem.evidence), evidence] as any,
       updated_at: now,
     })
     .where(eq(memories.id, id))

@@ -17,12 +17,9 @@ import type { ApplyOutcome } from "./appliers-types.js";
 
 type Wording = Pick<MemoryItem, "text" | "scope" | "path_scope">;
 
-/** What a memory says and where it holds, and whose word that is. An agent's change makes it a report. */
+/** What a memory says and where it holds from now on. After an agent's change it is a report. */
 function reworded(before: MemoryItem, next: Wording, byAgent: boolean): Wording & { evidence?: any } {
-  const isChanged = next.text !== before.text
-    || next.scope !== before.scope
-    || next.path_scope !== before.path_scope;
-  return byAgent && isChanged ? { ...next, evidence: asReports(before.evidence) } : next;
+  return byAgent ? { ...next, evidence: asReports(before.evidence) } : next;
 }
 
 export function applyRefineCandidate(
