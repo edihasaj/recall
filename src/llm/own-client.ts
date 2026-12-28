@@ -59,8 +59,14 @@ export async function callOwn(
   }
   if (!response.ok) throw ownStatusError(response.status);
   const payload = await readOwnJson(response);
+  const choice = payload.choices?.[0];
+  const said = choice?.message?.content ?? "";
+  // Cut off in the middle of what the model thought, a draft would look like the answer.
+  if (input.json_output && choice?.finish_reason === "length" && !isJson(said)) {
+    throw new LlmRequestError("Own model answer was cut off at its token limit.");
+  }
   // Many local servers hand over what the model thought together with the answer.
-  const text = ownAnswerText(payload.choices?.[0]?.message?.content ?? "", input.json_output === true);
+  const text = ownAnswerText(said, input.json_output === true);
   const prompt_tokens = payload.usage?.prompt_tokens ?? 0;
   const completion_tokens = payload.usage?.completion_tokens ?? 0;
   return {
@@ -78,7 +84,7 @@ export async function callOwn(
 }
 
 interface OwnChatPayload {
-  choices?: Array<{ message?: { content?: string } }>;
+  choices?: Array<{ message?: { content?: string }; finish_reason?: string }>;
   usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number };
 }
 
@@ -143,23 +149,36 @@ export function ownAnswerText(content: string, jsonOutput = false): string {
   return content.trim();
 }
 
-/** Cuts off one thought after the other. A saved rule can quote the mark, so one inside the JSON ends no thought. */
+/** The JSON behind the thoughts. A saved rule can quote the mark, so one inside the JSON ends no thought. */
 function ownJsonAnswer(content: string): string {
   let answer = content.trim();
   for (;;) {
+    const json = jsonIn(answer);
     const closing = answer.indexOf(CLOSING_MARK);
-    if (closing < 0 || onlyJsonHoldsTheMark(answer)) return answer;
+    if (closing < 0 || (json && !answer.replace(json, "").includes(CLOSING_MARK))) return json ?? answer;
     answer = answer.slice(closing + CLOSING_MARK.length).trim();
   }
 }
 
-/** The JSON is what the readers take: from the first { to the last }, whatever stands around it. */
-function onlyJsonHoldsTheMark(answer: string): boolean {
-  const start = answer.indexOf("{");
-  const end = answer.lastIndexOf("}") + 1;
-  if (answer.slice(0, start).includes(CLOSING_MARK) || answer.slice(end).includes(CLOSING_MARK)) return false;
+/** The JSON of a text, whatever the model wrote around it. Of two objects nobody can say which one is meant. */
+function jsonIn(text: string): string | null {
+  if (isJson(text)) return text;
+  const first = firstObject(text);
+  return first && !firstObject(first.behind) ? first.json : null;
+}
+
+function firstObject(text: string): { json: string; behind: string } | null {
+  const start = text.indexOf("{");
+  for (let end = text.lastIndexOf("}"); end > start && start >= 0; end = text.lastIndexOf("}", end - 1)) {
+    const json = text.slice(start, end + 1);
+    if (isJson(json)) return { json, behind: text.slice(end + 1) };
+  }
+  return null;
+}
+
+function isJson(text: string): boolean {
   try {
-    JSON.parse(answer.slice(start, end));
+    JSON.parse(text);
     return true;
   } catch {
     return false;
