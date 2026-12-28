@@ -6,7 +6,7 @@
   OpenAI chat format (Ollama, LM Studio, vLLM, SGLang, llama.cpp) with
   `recall maintenance credentials set own --url http://127.0.0.1:11434/v1 --model my-model`
   or `RECALL_OWN_LLM_URL` / `RECALL_OWN_LLM_MODEL`. It is tried first, costs 0,
-  and capture sends every user message to it without the signal-word pre-screen.
+  and capture sends what you type to it without the signal-word pre-screen.
   With a server on your own computer or network, nothing leaves it. Plain `http`
   is allowed only for this computer or a private network. Optional `RECALL_OWN_LLM_BODY`
   and `RECALL_OWN_LLM_ANSWER_START` settings cover models that think first.

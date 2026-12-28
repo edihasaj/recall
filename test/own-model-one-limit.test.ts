@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { closeDb } from "../src/db/client.js";
 import { callLlm, LlmUnavailableError } from "../src/llm/client.js";
+import { checkOwnLlmServer } from "../src/llm/own-client.js";
 import { clearOwnEnv, freshOwnStore, keepEnv, useOwnEnv } from "./helpers/own-server.js";
 
 // No name is really looked up here, and nothing is really sent.
@@ -30,6 +31,11 @@ describe("a call to the own model", () => {
     lookup.mockImplementation(() => new Promise(() => {}));
     await expect(call(100)).rejects.toBeInstanceOf(LlmUnavailableError);
     expect(send).not.toHaveBeenCalled();
+  });
+
+  it("does not keep the doctor waiting either", async () => {
+    lookup.mockImplementation(() => new Promise(() => {}));
+    await expect(checkOwnLlmServer(50)).resolves.toBe("unreachable");
   });
 
   it("looks the name up before each request, and has one limit for all of them", async () => {

@@ -126,36 +126,60 @@ async function readOwnJson(response: Response): Promise<OwnChatPayload> {
   }
 }
 
+const CLOSING_MARK = "</think>";
+
 /**
  * Some chat templates put the opening think mark into the prompt, so the answer
  * holds only the closing one. Cut up to the last closing mark then. A closing
  * mark that sits inside prose after an opening mark is left alone.
  */
 export function ownAnswerText(content: string, jsonOutput = false): string {
-  const closing = content.lastIndexOf("</think>");
-  if (jsonOutput && closing >= 0) {
-    return content.slice(closing + "</think>".length).trim();
-  }
+  if (jsonOutput) return ownJsonAnswer(content);
+  const closing = content.lastIndexOf(CLOSING_MARK);
   const opening = content.indexOf("<think>");
   if (closing >= 0 && (opening < 0 || content.trimStart().startsWith("<think>"))) {
-    return content.slice(closing + "</think>".length).trim();
+    return content.slice(closing + CLOSING_MARK.length).trim();
   }
   return content.trim();
+}
+
+/** Cuts off one thought after the other. A saved rule can quote the mark, so one inside the JSON ends no thought. */
+function ownJsonAnswer(content: string): string {
+  let answer = content.trim();
+  for (;;) {
+    const closing = answer.indexOf(CLOSING_MARK);
+    if (closing < 0 || onlyJsonHoldsTheMark(answer)) return answer;
+    answer = answer.slice(closing + CLOSING_MARK.length).trim();
+  }
+}
+
+/** The JSON is what the readers take: from the first { to the last }, whatever stands around it. */
+function onlyJsonHoldsTheMark(answer: string): boolean {
+  const start = answer.indexOf("{");
+  const end = answer.lastIndexOf("}") + 1;
+  if (answer.slice(0, start).includes(CLOSING_MARK) || answer.slice(end).includes(CLOSING_MARK)) return false;
+  try {
+    JSON.parse(answer.slice(start, end));
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /**
  * A short look at the own server: it lists its models, it answered but does not
  * list them (404 on /models is still a server), it refused the key, or nobody is there.
  */
-export async function checkOwnLlmServer(): Promise<"ok" | "answered" | "refused" | "unreachable"> {
+export async function checkOwnLlmServer(timeoutMs = 2_000): Promise<"ok" | "answered" | "refused" | "unreachable"> {
   const config = getProviderConfig("own");
   if (!config || config.provider !== "own") return "unreachable";
   try {
-    await assertOwnLlmUrlAllowed(config.url);
+    const signal = AbortSignal.timeout(timeoutMs);
+    await assertOwnLlmUrlAllowed(config.url, undefined, signal);
     const response = await fetch(`${config.url}/models`, {
       method: "GET",
       redirect: "error",
-      signal: AbortSignal.timeout(2_000),
+      signal,
       headers: config.key ? { Authorization: `Bearer ${config.key}` } : {},
     });
     if (response.status === 401 || response.status === 403) return "refused";

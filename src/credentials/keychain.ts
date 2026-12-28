@@ -203,10 +203,22 @@ function readKeychainEntry(account: string): KeychainRead {
   } catch (err) {
     // `security` ends with 44 when there is no such item. After any other failure,
     // such as a locked Keychain, nobody knows what is in it.
-    const { status, code } = (err ?? {}) as { status?: unknown; code?: unknown };
-    if (status !== 44 && code !== "ENOENT") return { state: "unreadable" };
+    if ((err as { status?: unknown } | null)?.status !== 44) return { state: "unreadable" };
     keychainReadCache.set(account, { value: null, at: Date.now() });
     return { state: "value", value: null };
+  }
+}
+
+/**
+ * Whether there is such an item. This reads no secret, so a locked Keychain answers
+ * too. Without a clear yes there is none: whoever never set one keeps his provider.
+ */
+function hasKeychainItem(account: string): boolean {
+  try {
+    execFileSync("security", ["find-generic-password", "-s", KEYCHAIN_SERVICE, "-a", account], { stdio: "ignore" });
+    return true;
+  } catch {
+    return false;
   }
 }
 
@@ -352,10 +364,10 @@ function checkOwnSettings(raw: unknown): OwnSettings {
 /** The Keychain entry wins; without one the RECALL_OWN_LLM_* variables count. */
 function readOwnSettings(): OwnSettings {
   const stored = readKeychainEntry("own");
-  if (stored.state === "unreadable") {
+  if (stored.state === "unreadable" && hasKeychainItem("own")) {
     return { config: null, issue: "The own model settings in the Keychain cannot be read. The Keychain may be locked; unlock it and try again." };
   }
-  if (stored.value != null) {
+  if (stored.state === "value" && stored.value != null) {
     try {
       return checkOwnSettings(JSON.parse(stored.value));
     } catch {

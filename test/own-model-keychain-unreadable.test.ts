@@ -7,10 +7,11 @@ import { keepEnv } from "./helpers/own-server.js";
 
 keepEnv();
 
-function standIn(exitCode: number): { askedFile: string } {
+/** A stand-in for `security`: how it ends with the value (`-w`), and how without. */
+function standIn(exitCode: number, withoutValue = exitCode): { askedFile: string } {
   const dir = mkdtempSync(join(tmpdir(), "recall-own-unreadable-"));
   const askedFile = join(dir, "asked");
-  writeFileSync(join(dir, "security"), `#!/bin/sh\necho "$5" >> ${askedFile}\nexit ${exitCode}\n`);
+  writeFileSync(join(dir, "security"), `#!/bin/sh\n[ "$6" = "-w" ] || exit ${withoutValue}\necho "$5" >> ${askedFile}\nexit ${exitCode}\n`);
   chmodSync(join(dir, "security"), 0o755);
   process.env.PATH = dir;
   return { askedFile };
@@ -29,8 +30,8 @@ afterEach(() => {
 });
 
 describe.runIf(process.platform === "darwin")("an unreadable own Keychain entry", () => {
-  it("chooses no provider with exit code 36, says why, and asks again next time", () => {
-    const { askedFile } = standIn(36);
+  it("chooses no provider while the entry is there, says why, and asks again next time", () => {
+    const { askedFile } = standIn(36, 0);
     expect(resolveLlmProvider()).toBeNull();
     expect(ownConfigIssue()).toMatch(/cannot be read/i);
     expect(resolveLlmProvider()).toBeNull();
@@ -46,20 +47,29 @@ describe.runIf(process.platform === "darwin")("an unreadable own Keychain entry"
     expect(asked(askedFile).filter((name) => name === "own")).toHaveLength(1);
   });
 
+  // Whoever never set an own model keeps his provider, whatever is wrong with the Keychain.
+  it.each([1, 36, 51])("takes nobody's provider away when the program ends with %i and shows no entry", (exitCode) => {
+    for (const withoutValue of [44, exitCode]) {
+      standIn(exitCode, withoutValue);
+      expect(resolveLlmProvider()).toBe("openai");
+      expect(ownConfigIssue()).toBeNull();
+    }
+  });
+
   it.each([
-    ["is stopped", "kill -9 $$"],
-    ["cannot be started", null],
-  ])("chooses no provider either when the program %s", (_what, line) => {
+    ["is stopped", "kill -9 $$", 0o755],
+    ["cannot be started", "exit 0", 0o644],
+    ["is not there", null, 0],
+  ])("takes nobody's provider away either when the program %s", (_what, line, mode) => {
     const dir = mkdtempSync(join(tmpdir(), "recall-own-unreadable-"));
-    writeFileSync(join(dir, "security"), `#!/bin/sh\n${line ?? "exit 0"}\n`);
-    chmodSync(join(dir, "security"), line ? 0o755 : 0o644);
+    if (line) writeFileSync(join(dir, "security"), `#!/bin/sh\n${line}\n`, { mode });
     process.env.PATH = dir;
-    expect(resolveLlmProvider()).toBeNull();
-    expect(ownConfigIssue()).toMatch(/cannot be read/i);
+    expect(resolveLlmProvider()).toBe("openai");
+    expect(ownConfigIssue()).toBeNull();
   });
 
   it("does not fall back to RECALL_OWN_LLM_* variables when the entry cannot be read", () => {
-    standIn(36);
+    standIn(36, 0);
     process.env.RECALL_OWN_LLM_URL = "http://127.0.0.1:11434/v1";
     process.env.RECALL_OWN_LLM_MODEL = "my-model";
     expect(resolveLlmProvider()).toBeNull();
