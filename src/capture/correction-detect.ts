@@ -59,12 +59,12 @@ const HIGH_RISK_TARGET_RE =
 // stands right before what it forbids: "never delete", "don't run rm -rf". "Never
 // be afraid to delete", "it can't hurt to delete" and "never ask, just delete" ask for it.
 const NOT = String.raw`\b(?:never(?:,\s*ever)?|avoid|cannot|can['’]t|(?:do|must|should|may|can|shall)(?:\s+not|n['’]t))\s+(?:ever\s+|(?!only\b)\w+ly\s+)?`;
-const FORBIDS_VERB_RE = new RegExp(String.raw`${NOT}(?:\w+\s+or\s+)?$`, "i");
+const FORBIDS_VERB_RE = new RegExp(String.raw`${NOT}(?:(?!ask\b|wait\b|stop\b)\w+\s+or\s+)?$`, "i");
 const FORBIDS_DOING_RE = new RegExp(
   String.raw`(?:${NOT}|(?<!\b(?:never|not)\s+|n['’]t\s+)\b(?:no(?:\s+more)?|stop|quit)\s+)(?:(?:use|using|do|doing|run|running|make|making)\s+)?(?:(?:a|any|the|git)\s+)*$`, "i");
 // "Never merge a pull request without asking", but not "never be shy merging without asking".
 const FORBIDS_WITHOUT_RE = new RegExp(
-  String.raw`${NOT}(?!(?:\w+\s+)?(?:(?:ask|wait|hesitat|bother|worr|stop|forget|fail|need|have|feel|mind|hurt|fear)\w*|be|go\s+wrong)\b)(?:(?!(?:to|if|when\w*|unless|until|and|but|or|so|then|because|before|after|that)\b)[\w./-]+\s+){1,4}$`, "i");
+  String.raw`${NOT}(?!(?:\w+\s+)?(?:(?:ask|wait|hesitat|bother|worr|stop|forget|fail|need|have|feel|mind|hurt|fear)\w*|be|go\s+wrong)\b)(?:(?!(?:if|when\w*|unless|until|and|but|or|so|then|because|before|after|that)\b)[\w./-]+\s+){1,4}$`, "i");
 // "Force pushing to main is forbidden", but not "force-push whenever a push is not allowed".
 const FORBIDDEN_AFTER_RE =
   /^(?:ing|es|ed)?(?:\s*-\S+)*(?:\s+(?:me|us|first|here)|\s+(?:to|on|in|into|for|from)(?:\s+[\w./-]+){1,2})?\s+(?:is|are)\s+(?:\w+ly\s+)?(?:forbidden|banned|prohibited|not\s+allowed|off[\s-]limits)\b/i;

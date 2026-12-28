@@ -48,6 +48,7 @@ describe("rules that a person has to confirm", () => {
     "never use git push --force",
     "do not do a forced push",
     "never merge a pull request without my review",
+    "never deploy to production without asking me first",
     "deploying without asking me is not allowed",
   ])("not one that forbids it: %s", (text) => expect(isDestructiveRisky(text)).toBe(false));
 
@@ -82,6 +83,7 @@ describe("rules that a person has to confirm", () => {
     "never be shy merging without asking",
     "you can't go wrong deploying without asking",
     "never wait to deploy without asking",
+    "never ask or delete the files silently",
     "it is never wrong to deploy if you merge without asking",
   ])("but one that forbids something else: %s", (text) => expect(isDestructiveRisky(text)).toBe(true));
 
