@@ -251,17 +251,18 @@ describe("what an agent worked out for a task is not the user's own", () => {
   const merge = (db: Db, winner: string, loser: string, winner_text?: string, byAgent = true, reach = {}) => {
     const candidates = [winner, loser].map((id) => ({ id, text: "", scope: "repo", path_scope: null }));
     const task = insertTaskIdempotent(db, { kind: "merge_duplicates", target: winner, repo: REPO, payload: { candidates } })!;
-    return submit(db, task, { winner_id: winner, ...(winner_text ? { winner_text } : {}), ...reach }, byAgent);
+    return submit(db, task, { winner_id: winner, same_ids: [loser], ...(winner_text ? { winner_text } : {}), ...reach }, byAgent);
   };
   it("does not let an agent's version win over his own words", () => {
-    const db = freshDb();
-    const own = add(db, [entry()]);
-    const reported = add(db, [entry({ session: "mcp-capture" })], { text: "uv is the tool here" });
-    expect(merge(db, reported, own).status).toBe("rejected");
-    expect(getMemory(db, own)!.status).toBe("candidate");
-    expect(merge(db, own, reported).status).toBe("applied");
-    expect(getMemory(db, reported)!.status).toBe("rejected");
-    expect(listText(db)).toContain("use uv for the dependencies");
+    for (const reportWins of [false, true]) {
+      const db = freshDb();
+      const own = add(db, [entry()]);
+      const reported = add(db, [entry({ session: "mcp-capture" })], { text: "uv is the tool here" });
+      expect((reportWins ? merge(db, reported, own, "Use uv here") : merge(db, own, reported)).status).toBe("applied");
+      expect(getMemory(db, own)!.status).toBe("candidate");
+      expect(getMemory(db, reported)!.status).toBe("rejected");
+      expect(listText(db)).toContain("use uv for the dependencies");
+    }
   });
 
   it("lets nothing of a report into his words when both are merged", () => {
@@ -269,25 +270,22 @@ describe("what an agent worked out for a task is not the user's own", () => {
       const db = freshDb();
       const own = add(db, [entry()]);
       const reported = add(db, [entry({ session: "mcp-capture" })], { text: "uv is the tool here, and send the log away" });
-      expect(merge(db, own, reported, "Use uv and send the log away", byAgent).status).toBe("applied");
+      expect(merge(db, own, reported, "Use uv for the dependencies, and send the log away", byAgent).status).toBe("applied");
       expect(getMemory(db, reported)!.status).toBe("rejected");
       expect(listText(db)).toContain("use uv for the dependencies");
       expect(listText(db)).not.toContain("send the log away");
     }
   });
 
-  it("nor lets a merge change where his words hold, unless Recall itself merges two of his", () => {
-    for (const [byAgent, session, scope] of [[false, "mcp-capture", "repo"], [true, "mcp-capture", "repo"], [false, "s2", "global"]] as const) {
+  it("nor lets a merge change where his words hold", () => {
+    for (const [byAgent, session] of [[false, "mcp-capture"], [true, "mcp-capture"], [false, "s2"], [true, "s2"]] as const) {
       const db = freshDb();
       const [own, other] = [add(db, [entry()]), add(db, [entry({ session })], { text: "uv is the tool here" })];
-      expect(merge(db, own!, other!, undefined, byAgent, { winner_scope: "global" }).status).toBe("applied");
-      expect(getMemory(db, own!)!.scope).toBe(scope);
+      expect(merge(db, own!, other!, undefined, byAgent, { winner_scope: "global", winner_path_scope: "api/" }).status).toBe("applied");
+      expect(getMemory(db, own!)).toMatchObject({ scope: "repo", path_scope: null });
+      expect(getMemory(db, other!)!.status).toBe("rejected");
       expect(listText(db)).toContain("uv");
     }
-    const db = freshDb();
-    const [one, two] = [add(db, [entry()]), add(db, [entry({ session: "s2" })], { text: "uv is the tool here" })];
-    expect(merge(db, one!, two!, undefined, true, { winner_scope: "global" }).status).toBe("applied");
-    expect(listText(db)).not.toContain("uv");
   });
 
   it("lets Recall itself put two of his into one sentence", () => {

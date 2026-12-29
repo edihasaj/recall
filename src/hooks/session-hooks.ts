@@ -149,7 +149,7 @@ function collectPendingConfirmations(
     pending_total: risky.length,
     items: risky.slice(0, PENDING_CONFIRMATIONS_LIMIT).map((m) => ({
       id: m.id,
-      text: m.text,
+      text: redactSensitiveText(m.text),
       scope: m.scope,
       repo: m.repo,
     })),

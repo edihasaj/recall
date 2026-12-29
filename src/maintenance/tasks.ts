@@ -3,6 +3,7 @@ export {
   DEFAULT_ENQUEUE_CONFIG,
   DEFAULT_LEASE_SECONDS,
   targetKey,
+  activeTaskFor,
   hasActiveTaskForTarget,
   insertTaskIdempotent,
   deleteTask,

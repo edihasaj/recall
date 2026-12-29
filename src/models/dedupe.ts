@@ -15,11 +15,10 @@ export function compactDedupeKey(
 }
 
 export function normalizeDedupeText(text: string): string {
-  return text
-    .toLowerCase()
-    .replace(/\s+/g, " ")
-    .replace(/[\s.;:,!?`]+$/g, "")
-    .trim();
+  const plain = text.toLowerCase().replace(/\s+/g, " ").trim();
+  let end = plain.length;
+  while (end > 0 && " .;:,!?`".includes(plain[end - 1]!)) end -= 1;
+  return plain.slice(0, end);
 }
 
 export function memoryDedupeKey(input: {

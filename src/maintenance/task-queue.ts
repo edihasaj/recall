@@ -1,9 +1,10 @@
-import { and, eq, inArray, isNull, lt, lte, or, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, lt, lte, or, sql } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import type { RecallDb } from "../db/client.js";
 import { memories, memoryMaintenanceTasks } from "../db/schema.js";
 import { NOT_QUEUED_FOR_OWN } from "./task-backlog.js";
-import { isNonUserCaptureContext } from "../capture/context.js";
+import { isMachinePrompt, isNonUserCaptureContext } from "../capture/context.js";
+import { redactSensitiveValue } from "../security/redaction.js";
 import type {
   MaintenanceTask,
   MaintenanceTaskKind,
@@ -100,6 +101,15 @@ export function hasActiveTaskForTarget(
   kind: MaintenanceTaskKind,
   target: string,
 ): boolean {
+  return activeTaskFor(db, kind, target) !== null;
+}
+
+/** The id of the task that is open or done for this target. */
+export function activeTaskFor(
+  db: RecallDb,
+  kind: MaintenanceTaskKind,
+  target: string,
+): string | null {
   const row = db.select({ id: memoryMaintenanceTasks.id })
     .from(memoryMaintenanceTasks)
     .where(and(
@@ -107,9 +117,10 @@ export function hasActiveTaskForTarget(
       eq(memoryMaintenanceTasks.target_key, targetKey(kind, target)),
       inArray(memoryMaintenanceTasks.status, ACTIVE_STATUSES),
     ))
+    .orderBy(desc(memoryMaintenanceTasks.created_at))
     .limit(1)
     .get();
-  return Boolean(row);
+  return row?.id ?? null;
 }
 
 export interface InsertTaskInput {
@@ -134,7 +145,8 @@ export function insertTaskIdempotent(
     priority: input.priority ?? DEFAULT_PRIORITIES[input.kind] ?? 0,
     repo: input.repo ?? null,
     target_key: targetKey(input.kind, input.target),
-    payload: input.payload as any,
+    // A model or an agent works on it, so it holds no password that an older version stored.
+    payload: redactSensitiveValue(input.payload) as any,
     result: null,
     failure_reason: null,
     claimed_by: null,
@@ -359,7 +371,9 @@ function taskTargetReasons(db: RecallDb, task: TaskRow): string[] {
 
   if (task.kind === "extract_rules_from_prompt") {
     const rawPrompt = payloadString(payload, "raw_prompt");
-    if (rawPrompt && isNonUserCaptureContext(rawPrompt)) {
+    // Only the own model is asked whether a lasting fact stands beside a question.
+    const isNoStatement = isQueuedForOwn({ payload }) ? isMachinePrompt : isNonUserCaptureContext;
+    if (rawPrompt && isNoStatement(rawPrompt)) {
       return ["non_user_capture_context"];
     }
   }

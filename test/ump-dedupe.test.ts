@@ -402,7 +402,7 @@ describe("UMP source records are excluded from duplicate cleanup", () => {
       { id: loserId, text },
       { id: umpId, text },
     ]);
-    applyMergeDuplicates(db, task, { winner_id: winnerId });
+    applyMergeDuplicates(db, task, { winner_id: winnerId, same_ids: [loserId, umpId] });
 
     expect(getMemory(db, loserId)?.status).toBe("rejected");
     expect(getMemory(db, winnerId)?.status).toBe("active");
@@ -414,7 +414,7 @@ describe("UMP source records are excluded from duplicate cleanup", () => {
       { id: umpId, text },
     ]);
     expect(
-      () => applyMergeDuplicates(db, winnerTask, { winner_id: umpId }),
+      () => applyMergeDuplicates(db, winnerTask, { winner_id: umpId, same_ids: [winnerId] }),
     ).toThrow(ApplyError);
     expect(getMemory(db, umpId)?.status).toBe("active");
     expect(getMemory(db, umpId)?.text).toBe(text);

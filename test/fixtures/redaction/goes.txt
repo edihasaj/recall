@@ -1,0 +1,239 @@
+# One message per line: what has to go, then the message. Everything is invented.
+# \n stands for a line break, " & " stands between two values.
+sommer	The Wi-Fi password is sommer. The router is in the hall.
+sommer	The Wi-Fi password is sommer, the router is in the hall.
+sommer	The Wi-Fi password is sommer\nThe router is in the hall.
+abc	STRIPE_API_KEY=abc
+hunter2	The password is hunter2, the user is admin.
+changeme	Our db password is changeme.
+Tr0ub4dor-Q8x	pw is Tr0ub4dor-Q8x
+88231147	The Wi-Fi code is 88231147.
+4711	The alarm code is 4711.
+4711	The door code is 4711.
+Dardania88	Fjalëkalimi i bazës është Dardania88.
+Dardania88	Fjalekalimi per staging eshte Dardania88.
+4711	Kodi i derës është 4711.
+Dardania88	fjalekalimi: Dardania88
+Sommer2024	Passwort ist Sommer2024
+Sommer2024	user admin / password Sommer2024
+Sommer2024	login: admin:Sommer2024
+Sommer2024!	creds are admin / Sommer2024!
+correct horse battery	The password is "correct horse battery" for now.
+apple banana cherry	The recovery phrase is apple banana cherry dog elephant fox goat hat ice jam kite lemon.
+Sommer2024	Password=Sommer2024;User=sa
+pa:ss	postgresql://app:pa:ss@db/app
+s3cr3t	redis://:s3cr3t@cache:6379
+abc123def456ghi	Der API-Key ist abc123def456ghi
+abc123def456ghi	my api-key is abc123def456ghi
+abc123def456ghi	The apikey is abc123def456ghi
+sommer	the login is demo / sommer
+sommer	user: demo\npass: sommer\nhost: db1
+sommer	user=demo\npassword=sommer\nhost=db1
+Winter2026 & Winter2027	Password changed from Winter2026 to Winter2027
+toor123	set the root password to toor123
+sommer	pw for the NAS is still sommer
+sommer	the db password is sommer (dont tell anyone)
+Sommer2024	Das Passwort für die db lautet Sommer2024.
+sommer	PW: sommer
+8f14e45fceea167a5a36dedd4bea2543	our api key, valid until May, is 8f14e45fceea167a5a36dedd4bea2543
+8f14e45fceea167a5a36dedd4bea2543	x-api-key: 8f14e45fceea167a5a36dedd4bea2543
+dXNlcjpwYXNz	Authorization: Basic dXNlcjpwYXNz
+8f14e45fceea167a5a36dedd4bea2543	{"apiKey":"8f14e45fceea167a5a36dedd4bea2543","region":"eu"}
+sommer	export FOO_SECRET='sommer'
+sommer	JWT_SECRET=sommer
+raspberry	ssh pass for the pi is raspberry
+sommer	password is: sommer
+sommer	The password is 'sommer'.
+4711	the pin for my card is 4711.
+4711	voicemail pin 4711
+471199	my phone's pin is 471199
+47-11-08	The safe code is 47-11-08
+4711	gate code #4711
+sommer24	Wi-Fi: AcmeGuest / password: sommer24
+sommer24	SSID AcmeGuest pw sommer24
+sommer	guest wifi is AcmeGuest with password sommer
+admin123	log in with admin/admin123
+admin123	log in with admin:admin123 on staging
+admin123	the password is admin123
+test1234	the password is test1234.
+root123	the password is root123 on all boxes
+test123	user demo password test123
+s3cr3t	mongodb+srv://app:s3cr3t@cluster0.acme.test/x
+JBSWY3DPEHPK3PXP	otpauth://totp/acme:mira?secret=JBSWY3DPEHPK3PXP&issuer=acme
+1234-5678 & 2345-6789	backup codes: 1234-5678, 2345-6789
+abcd-1234 & efgh-5678 & ijkl-9012	recovery codes: abcd-1234 efgh-5678 ijkl-9012
+1234-5678 & 2345-6789 & 3456-7890	backup codes:\n1234-5678\n2345-6789\n3456-7890
+abc123def456ghi789	the new token is:\n\n```\nabc123def456ghi789\n```
+abc123def456ghi789	the new token is:\n```text\nabc123def456ghi789\n```
+Vera2026 & Vera2027	ndrro passwordin e adminit nga Vera2026 ne Vera2027
+Vera2027	fjalkalimi i ri Vera2027
+vera2027	pw-ja osht vera2027
+vera	useri admin passi vera
+4711	kodi hyrjes 4711
+4711	kodi per hyrje ne zyre osht 4711
+dardania	passi i wifit: dardania
+dardania1	fjalëkalimi i ruterit është dardania1
+Sommer2024	docker login -u mira -p Sommer2024 registry.acme.test
+sommer	PGPASSWORD=sommer psql -h db -U app
+sommer	SMTP_PASS=sommer
+sommer	smtp_pass: sommer
+Sommer2024	mysql -u root -pSommer2024 shop
+Sommer2024	ALTER USER app WITH PASSWORD 'Sommer2024';
+sommer	user/password: admin / sommer
+sommer24	user/password: admin/sommer24
+Sommer2024!	username demo1, password Sommer2024!
+Sommer2024!	Sommer2024! is what we use as the admin password
+Sommer2024	use the password “Sommer2024” for the demo
+correct horse battery staple	the password is «correct horse battery staple»
+correct horse battery	The passphrase for the backup is correct horse battery staple.
+Pa$$w0rd	The password is Pa$$w0rd
+$ommer2027	The password is $ommer2027
+a/b/C9!x	password: a/b/C9!x
+iloveyou	The password is iloveyou
+sommer24	The password should be sommer24 from Monday on
+Sommer-Regen-7	The new password will be Sommer-Regen-7
+Sommer2024	demo@acme.test / Sommer2024
+Sommer2024!	test account: demo@acme.test, Sommer2024!
+abcDEF123ghiJKL456	the bearer token is abcDEF123ghiJKL456
+abcDEF123ghiJKL456mno	Bearer abcDEF123ghiJKL456mno
+3f9a1c5e7b2d4f6a8c0e1b3d5f7a9c1e	the encryption key is 3f9a1c5e7b2d4f6a8c0e1b3d5f7a9c1e
+wJalrXUtnFEMI	aws secret access key wJalrXUtnFEMI/K7MDENG/bPxRfiCYzzzzzzzKEY
+ABCD1-EFGH2-IJKL3-MNOP4	license key: ABCD1-EFGH2-IJKL3-MNOP4
+1122 & 12345678	the sim pin is 1122 and the puk is 12345678
+JBSWY3DPEHPK3PXP	OTP secret: JBSWY3DPEHPK3PXP
+abc123DEF456ghi789	my session token (expires tomorrow): s%3Aabc123DEF456ghi789
+Sommer2024	Here is the password\nSommer2024
+Tr0ub4dor	passw0rd for root is Tr0ub4dor
+Tr0ub4dor-Q8x	The vault password, which we changed on Monday after the audit, is Tr0ub4dor-Q8x now.
+sommer24	password2: sommer24
+sommer	user admin password sommer
+sommer	user admin and password sommer
+sommer	sign in as demo with password sommer
+sommer	login with password sommer
+yAnz5TF+lXXJte14tji3zlMNq	PrivateKey = yAnz5TF+lXXJte14tji3zlMNq+hd2rYUIgJBgB3fBmk=
+: admin / admin	login: admin / admin
+demo:demo	login demo:demo
+"admin"	The admin password is "admin".
+lavender	Mira's password is lavender, mine is thyme
+sommer	DB password is currently sommer, please rotate it
+sommer24	i changed the pw to sommer24
+sommer24	pw changed: sommer24
+Sommer24!	neues Passwort: Sommer24!
+abcd1234efgh5678ijkl	the api key we got from Resend yesterday: abcd1234efgh5678ijkl
+4711	Mein PIN ist 4711, bitte merken
+12-34-56	the combination of the safe is 12-34-56
+90210	keypad code at the office: 90210*
+Welcome1	Password (temporary): Welcome1
+Welcome1	Password: Welcome1.
+Welcome1	temporary password -> Welcome1
+I love 3 cats	The password is "I love 3 cats"
+1234 & 5678	PIN1=1234 PIN2=5678
+sommer	-e POSTGRES_PASSWORD=sommer -p 5432:5432
+sommer	POSTGRES_PASSWORD: sommer
+Sommer2024	redis-cli -a Sommer2024 ping
+Zk922xPq81Lm	client_id=abc client_secret=Zk922xPq81Lm
+sommer24	spring.datasource.password=sommer24
+sommer24	$env:DB_PASSWORD = "sommer24"
+sommer24	set DB_PASSWORD=sommer24 && npm start
+sommer24	password=sommer24&grant_type=password
+abcdEFGH1234ijklMNOP5678	token abcdEFGH1234ijklMNOP5678 works
+
+# Written the way people write
+BreadBox19	For the bakery till I use shopkeeper pass `BreadBox19` during opening hours, and the spare key stays under the counter for the morning delivery driver only.
+prn_8f3a1c9d2e4b6a0f5c7d8e9b1a2	api key for the till printer service\n`prn_8f3a1c9d2e4b6a0f5c7d8e9b1a2`
+NightOwl_11	tired at 2am, my demo password became `NightOwl_11` after I kept locking myself out of the preview site last night.
+ChalkBoard8	Please open the classroom projector page with teacher pass `ChalkBoard8` and leave the laptop logged in for the afternoon lesson.
+sess-9c81-44de-8f2a-1b7c3d5e	session token from the settings page, copy this one: `sess-9c81-44de-8f2a-1b7c3d5e`
+quiet harbor	secret for the backup drive, two words together: `quiet harbor`
+SHOP-INV-2027-44XZ-91QW	license key for the till software, activation only: `SHOP-INV-2027-44XZ-91QW`
+Rosa!14	Forgot again, the password is my daughter's middle name plus a sign: `Rosa!14` for the family laptop at home.
+sunny meadow golden gate	passphrase for the family photo backup, four plain words: `sunny meadow golden gate`
+ApronBlue22	For the shop, the login is till-7 and the pass is `ApronBlue22`, so the afternoon assistant can close the register without calling me.
+inv-2027-88d2-41aa-90bc-3e5f	token, copied straight from the mail: `inv-2027-88d2-41aa-90bc-3e5f`
+1846	card code 1846 for the practice card reader, only for the demo lane, please clear it from the screen after the test run.
+TERM-aa11-bb22-cc33-dd44	The key in the terminal history is `TERM-aa11-bb22-cc33-dd44` and it belongs to the test account, not production.
+silver spoon	pass for the demo checkout, two words: `silver spoon`
+ses_77aa-20bc-41de-9f13	tokeni nga faqja e settings, kopjoje këtë: `ses_77aa-20bc-41de-9f13`
+diell fusha ulliri shkolla	passphrase për backup-in e familjes, katër fjalë të thjeshta: `diell fusha ulliri shkolla`
+DYQAN-INV-2027-88RT-02QW	licenca për softuerin e kasës: `DYQAN-INV-2027-88RT-02QW`
+3-1-7-8	kodi i arkës për kasën osht 3-1-7-8, dhe mos e shkruaj PIN-in në faturë që dikush ta fotografojë.
+2765	kodi i kartës për lexuesin e praktikës osht 2765, vetëm për rrugën demo, pastroje nga ekrani pas testit.
+sess-41de-88aa-20bc-7f3e	Token aus der Einstellungen-Seite, kopiere bitte diesen: `sess-41de-88aa-20bc-7f3e`
+Vjollca!2031	new staging box is up on 10.0.4.12, login root / Vjollca!2031, please add it to the deploy list
+honeybadger77	use pw honeybadger77 for the test shop, orders there are wiped every sunday
+mjalti-i-zi-88	db is postgres://shop:mjalti-i-zi-88@db.internal:5432/shop and only the api may write to it
+Lisbon#Tram28	for the bank portal its user 4471209 and password Lisbon#Tram28, statements come on the 3rd
+7hQ2-xx9L-pp31	put this in the env: PAYMENTS_SECRET=7hQ2-xx9L-pp31 and never in the repo
+5b1f0c8e2d7a4936	api key for the maps thing is 5b1f0c8e2d7a4936, limit 1000 calls a day
+r4inyD4y!	ftp still exists: ftp.velo.test, user velo, pass r4inyD4y!, only the photographer uses it
+3e9a77b1c5d24f08	curl -H 'X-Api-Key: 3e9a77b1c5d24f08' https://api.velo.test/stock works from the office only
+Mountain_Goat3	mysql -h db1 -u root -pMountain_Goat3 shop < dump.sql is how i restore it
+seven green bottles	the passphrase on the backup disk is seven green bottles, dont lose it, there is no reset
+Tetor-2030	login for the tax office is pellumbi1984 / Tetor-2030, returns are due on the 15th
+Zog.i.Bardhe.7	mira's laptop password: Zog.i.Bardhe.7 she is on holiday until the 9th
+9034	pin of the company card is 9034 and only jon may use it
+Bora2029Ferizaj	i changed the router password from admin to Bora2029Ferizaj, guests get the other network
+2580	code for the bike shed 2580, same as last year, new keys come in april
+srch-live-0f3b-77ac-9e21	key for the search service: srch-live-0f3b-77ac-9e21, read only
+BlauerElefant4	the shared mailbox info@velo.test has the password BlauerElefant4, answer within a day
+tk_81hdh2Kx93mm	token = "tk_81hdh2Kx93mm" is the one the kiosk uses, it can only create orders
+raspberry99	sudo pw on the pi: raspberry99, it only runs the display
+Tulpe&Rose	we log in to the supplier with company id 88 and password Tulpe&Rose, prices change on fridays
+Fz8-qL2-mm0-Xy	client id is velo-web, client secret is Fz8-qL2-mm0-Xy, redirect must be https
+demo-velo	password for the demo is demo-velo, everybody may know it but keep it out of the docs
+Kafja7Mbreterore	passi i wifit ne zyre osht Kafja7Mbreterore, printeri punon veq ne 2.4
+Prishtina!31	per staging hyn me admin edhe Prishtina!31, mos e perdor per live
+6602	kodi i alarmit u ndrru, tash osht 6602, veq une edhe mira e dijm
+shqiponja_e_zeze2	pasvordi i bazes osht shqiponja_e_zeze2, lidhja veq prej serverit
+7d1e9b3c5a2f4860	tokenin per email e kom 7d1e9b3c5a2f4860, skadon ne maj
+Dimri2030	llogaria e testit eshte blerta@velo.test me fjalekalim Dimri2030 dhe fshihet qdo te diele
+7719	pini i karteles osht 7719, e perdor veq joni
+Lulekuqe-55	ia ndrrova passwordin routerit ne Lulekuqe-55, mysafiret e kan rrjetin tjeter
+Zogu.Bardhe.7	fjalkalimi per laptopin e mires: Zogu.Bardhe.7, kthehet me 9
+qershi-e-embel	shkruje ne env MAIL_PASSWORD=qershi-e-embel dhe kurr ne repo
+wh_33kd92Lx0Qa	sekreti i webhookut osht wh_33kd92Lx0Qa, i perket llogarise live
+Vlora_1912!	kom vendos passwordin e ri te adminit, Vlora_1912!, mos harro me e ndrru para lansimit
+Gartenzaun-88	das wlan passwort im büro ist Gartenzaun-88, der drucker geht nur im 2.4er netz
+5503	die pin für die ec-karte ist 5503, nur jon benutzt sie
+# The same value stands there once more, or inside a sentence in quotes.
+sommer24	The wifi pass is sommer24. On the guest phone I typed sommer24 and it worked.
+Sommer24 & sommer24	The wifi pass is Sommer24. On the guest phone I typed sommer24, in small letters.
+sommer24	"Use the wifi password sommer24 for tests" and "Never use the wifi password sommer24 for tests" disagree about sommer24
+k7Qm2xV9pL4w	"Use the token k7Qm2xV9pL4w in staging" and "Never use the token k7Qm2xV9pL4w in staging" disagree.
+sommer24 & kiwi#42	"Use the wifi password sommer24 for tests" and "Never use the shop password kiwi#42 for tests" since sommer24 is new
+4711	The alarm code is 4711. Press 4711 twice.
+123456	one-time code: 123456
+123456	The 2FA code is 123456.
+correct horse battery staple	The passphrase is correct horse battery staple. I typed correct horse battery staple twice.
+opensesame	{"user": "app", "password": "opensesame"}
+opensesame	{"password": "opensesame"}
+sunflower	{"db": {"password": "sunflower"}}
+sunflower	config = {'password': 'sunflower'}
+opensesame	login({ password: 'opensesame' })
+hunter2	{ password: hunter2 }
+Sunny-Beach-2030	guest wifi: Sunny-Beach-2030
+778899	iphone passcode 778899
+77 88 99	passcode: 77 88 99
+sommer	the passcode is sommer
+sunflower	docker login -u me -p sunflower r.io
+sunflower	redis-cli -a sunflower ping
+*Hj7!x	curl -u admin:*Hj7!x https://api.test
+%Hj7x	curl -u admin:%Hj7x https://api.test
+*Xk9pq	docker login -u mira -p *Xk9pq r.io
+%Xk9pq	sshpass -p %Xk9pq ssh deploy@10.0.0.9
+sunflowerfield	curl -H "Authorization: Bearer sunflowerfield" https://api.test
+meadowlarkfield	api-key: meadowlarkfield
+sunflower	mysqldump --password sunflower shop
+my secret pass	sshpass -p 'my secret pass' ssh deploy@10.0.0.9
+sunflower	curl -u admin:sunflower https://api.test
+abcdef	curl -H "Authorization: Bearer abcdef" https://api.test
+xyzSecretToken12	post it to https://proxy.example.test/services/TABCDEFGH/BABCDEF/xyzSecretToken12 when the build fails
+<Hj7!x	curl -u admin:<Hj7!x https://api.test
+<Hj7!x>	curl -u admin:<Hj7!x> https://api.test
+{Hj7!x}	curl -u admin:{Hj7!x} https://api.test
+sunflowerfield	run it with --password sunflowerfield
+sunflowerfield	run it with --password sunflowerfield and restart it
+sunflowerfield	docker login -p sunflowerfield registry.test
+sunflowerfield	redis-cli -a sunflowerfield
+supersecret	deploy it with --password supersecret now
+vault	mysql -u root -pvault shop

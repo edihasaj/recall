@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { eq } from "drizzle-orm";
 import { recordAudit } from "../src/audit/trail.js";
 import { processCorrection } from "../src/capture/correction-capture.js";
+import { processReviewFeedback } from "../src/capture/correction-review.js";
 import { captureStories } from "../src/capture/explain.js";
 import { initStandaloneDb, type RecallDb } from "../src/db/client.js";
 import { activityEvents, memories, memoryMaintenanceTasks } from "../src/db/schema.js";
@@ -68,6 +69,20 @@ describe("what became of a sentence", () => {
     await say(db, text);
     expect(captureStories(db, { text })).toMatchObject([{ reason, text, repo, memories: [] }]);
     expect(queryMemories(db, {})).toHaveLength(0);
+  });
+
+  it("keeps no rule with a password in it, and says so", async () => {
+    const db = freshDb();
+    await say(db, "always use the password sommer24 on staging. Always use pnpm there.");
+    const [story] = captureStories(db);
+    expect(story).toMatchObject({ reason: "stored", text: "always use the password [REDACTED] on staging. Always use pnpm there." });
+    expect(story!.memories.map(({ text }) => text)).toEqual(["Always use pnpm there."]);
+    expect(story!.explanation).toContain("It is about a password or key, and Recall keeps none.");
+
+    await say(db, "always use the password sommer24 on staging", "s2");
+    expect(captureStories(db)[0]).toMatchObject({ reason: "holds_secret", memories: [] });
+    expect(await processReviewFeedback(db, "Always log in with the password sommer24.", { sessionId: "s3", repo })).toEqual([]);
+    expect(await processReviewFeedback(db, "the password sommer24 stands in the code", { sessionId: "s3", repo })).toEqual([]);
   });
 
   it("says that an automated prompt teaches nothing", async () => {
@@ -162,7 +177,7 @@ describe("a sentence that was handed to a model", () => {
     await say(db, text);
     extract(db, { rules: [rule] });
     expect(captureStories(db)[0]).toMatchObject({ memories: [{ status: "candidate", text: rule.text }] });
-    expect(explanation(db)).toMatch(/found a lasting rule/u);
+    expect(explanation(db)).toMatch(/found something that lasts/u);
   });
 
   it.each([
@@ -198,7 +213,7 @@ describe("a sentence that was handed to a model", () => {
   });
 
   it.each([
-    ["the newest one before it", [{ on: "01", saved: false }, { on: "06", saved: true }, { on: "12", saved: false }], /found a lasting rule/u],
+    ["the newest one before it", [{ on: "01", saved: false }, { on: "06", saved: true }, { on: "12", saved: false }], /found something that lasts/u],
     ["not one that had been given up by then", [{ on: "01", given_up: "02" }], /no longer kept/u],
     ["also one that was given up later", [{ on: "01", given_up: "12" }], /given up: unreadable/u],
   ])("follows a sentence that was already queued to the task it met: %s", (_which, tasks, expected) => {

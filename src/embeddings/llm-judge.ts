@@ -23,6 +23,7 @@ import type { RecallDb } from "../db/client.js";
 import { callLlm, type LlmProvider } from "../llm/client.js";
 import { resolveLlmProvider } from "../credentials/keychain.js";
 import { retrievalText } from "../models/retrieval-text.js";
+import { redactSensitiveText } from "../security/redaction.js";
 import type { MemoryItem } from "../types.js";
 
 /** How many top candidates the judge grades: RECALL_RELEVANCE_LLM_CANDIDATES, default 8. */
@@ -86,7 +87,7 @@ async function callJudge(db: RecallDb, query: string, memories: MemoryItem[]): P
   const user = [
     `REQUEST: ${JSON.stringify(query)}`,
     "",
-    ...memories.map((memory, i) => `${i}. ${JSON.stringify(retrievalText(memory))}`),
+    ...memories.map((memory, i) => `${i}. ${JSON.stringify(redactSensitiveText(retrievalText(memory)))}`),
     "",
     `Reply as JSON: {"grades": [{"i": <index>, "grade": 0|1|2|3}, ...]} with one entry for each of the ${memories.length} memories.`,
   ].join("\n");

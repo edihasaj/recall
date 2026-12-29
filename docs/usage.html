@@ -457,7 +457,7 @@ recall maintenance list</code></pre>
 
         <h3 style="margin: 22px 0 8px; font-family: var(--mono); font-size: 12px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--copper-dark);">Capture path</h3>
         <p style="margin: 4px 0 10px; color: var(--ink-soft);">
-          Default flow on every prompt: a cheap multi-language pre-screen (en/es/fr/de/it/pt/ru/zh/ja/sq/tr) decides whether the prompt is worth showing the LLM. Pure code-request prompts are skipped. Rule-shaped prompts go through an <code>extract_rules_from_prompt</code> task; the LLM extracts zero or more durable rules and the applier creates candidate memories. The hook also calls <code>POST /dispatch/wake</code> so the dispatcher fires within seconds rather than on its timer. If no LLM provider is configured, the legacy regex extractor takes over (English-only, deterministic).
+          With a model of your own, every message you type becomes an <code>extract_rules_from_prompt</code> task, whatever its wording or language. A paid provider gets only a message in which a few English patterns find a rule, because each call costs. What an agent reports with <code>capture_correction</code> goes to either. The model extracts zero or more durable rules and lasting facts, and the applier creates candidate memories. The hook also calls <code>POST /dispatch/wake</code> so the dispatcher fires within seconds rather than on its timer. If no LLM provider is configured, the same patterns extract the rule themselves (English-only, deterministic).
         </p>
         <div class="env-table-wrap"><table class="env-table">
           <thead>

@@ -26,8 +26,8 @@
   OpenAI chat format (Ollama, LM Studio, vLLM, SGLang, llama.cpp) with
   `recall maintenance credentials set own --url http://127.0.0.1:11434/v1 --model my-model`
   or `RECALL_OWN_LLM_URL` / `RECALL_OWN_LLM_MODEL`. It is tried first, costs 0,
-  and capture sends what you type to it without the signal-word pre-screen.
-  With a server on your own computer or network, nothing leaves it. Plain `http`
+  and reads every message you type, whatever its wording or language, also one that
+  asks something. With a server on your own computer or network, nothing leaves it. Plain `http`
   is allowed only for this computer or a private network. Optional `RECALL_OWN_LLM_BODY`
   and `RECALL_OWN_LLM_ANSWER_START` settings cover models that think first.
   `recall doctor` reports whether the server answered and exits with 1 when it
@@ -37,6 +37,45 @@
   queued for your own model waits for it up to 14 days, is not dropped while the
   server is away, is never sent to another provider, and is not shown to other
   agents. A Keychain entry wins over the variables.
+- Recall also keeps lasting facts, and not only rules: who owns or decides
+  something, where it runs, what depends on what, names, numbers and deadlines,
+  and what replaced what. How things are at the moment, guesses and plans that are
+  not decided still stay out. A fact waits for a second mention or a confirmation,
+  as a rule does. This needs a model that reads the message: your own one reads all
+  of them. A paid one still gets only messages in which a few English patterns find a
+  rule, because each call costs, and whatever an agent reports. "Drita owns the support
+  queue now" is therefore kept with your own model, or when an agent reports it.
+- The daily clean-up no longer throws out a saved sentence because it is short, long,
+  or has no verb of a short fixed list. That hit most facts and many rules, such as
+  "Never put customer names in screenshots", a day after they had been saved. It also
+  no longer rejects a memory because the message it came from asked something as well.
+- Recall no longer keeps the passwords, PINs, keys and tokens you type. Before, it knew six
+  forms, such as `sk-…` keys and `--password x`, and "the wifi pass is sommer24" stood in the
+  database. Now rules blank them the way people write them, in English, Albanian and the usual
+  German words, before anything is stored. Your own model is also asked which words of a
+  message are secrets, because "the ipad unlocks with 140592" has no word that a rule could go
+  by, and they are blanked wherever Recall keeps words of that session. A sentence about a
+  password is not saved as a memory, and an agent is not shown one that an older version saved.
+  The rest of a text stays as you typed it, also `$TOKEN` and `<password>` in a command.
+- What you changed is no longer lost. In a longer sentence, one other name, number or tool
+  counted as the old sentence said again, and what you said last disappeared. Now it makes a
+  memory of its own, and so does any other word, "may" instead of "must", a condition that is
+  gone, or a direction turned round.
+- Merging near-duplicates: the model now says which of them really say the same thing, and
+  the others are kept. Before, it had to pick one, and all others were dropped. Half of the
+  pairs were never looked at at all, because the task was made only when the older of the two
+  also had the smaller id. What you confirmed or said yourself stays, whichever one the model
+  picks. Agents that work on a `merge_duplicates` task have to send `same_ids`.
+- A model that merges, refines or checks a memory can no longer put another name or number into
+  it, drop a condition, or throw out what you confirmed or said in two sessions. A merge no
+  longer changes where a memory holds.
+- Something you say in a second session counts as said again also when a model calls it a rule
+  the first time and a decision the second time, or writes another sign at its end.
+- "Do not add new dependencies to the orchard API without asking first" forbids something, so
+  it no longer waits for a confirmation. Only four words could stand before "without asking".
+- The notes that T3 Code sends after a restart or a Stop, and messages of guests, are
+  no longer taken for your words. When such a note stands in front of your message,
+  only the message is read.
 - `recall explain "part of a sentence"` says what became of something you told an
   agent: saved, repeated, not saved and why, or waiting for a model. It names the
   memory and its state now, also when it was merged into another one or deleted,

@@ -1,4 +1,5 @@
 import { CONFIDENCE, type CompilerConfig } from "../types.js";
+import { redactSensitiveText } from "../security/redaction.js";
 import type { NearMissMemory } from "./context-types.js";
 
 export const DEFAULT_CONFIG: CompilerConfig = {
@@ -121,5 +122,5 @@ export function collectNearMisses(
         && m.confidence >= threshold - NEAR_MISS_BAND,
     )
     .sort((a, b) => b.confidence - a.confidence)
-    .map((m) => ({ id: m.id, confidence: m.confidence, text: m.text }));
+    .map((m) => ({ id: m.id, confidence: m.confidence, text: redactSensitiveText(m.text) }));
 }

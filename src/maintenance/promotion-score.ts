@@ -22,7 +22,7 @@ import {
 } from "../db/schema.js";
 import { getMemory } from "../models/memory.js";
 import { isDestructiveRisky, isTriggerTemplateRule } from "../capture/correction.js";
-import { isNonUserCaptureContextBeforeAgentPrompts } from "../capture/context.js";
+import { isMachineContext } from "../capture/context.js";
 import { hasNonDurableProvenance } from "../capture/provenance.js";
 import type { MemoryItem } from "../types.js";
 
@@ -104,7 +104,7 @@ export interface CollectPromotionEvidenceOptions {
   now?: Date;
   /**
    * Fragment-shape check for user_correction text (cleanup's
-   * `qualityReasons`). Injected so this module never imports cleanup.ts.
+   * `clearFragmentReasons`). Injected so this module never imports cleanup.ts.
    */
   fragmentReasons?: (text: string) => string[];
 }
@@ -373,7 +373,7 @@ function hasNonUserEvidenceContext(memory: MemoryItem): boolean {
   return memory.evidence.some((entry) => {
     if (!entry || typeof entry !== "object") return false;
     const context = (entry as { context?: unknown }).context;
-    return typeof context === "string" && isNonUserCaptureContextBeforeAgentPrompts(context);
+    return typeof context === "string" && isMachineContext(context);
   });
 }
 

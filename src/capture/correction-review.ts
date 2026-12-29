@@ -1,9 +1,9 @@
 import type { RecallDb } from "../db/client.js";
 import { appendEvidence, countDistinctCorrectionSessions, createMemory, getMemory, promoteMemory } from "../models/memory.js";
 import { getRepoQualityProfile, seedCandidateConfidence } from "../repo/quality.js";
-import { redactSensitiveText } from "../security/redaction.js";
+import { toKeep } from "../security/named-secrets.js";
+import { withoutSecret } from "../security/redaction.js";
 import type { EvidenceEntry } from "../types.js";
-import { mergeConflict } from "./merge-guard.js";
 import { detectCorrections } from "./correction-detect.js";
 import { findDuplicateMemory } from "./correction-rejected.js";
 import type { CorrectionContext } from "./correction-capture.js";
@@ -18,7 +18,7 @@ export async function processReviewFeedback(
   ctx: CorrectionContext & { reviewer?: string },
 ): Promise<string[]> {
   if (isAgentAuthoredPrompt(feedback) || isGeneratedCaptureContext(feedback)) return [];
-  feedback = redactSensitiveText(feedback);
+  ({ text: feedback } = toKeep(ctx.sessionId, { text: feedback }));
 
   const profile = getRepoQualityProfile(db, ctx.repo);
   const evidence: EvidenceEntry = {
@@ -30,7 +30,10 @@ export async function processReviewFeedback(
   };
 
   // Try to detect structured corrections from the feedback
-  const corrections = detectCorrections(feedback);
+  const corrections = detectCorrections(feedback).flatMap((found) => {
+    const text = withoutSecret(found.text);
+    return text === null ? [] : [{ ...found, text }];
+  });
 
   if (corrections.length > 0) {
     const ids: string[] = [];
@@ -40,13 +43,14 @@ export async function processReviewFeedback(
         path_scope: ctx.path ?? null,
         repo: ctx.repo ?? null,
       } as const;
-      const duplicate = await findDuplicateMemory(
+      const closest = await findDuplicateMemory(
         db,
         { type: correction.type, text: correction.text, ...place },
         profile.dedup_similarity_threshold,
       );
 
-      if (duplicate && !mergeConflict(duplicate, correction.text)) {
+      if (closest && !closest.conflict) {
+        const duplicate = closest.memory;
         appendEvidence(db, duplicate.id, evidence);
         const updated = getMemory(db, duplicate.id);
         if (
@@ -74,9 +78,11 @@ export async function processReviewFeedback(
   }
 
   // Unstructured — store as-is with lower confidence
+  const text = withoutSecret(feedback);
+  if (text === null) return [];
   const id = createMemory(db, {
     type: "review_pattern",
-    text: feedback,
+    text,
     scope: ctx.path ? "path" : "repo",
     path_scope: ctx.path ?? null,
     repo: ctx.repo ?? null,

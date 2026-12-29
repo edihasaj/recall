@@ -232,6 +232,7 @@ describe("dispatcher task contracts", () => {
     });
     stubOpenAi(JSON.stringify({
       winner_id: first,
+      same_ids: [second],
       winner_text: null,
       winner_scope: null,
       winner_path_scope: null,

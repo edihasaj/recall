@@ -2,10 +2,10 @@ import { and, eq } from "drizzle-orm";
 import type { RecallDb } from "../db/client.js";
 import { auditTrail } from "../db/schema.js";
 import { findSemanticDuplicates, findSimilarRejectedExemplar, loadEmbeddingConfigFromEnv } from "../embeddings/embeddings.js";
-import { memoryDedupeKey } from "../models/dedupe.js";
+import { normalizeDedupeText } from "../models/dedupe.js";
 import { storedPlace, type CreateMemoryInput } from "../models/memory-create.js";
-import { getMemory, queryMemories } from "../models/memory.js";
-import type { MemoryItem } from "../types.js";
+import { queryMemories } from "../models/memory.js";
+import { closestStatement, mayRepeat, type ClosestStatement } from "./merge-guard.js";
 import { isUmpSourceRecord } from "./provenance.js";
 
 // --- Text similarity (simple word overlap) ---
@@ -107,7 +107,7 @@ export async function findDuplicateMemory(
   db: RecallDb,
   capture: Pick<CreateMemoryInput, "type" | "text" | "scope" | "repo" | "path_scope">,
   threshold: number,
-): Promise<MemoryItem | undefined> {
+): Promise<ClosestStatement | undefined> {
   const { type, text } = capture;
   // Look where createMemory would store it: a rule for every repo has none, also when it is said inside one.
   const place = storedPlace(capture);
@@ -117,29 +117,19 @@ export async function findDuplicateMemory(
   // fresh memory the user has to reject again.
   const existing = queryMemories(db, repo ? { repo } : {})
     .filter((m) => (repo ? true : m.repo == null))
-    .filter((m) => m.status !== "rejected" && m.type === type)
+    .filter((m) => m.status !== "rejected" && mayRepeat(m, { type, path_scope: place.path_scope }))
     // A UMP source record is a protocol assertion, not a capture target:
     // merging a correction into it would overwrite its stored record.
     .filter((m) => !isUmpSourceRecord(m));
 
   // createMemory returns the existing memory when only case, spaces or the final
   // punctuation differ. That is a repeat too, and it has to be counted as one.
-  const key = memoryDedupeKey({ type, text, ...place });
-  const same = existing.find((memory) => memoryDedupeKey(memory) === key);
-  if (same) return same;
-
-  let best: MemoryItem | undefined;
-  let bestScore = 0;
-
-  for (const memory of existing) {
-    const score = textSimilarity(memory.text, text);
-    if (score >= threshold && score > bestScore) {
-      best = memory;
-      bestScore = score;
-    }
-  }
-
-  if (best) return best;
+  const words = normalizeDedupeText(text);
+  const said = { text, path_scope: place.path_scope };
+  const alike = existing.map((memory) => ({ memory, score: normalizeDedupeText(memory.text) === words ? 1 : textSimilarity(memory.text, text) }))
+    .filter(({ score }) => score >= threshold)
+    .sort((a, b) => b.score - a.score);
+  if (alike.length > 0) return closestStatement(alike.map(({ memory }) => memory), said);
 
   const config = loadEmbeddingConfigFromEnv();
   if (!config) return undefined;
@@ -151,15 +141,7 @@ export async function findDuplicateMemory(
     text,
     config,
     threshold,
-    { repo, type, limit: repo ? 1 : 5 },
+    { repo, limit: 10 },
   );
-
-  for (const hit of semantic) {
-    const memory = getMemory(db, hit.id);
-    if (!memory) continue;
-    if (!repo && memory.repo != null) continue;
-    if (isUmpSourceRecord(memory)) continue;
-    return memory;
-  }
-  return undefined;
+  return closestStatement(semantic.flatMap(({ id }) => existing.find((memory) => memory.id === id) ?? []), said);
 }

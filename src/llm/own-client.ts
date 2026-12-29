@@ -5,7 +5,7 @@ import {
 import { assertOwnLlmUrlAllowed } from "../security/outbound-url.js";
 import type { LlmCallInput, LlmCallResult } from "./client.js";
 import { LlmRequestError, LlmUnavailableError } from "./errors.js";
-import { holdsFinishedJson, ownAnswerText } from "./own-answer.js";
+import { CLOSING_MARK, holdsFinishedJson, ownAnswerText } from "./own-answer.js";
 
 /** Longest time one own model call may take; a retry after a 400 makes a second call. */
 export const OWN_CALL_TIMEOUT_MS = 120_000;
@@ -63,9 +63,13 @@ export async function callOwn(
   const choice = payload.choices?.[0];
   const said = choice?.message?.content ?? "";
   const thoughtsApart = Boolean(choice?.message?.reasoning_content || choice?.message?.reasoning);
-  // Stopped in the middle of what it thought, a draft would look like the answer.
-  if (input.json_output && choice?.finish_reason === "length" && !holdsFinishedJson(said, thoughtsApart)) {
-    throw new LlmRequestError("Own model answer was cut off at its token limit.");
+  if (input.json_output && choice?.finish_reason === "length") {
+    // Stopped in the middle of what it thought, a draft would look like the answer. And a mark that it was
+    // asked about can stand in its thoughts, so then nobody can say where they end.
+    const quotesMark = !thoughtsApart && `${input.system}${input.user}`.includes(CLOSING_MARK);
+    if (quotesMark || !holdsFinishedJson(said, thoughtsApart)) {
+      throw new LlmRequestError("Own model answer was cut off at its token limit.");
+    }
   }
   const prompt_tokens = payload.usage?.prompt_tokens ?? 0;
   const completion_tokens = payload.usage?.completion_tokens ?? 0;

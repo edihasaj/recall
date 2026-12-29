@@ -13,6 +13,7 @@ import {
 import { scanAndStore } from "../scanner/repo.js";
 import { compileContext, compileContextHybrid } from "../compiler/context.js";
 import { processCorrection, processReviewFeedback } from "../capture/correction.js";
+import { CAPTURE_REASONS } from "../capture/outcome.js";
 import { exportClaude, exportCodex, exportMarkdown } from "../adapters/markdown.js";
 import { writeRepoContextArtifact } from "../artifacts/context.js";
 import { inferRepoSlugFromPath } from "../repo/discovery.js";
@@ -319,6 +320,10 @@ export function registerMemoryCommands(program: Command): void {
         if (pendingTaskId) {
           console.log(`Enqueued for LLM extraction (task ${pendingTaskId.slice(0, 16)}).`);
           console.log("The candidate memory will appear once the dispatcher processes the prompt.");
+          return;
+        }
+        if (reason_code === "holds_secret") {
+          console.log(CAPTURE_REASONS.holds_secret);
           return;
         }
         console.log("No correction pattern detected.");

@@ -1,24 +1,25 @@
 import { createHash } from "node:crypto";
 import type { RecallDb } from "../db/client.js";
-import { enqueueExtractRulesFromPrompt, enqueueVerifyCapture } from "../maintenance/tasks.js";
+import { activeTaskFor, enqueueExtractRulesFromPrompt, enqueueVerifyCapture } from "../maintenance/tasks.js";
 import { resolveLlmProvider } from "../credentials/keychain.js";
 import { qualityReasons } from "../maintenance/cleanup.js";
 import { appendEvidence, countDistinctCorrectionSessions, createMemory, getMemory, incrementMemoryRepetition, listRepos, promoteMemory, restoreAutoInject, updateMemoryCaptureContext } from "../models/memory.js";
 import type { CreateMemoryInput } from "../models/memory.js";
 import { normalizeDedupeText } from "../models/dedupe.js";
 import { getRepoQualityProfile, seedCandidateConfidence } from "../repo/quality.js";
-import { redactSensitiveText } from "../security/redaction.js";
+import { toKeep } from "../security/named-secrets.js";
+import { withoutSecret } from "../security/redaction.js";
 import type { RecentToolCall } from "../agents/types.js";
 import type { CaptureContext, EvidenceEntry } from "../types.js";
 import { recordAuditWithSnapshot } from "../audit/trail.js";
 import { applySupersession } from "../contradictions/supersession.js";
 import { recordContradiction } from "../contradictions/detector.js";
 import { isAgentAuthoredPrompt } from "./agent-authored.js";
-import { isNonUserCaptureContext } from "./context.js";
+import { isMachinePrompt, isNonUserCaptureContext } from "./context.js";
 import { decideCaptureScope, inferScope } from "./scope.js";
-import { mergeConflict } from "./merge-guard.js";
 import { detectCorrections, ensureSentence, isEligibleForOwnCapture, isHighRiskRule, isPromptWorthLLM, truncateOwnCaptureText } from "./correction-detect.js";
 import { findDuplicateMemory, isSimilarToRejectedFragmentSemantic } from "./correction-rejected.js";
+import { isForSecretsOnly } from "./own-capture.js";
 import { skipReason, type CaptureReason } from "./outcome.js";
 
 // --- Process correction into memory ---
@@ -69,27 +70,32 @@ export async function processCorrection(
   // Redaction can garble the title that identifies an agent's report, so
   // recognize agent prompts before it as well as after.
   if (isAgentAuthoredPrompt(text)) return { ids: [], reason_code: "agent_authored" };
-  text = redactSensitiveText(text);
+  ({ text } = toKeep(ctx.sessionId, { text }));
 
-  // Quarantine non-user / adversarial turns before ANY capture path runs. This
-  // covers the LLM-primary path (which bypasses detectCorrections) and the
+  // Quarantine machine-written / adversarial turns before ANY capture path runs.
+  // This covers the LLM-primary path (which bypasses detectCorrections) and the
   // direct MCP capture_correction/report_correction tools — the regex path is
   // additionally guarded inside detectCorrections.
-  if (isNonUserCaptureContext(text)) return { ids: [], reason_code: skipReason(text) };
+  if (isMachinePrompt(text)) return { ids: [], reason_code: skipReason(text) };
 
-  // LLM-primary path: when a provider is configured and either the cheap
-  // pre-screen sees a rule signal or the calling agent semantically recognized
-  // one, hand the raw statement to the LLM. The LLM extracts AND judges in one
-  // call; the hook does not block while the dispatcher processes it.
+  // LLM-primary path: when a provider is configured, hand the raw statement to
+  // the LLM. The user's own model gets everything he types (see own-capture.ts).
+  // Any other one gets what a rule pattern or the calling agent has recognized,
+  // because each message costs there. The LLM extracts AND judges in one call;
+  // the hook does not block while the dispatcher processes it.
   //
   // We deliberately bypass the regex extractor here. The LLM is the judge.
   // Capture switched off: do not even ask the Keychain for a provider.
   const llmCaptureOn = process.env.RECALL_LLM_CAPTURE_DISABLED !== "true";
   const selectedProvider = llmCaptureOn ? resolveLlmProvider() : null;
+  const onlySecrets = selectedProvider === "own" && isForSecretsOnly(text);
+  // A lasting fact can stand beside a question. Only the own model is asked to look for it.
+  if (selectedProvider !== "own" && isNonUserCaptureContext(text)) return { ids: [], reason_code: skipReason(text) };
   if (
     llmCaptureOn &&
     selectedProvider &&
     ((selectedProvider === "own" && isEligibleForOwnCapture(text)) ||
+      onlySecrets ||
       ctx.force_semantic_capture ||
       isPromptWorthLLM(text))
   ) {
@@ -108,15 +114,16 @@ export async function processCorrection(
       reported_by_agent: ctx.reported_by_agent === true,
       // Later another process may see other settings. It must not send this to anybody else.
       ...(selectedProvider === "own" ? { queued_for: "own" as const } : {}),
+      ...(onlySecrets && !ctx.force_semantic_capture ? { only_secrets: true } : {}),
     });
     // Best-effort wake-up; missing daemon is fine, the timer-based cycle
     // will still run.
     wakeDispatcherBestEffort();
     // taskId is null when the same prompt was already enqueued (idempotent dedupe);
-    // we still surface a pending sentinel so callers don't misreport "no pattern detected".
+    // that task is named then, so callers don't misreport "no pattern detected".
     return {
       ids: [],
-      pendingTaskId: taskId ?? `dedup:${promptId}`,
+      pendingTaskId: taskId ?? activeTaskFor(db, "extract_rules_from_prompt", promptId) ?? "already queued",
       reason_code: taskId ? "queued" : "already_queued",
     };
   }
@@ -178,7 +185,12 @@ export async function processCorrection(
   let blockedByRejectedExemplar = 0;
   let created = 0;
 
-  for (const correction of corrections) {
+  const storable = corrections.flatMap((found) => {
+    const kept = withoutSecret(found.text);
+    if (kept !== found.text) unsaved.add("holds_secret");
+    return kept === null ? [] : [{ ...found, text: kept }];
+  });
+  for (const correction of storable) {
     // Phase D + D.next: skip captures that closely match something the user
     // previously rejected. Lexical Jaccard is the fast pre-pass; semantic
     // cosine via embeddings catches paraphrases when a provider is configured.
@@ -232,7 +244,7 @@ export async function processCorrection(
           ...(ctx.reported_by_agent ? { reported_by_agent: true } : {}),
         };
 
-    const duplicate = await findDuplicateMemory(
+    const closest = await findDuplicateMemory(
       db,
       { type: correction.type, text: correction.text, scope: decision.scope, repo: decision.repo, path_scope: decision.path_scope },
       scopedProfile.dedup_similarity_threshold,
@@ -241,7 +253,7 @@ export async function processCorrection(
     // A similar memory is only a duplicate when the capture restates it. A
     // capture that contradicts it becomes its own memory, and real
     // contradictions are flagged for review.
-    const conflict = duplicate ? mergeConflict(duplicate, correction.text) : null;
+    const { memory: duplicate, conflict } = closest ?? {};
 
     if (duplicate && !conflict) {
       const before = getMemory(db, duplicate.id);
@@ -327,7 +339,7 @@ export async function processCorrection(
     ids.push(id);
   }
 
-  const nothingSaved = blockedByRejectedExemplar > 0 ? "similar_to_rejected" : "session_only";
+  const nothingSaved = (["similar_to_rejected", "session_only"] as const).find((code) => unsaved.has(code)) ?? "holds_secret";
   const reason_code = created > 0 ? "stored" : ids.length > 0 ? "repeated" : nothingSaved;
   unsaved.delete(reason_code);
   return {

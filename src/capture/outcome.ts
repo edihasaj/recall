@@ -6,7 +6,8 @@ import { isPastedTranscriptText, isQuestionOnlyText } from "./correction-detect.
  *
  * The code is kept on the activity event that already records the sentence:
  * `capture_skipped` on a prompt that never reached capture, `reason_code` on a
- * correction. `recall explain` reads them back.
+ * correction and on a prompt that went to the user's own model. `recall explain`
+ * reads them back.
  */
 export const CAPTURE_REASONS = {
   agent_authored: "Not saved. An agent wrote it, not you.",
@@ -16,6 +17,7 @@ export const CAPTURE_REASONS = {
   pasted_text: "Not saved. It looks like pasted output.",
   no_rule_signal: "Not saved. Nothing in the wording marks a lasting rule.",
   low_quality: "Not saved. It looked like a rule, but it was too unclear to keep.",
+  holds_secret: "Not saved. It is about a password or key, and Recall keeps none.",
   session_only: "Not saved. It was meant for that session only.",
   similar_to_rejected: "Not saved. It is too close to something you rejected.",
   queued: "Handed to a model, which decides whether to save it.",

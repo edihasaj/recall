@@ -22,6 +22,8 @@ import {
 import type { EnqueueConfig, EnqueueCounts } from "./task-queue.js";
 import type { MaintenanceTaskKind } from "../types.js";
 import { isUmpSourceCaptureContext } from "../capture/provenance.js";
+import { mergeConflict } from "../capture/merge-guard.js";
+import type { MemoryItem } from "../types.js";
 
 // --- Producers ---
 
@@ -44,6 +46,8 @@ export function enqueueExtractRulesFromPrompt(
     affects?: string | null;
     reported_by_agent?: boolean;
     queued_for?: "own";
+    /** Nothing in it lasts. It is only asked which words are secrets. */
+    only_secrets?: true;
   },
 ): string | null {
   return insertTaskIdempotent(db, {
@@ -62,6 +66,7 @@ export function enqueueExtractRulesFromPrompt(
       affects: payload.affects ?? null,
       reported_by_agent: payload.reported_by_agent === true,
       ...(payload.queued_for ? { queued_for: payload.queued_for } : {}),
+      ...(payload.only_secrets ? { only_secrets: true } : {}),
     },
   });
 }
@@ -101,6 +106,8 @@ export function produceRefineCandidateTasks(
 
   let enqueued = 0;
   for (const row of candidates) {
+    // Refining keeps only durable rules; a fact said twice is not one.
+    if (row.type === "decision") continue;
     if (row.repetition_count < config.refine_min_repetition) continue;
     if (!row.repo) continue;
 
@@ -221,16 +228,13 @@ export async function produceMergeDuplicateTasks(
     const peerRows = db.select().from(memories)
       .where(inArray(memories.id, peers.map((p) => p.id)))
       .all()
-      .filter((row) => !isUmpSourceCaptureContext(row.capture_context));
+      .filter((row) => !isUmpSourceCaptureContext(row.capture_context))
+      // What is plainly different needs no question.
+      .filter((row) => !mergeConflict(mem as unknown as MemoryItem, row.text));
     if (peerRows.length === 0) continue;
 
+    // Whoever of them comes first asks for all, and then they count as seen.
     const cluster = [mem.id, ...peerRows.map((r) => r.id)].sort();
-    // Dedupe symmetric clusters: only act from the anchor.
-    if (cluster[0] !== mem.id) {
-      for (const id of cluster) visited.add(id);
-      continue;
-    }
-
     const clusterRows = db.select().from(memories)
       .where(inArray(memories.id, cluster))
       .all();
@@ -245,7 +249,8 @@ export async function produceMergeDuplicateTasks(
 
     const id = insertTaskIdempotent(db, {
       kind: "merge_duplicates",
-      target: cluster[0],
+      // All of them, so that a new one that says the same is a new question. Some may have been kept apart before.
+      target: cluster.join(","),
       repo: mem.repo,
       payload: {
         repo: mem.repo,

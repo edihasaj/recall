@@ -2,6 +2,7 @@ import { and, eq, gte, inArray } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import type { RecallDb } from "../db/client.js";
 import { memories, memoryInjections, memoryValueEvents } from "../db/schema.js";
+import { toKeep } from "../security/named-secrets.js";
 import type { ActivitySource, FeedbackOutcome } from "../types.js";
 import { getMemory } from "./memory.js";
 
@@ -62,7 +63,7 @@ export function recordMemoryValueEvent(
       source: input.source,
       injected_tokens_estimate: Math.max(0, Math.round(input.injected_tokens_estimate ?? 0)),
       saved_tokens_estimate: Math.max(0, Math.round(input.saved_tokens_estimate ?? 0)),
-      evidence: (input.evidence ?? {}) as any,
+      evidence: toKeep(input.session_id, input.evidence ?? {}) as any,
       created_at: input.created_at ?? new Date().toISOString(),
     })
     .run();

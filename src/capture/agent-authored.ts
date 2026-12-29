@@ -2,6 +2,9 @@ export type AgentAuthoredEnvelope =
   | "t3_delegated_result"
   | "routed_worker"
   | "t3_context_handoff"
+  | "t3_note"
+  | "t3_continuation"
+  | "t3_guest_message"
   | "t3_agent_message"
   | "t3_pull_request_update"
   | "delegation_brief";
@@ -32,6 +35,17 @@ const T3_DELEGATED_RESULT_RE = new RegExp([
 const ROUTED_WORKER_RE = /^\[routed worker\]/;
 
 const T3_CONTEXT_HANDOFF_RE = /^Context handoff \(/;
+
+// After a restart or a Stop, T3 puts a note about lost work in front of the
+// user's next message, or sends it alone.
+const T3_NOTE_RE =
+  /^Note: (?:(?:the T3 server restarted|the agent runtime process exited), and this background work was cancelled|Stop on this thread also stopped these delegated tasks)\b/;
+
+// The text with which T3 goes on after a turn that was cut short. The same
+// sentence comes back in session after session, so it would look confirmed.
+const T3_CONTINUATION_RE = /^Continue where you left off\. Your last turn was cut short\b/;
+
+const T3_GUEST_MESSAGE_RE = /^Message from guest [^\r\n]{1,200}, sent by the owner:/;
 
 const T3_AGENT_MESSAGE_RE =
   /^\[T3 Code: (?:the agent in T3 thread "|scheduled task "|this message came through T3 Code's tools,)/;
@@ -69,6 +83,9 @@ export function agentAuthoredEnvelope(rawText: string): AgentAuthoredEnvelope | 
   if (T3_DELEGATED_RESULT_RE.test(text)) return "t3_delegated_result";
   if (ROUTED_WORKER_RE.test(text)) return "routed_worker";
   if (T3_CONTEXT_HANDOFF_RE.test(text)) return "t3_context_handoff";
+  if (T3_NOTE_RE.test(text)) return "t3_note";
+  if (T3_CONTINUATION_RE.test(text)) return "t3_continuation";
+  if (T3_GUEST_MESSAGE_RE.test(text)) return "t3_guest_message";
   if (T3_AGENT_MESSAGE_RE.test(text)) return "t3_agent_message";
   if (T3_PULL_REQUEST_UPDATE_RE.test(text)) return "t3_pull_request_update";
   if (looksLikeDelegationBrief(text)) return "delegation_brief";
@@ -77,6 +94,11 @@ export function agentAuthoredEnvelope(rawText: string): AgentAuthoredEnvelope | 
 
 export function isAgentAuthoredPrompt(text: string): boolean {
   return agentAuthoredEnvelope(text) !== null;
+}
+
+/** Envelopes that stand in front of the user's own message instead of replacing it. */
+export function carriesUserMessage(envelope: AgentAuthoredEnvelope | null): boolean {
+  return envelope === "t3_context_handoff" || envelope === "t3_note";
 }
 
 /**
@@ -90,12 +112,13 @@ export function hasAgentTransportEnvelope(text: string): boolean {
 }
 
 /**
- * Every text that follows a `User message:` separator in a context handoff,
- * one entry per separator. Empty when the text is not a handoff or carries no
- * separator, for example because it was truncated before the user message.
+ * Every text that follows a `User message:` separator in a context handoff or
+ * behind a note, one entry per separator. Empty when the text is neither or
+ * carries no separator, for example because it was truncated before the user
+ * message.
  */
 export function handoffUserMessages(text: string): string[] {
-  if (agentAuthoredEnvelope(text) !== "t3_context_handoff") return [];
+  if (!carriesUserMessage(agentAuthoredEnvelope(text))) return [];
   const delimiters = [...text.matchAll(/\r?\n\r?\nUser message:\r?\n/g)];
   if (delimiters.length > 0) {
     return delimiters.map((delimiter) => text.slice(delimiter.index! + delimiter[0].length).trim());
@@ -106,12 +129,12 @@ export function handoffUserMessages(text: string): string[] {
 }
 
 /**
- * Extract the final user message replayed by a T3 context handoff. Prefer the
+ * Extract the final user message behind a T3 context handoff or note. Prefer the
  * renderer's blank-line delimiter. Older or transformed envelopes may retain
  * only the `User message:` line, which is safe only when it occurs once.
  */
 export function userAuthoredPortion(text: string): string | null {
-  if (agentAuthoredEnvelope(text) !== "t3_context_handoff") return null;
+  if (!carriesUserMessage(agentAuthoredEnvelope(text))) return null;
 
   const rendererDelimiter = /\r?\n\r?\nUser message:\r?\n/g;
   const delimiters = [...text.matchAll(rendererDelimiter)];

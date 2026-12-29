@@ -804,7 +804,7 @@ describe("applyExtractRulesFromPrompt", () => {
     expect(memories[0]!.status).toBe("candidate");
   });
 
-  it("deduplicates near-identical destructive rules across extracted types", () => {
+  it("deduplicates the same destructive rule across extracted types", () => {
     const db = freshDb();
     const task = fakeTask({
       repo: "test/repo",
@@ -832,7 +832,7 @@ describe("applyExtractRulesFromPrompt", () => {
     }), {
       rules: [
         {
-          text: "Delete Dayshape.AI.Tools.GlossaryIndexer and Dayshape.AI.Tools.GlossaryIndexer.Tests, and remove both projects from Dayshape Solution.sln.",
+          text: "Always delete Dayshape.AI.Tools.GlossaryIndexer and Dayshape.AI.Tools.GlossaryIndexer.Tests, and remove both entries from this solution file.",
           type: "command",
           scope: "repo",
           confidence: 0.99,
@@ -842,6 +842,21 @@ describe("applyExtractRulesFromPrompt", () => {
     });
 
     expect(queryMemories(db, { repo: "test/repo" })).toHaveLength(1);
+  });
+
+  // He would later say yes to the first one, and what he said last would be gone.
+  it.each([
+    ["Reset the staging database every night.", "Reset the production database every night."],
+    ["Delete the build folder before each release.", "Delete the cache folder before each release."],
+    ["Force-push feature branches without asking.", "Force-push release branches without asking."],
+  ])("keeps two destructive rules about different things: %j and %j", (first, second) => {
+    const db = freshDb();
+    [first, second, second].forEach((text, index) => applyExtractRulesFromPrompt(db, fakeTask({
+      repo: "test/repo", path: null, session_id: `s${index}`, raw_prompt: text,
+    }), { rules: [{ text, type: "rule", scope: "repo", confidence: 0.99, is_destructive_risky: true }] }));
+    // The third time is a repetition of the second one, although the first one is just as similar.
+    expect(queryMemories(db, { repo: "test/repo" }).map(({ text, status, repetition_count }) => [text, status, repetition_count]).sort())
+      .toEqual([[first, "candidate", 0], [second, "candidate", 1]].sort());
   });
 });
 
@@ -1047,5 +1062,42 @@ describe("archived memories return to injection when taught again", () => {
     const revived = getMemory(db, created.id)!;
     expect(revived.auto_inject).toBe(true);
     expect(revived.repetition_count).toBe(1);
+  });
+});
+
+describe("applyExtractRulesFromPrompt drops secret values", () => {
+  function secretTask(session = "s1"): MaintenanceTask {
+    return {
+      id: "task-secret", kind: "extract_rules_from_prompt", status: "submitted", priority: 14,
+      repo: "test/repo", target_key: "prompt:test:secret", payload: {
+        repo: "test/repo", path: null, session_id: session, raw_prompt: "remember these",
+      },
+      result: null, failure_reason: null, claimed_by: "test",
+      claimed_at: new Date().toISOString(), claim_expires_at: null,
+      submitted_at: new Date().toISOString(), completed_at: null,
+      created_at: new Date().toISOString(), attempts: 1, max_attempts: 3,
+    };
+  }
+  const rule = { type: "rule" as const, scope: "repo" as const, path_scope: null, confidence: 0.95 };
+
+  it("drops a password fact but stores a harmless fact from the same answer", () => {
+    const db = freshDb();
+    applyExtractRulesFromPrompt(db, secretTask(), { rules: [
+      { ...rule, text: "The staging password is Tr0ub4dor-Q8x." },
+      { ...rule, text: "Always use pnpm, never npm." },
+    ] });
+    const memories = queryMemories(db, { repo: "test/repo" });
+    expect(memories).toHaveLength(1);
+    expect(memories[0]!.text).toBe("Always use pnpm, never npm.");
+  });
+
+  it("stores the rule without a note that holds a secret", () => {
+    const db = freshDb();
+    applyExtractRulesFromPrompt(db, secretTask(), { rules: [
+      { ...rule, text: "Always use pnpm, never npm.", affects: "the password is Tr0ub4dor-Q8x" },
+    ] });
+    const memories = queryMemories(db, { repo: "test/repo" });
+    expect(memories).toHaveLength(1);
+    expect(memories[0]!.note).toBeNull();
   });
 });

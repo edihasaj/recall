@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { eq } from "drizzle-orm";
 import { initStandaloneDb } from "../src/db/client.js";
-import { createMemory, getMemory, listRepos } from "../src/models/memory.js";
+import { createMemory, getMemory, listRepos, queryMemories } from "../src/models/memory.js";
 import {
   listCleanupRuns,
   planDedupeExact,
@@ -118,13 +118,16 @@ describe("maintenance cleanup — dedupeExact", () => {
 });
 
 describe("maintenance cleanup — rejectFragmentCandidates", () => {
-  it("rejects too-short, trailing-question, bare-modal, and verbless candidates", () => {
+  it("rejects candidates that are clearly a scrap of speech", () => {
     const db = freshDb();
     const cases: Array<[string, string[]]> = [
       ["never downtime?", ["trailing_question"]],
-      ["must stay", ["too_short", "bare_modal"]],
-      ["required scope per endpoint. Drive and the new", ["no_verb"]],
-      ["required I guess", ["no_verb"]],
+      ["must stay", ["bare_modal"]],
+      ["always be used.", ["bare_modal"]],
+      ["never really.", ["bare_modal"]],
+      ["must be it.", ["bare_modal"]],
+      ["never that one", ["bare_modal"]],
+      ["never sends a banner —", ["trailing_dash"]],
     ];
     for (const [text] of cases) {
       createMemory(db, {
@@ -138,6 +141,43 @@ describe("maintenance cleanup — rejectFragmentCandidates", () => {
       const expected = cases.find(([t]) => t === item.text)![1];
       expect(item.reasons).toEqual(expect.arrayContaining(expected));
     }
+  });
+
+  // A model, an agent or the user stored them on purpose. The list of verbs is short, and a day
+  // later it would throw out most facts and many rules.
+  it.each([
+    ["a fact without a verb of the list", "Drita owns the support queue now, no longer Arben."],
+    ["a rule without a verb of the list", "Never put customer names in screenshots for the help center."],
+    ["a short rule", "Use pnpm, not Yarn."],
+    ["a rule in three words", "Always be brief."],
+    ["another one", "Never use that."],
+    ["a long rule", `Before a release: ${"check the numbers of the last one, ".repeat(20)}then ask.`],
+  ])("keeps %s", (_, text) => {
+    const db = freshDb();
+    for (const confidence of [0.5, 0.95]) {
+      createMemory(db, { type: "decision", text, scope: "repo", repo: `r${confidence}`, source: "user_correction", confidence });
+    }
+    expect(planRejectFragments(db)).toHaveLength(0);
+    runDeterministicCleanup(db, { dryRun: false });
+    expect(queryMemories(db, {}).map((memory) => memory.status).sort()).toEqual(["active", "candidate"]);
+    // Said again, it is confirmed like any other one.
+    db.update(memories).set({ repetition_count: 2 }).run();
+    expect(planPromoteRepeats(db).map((plan) => plan.text)).toEqual([text]);
+  });
+
+  it("does not disown what stands beside a question of the user", () => {
+    const db = freshDb();
+    for (const confidence of [0.5, 0.95]) {
+      createMemory(db, {
+        type: "decision", text: "The office is in Bergen.", scope: "repo", repo: `r${confidence}`,
+        source: "user_correction", confidence,
+        evidence: [{
+          type: "session_correction", session: "s1", timestamp: new Date().toISOString(),
+          context: "Which printer is best for a small room? Our office is in Bergen.",
+        }],
+      });
+    }
+    expect(planRejectFragments(db)).toHaveLength(0);
   });
 
   it("does not reject well-formed corrections", () => {

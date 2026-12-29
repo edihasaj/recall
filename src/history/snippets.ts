@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { RecallDb } from "../db/client.js";
 import { historySnippets } from "../db/schema.js";
 import { historySnippetDedupeKey } from "../models/dedupe.js";
+import { toKeep } from "../security/named-secrets.js";
 import type { HistorySnippet, HistorySnippetKind } from "../types.js";
 
 type HistorySnippetRow = typeof historySnippets.$inferSelect;
@@ -19,7 +20,8 @@ export function createHistorySnippet(
   db: RecallDb,
   input: CreateHistorySnippetInput,
 ): string {
-  const dedupeKey = historySnippetDedupeKey(input);
+  const { text } = toKeep(input.session_id, { text: input.text });
+  const dedupeKey = historySnippetDedupeKey({ ...input, text });
   const existing = db.select().from(historySnippets)
     .where(eq(historySnippets.dedupe_key, dedupeKey))
     .get();
@@ -33,7 +35,7 @@ export function createHistorySnippet(
       repo: input.repo ?? null,
       session_id: input.session_id ?? null,
       kind: input.kind,
-      text: input.text,
+      text,
       dedupe_key: dedupeKey,
       source_activity_ids: input.source_activity_ids ?? [],
       created_at: now,
