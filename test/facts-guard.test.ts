@@ -342,6 +342,9 @@ describe("merge step", () => {
     await expect(ask()).resolves.toBe(0);
     ids.push(ordinary(db, texts[2]!));
     await expect(ask()).resolves.toBe(1);
+    // All of them are the question, whichever id happens to be the first.
+    const [asked] = listTasks(db, { kinds: ["merge_duplicates"], status: ["pending"] });
+    expect(ids.filter((id) => asked!.target_key.includes(id))).toEqual(ids);
   });
 
   it("asks the model which ones say the same", () => {
