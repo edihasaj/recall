@@ -51,6 +51,8 @@ describe("the same said again", () => {
     ["It just works with uv", "It works with uv"],
     ["The key was just moved to the vault", "The key was moved to the vault"],
     ["Use pnpm, just", "Use pnpm"],
+    ["Just restart the worker when it hangs", "Restart the worker when it hangs"],
+    ["Just make sure that the tests run", "Make sure that the tests run"],
   ])("%j and %j", (a, b) => expect(bothWays(a, b)).toEqual([null, null]));
 });
 
@@ -220,6 +222,18 @@ describe("what overrules a model", () => {
     ["Use Docker just for tests", "Use Docker for tests", "just"],
     ["just use docker for tests", "Use Docker for tests.", null],
   ])("better words for %j: %j", (said, reworded, lost) => expect(lostInRewording(said, reworded)).toBe(lost));
+
+  // Without reading it nobody can tell whether "just" is "only" here. A model may.
+  it.each([["Just archive the logs", "Archive the logs"], ["You can just archive the logs", "You can archive the logs"], ["The api just works", "The api works"]])("leaves %j and %j to a model", (one, other) => {
+    expect(bothWays(one, other)).toEqual(["just", "just"].map((word) => expect.stringMatching(new RegExp(word, "i"))));
+    expect([changedDetail(one, other), changedDetail(other, one), lostInRewording(one, `${other}.`)]).toEqual([null, null, null]);
+  });
+
+  it.each([
+    ["Use Docker just for tests", "Use Docker for tests"], ["Push just to main", "Push to main"], ["Run just tests", "Run tests"], ["Just tests run on main", "Tests run on main"],
+    ["Keep just 5 rows", "Keep 5 rows"], ["Read just `api/`", "Read `api/`"], ["just arben may merge", "arben may merge"], ["Use just this tool", "Use this tool"],
+    ["Use pnpm. Just tests run on main", "Use pnpm. Tests run on main"], ["just Drita merges", "Drita merges"],
+  ])("but not %j and %j", (one, other) => expect([changedDetail(one, other), changedDetail(other, one)]).toEqual(["just", "just"].map((word) => expect.stringMatching(new RegExp(word, "i")))));
 
   it("may take a name or a number from what was said around it", () => {
     const around = "Drita is back on Monday. The old port was 4000.";

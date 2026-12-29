@@ -36,12 +36,18 @@ const VERBS = [
   "use run keep set add put write read do take get give ask tell show send open close start begin stop skip avoid check fix build test",
   "deploy install commit push pull merge move copy delete remove rename create update store save load call follow treat report ensure",
   "require allow let try wait look work think switch turn replace return leave limit log prefer choose",
+  "restart ignore ping rebase squash bump tag mention revert reset clean drop edit change",
 ];
 /** Many sentences begin with one of these, so there its capital says nothing. Any other word there may be a name, also "Mark". */
-const FIRST_WORDS = list(...VERBS, "all any every each both some most then next");
-/** "Just use it" and "just so you know" say nothing of their own. Before anything else "just" is "only": "just for tests". */
-const BEHIND_JUST = new Set([...list(...VERBS, "please want need have had did got be is was were been say said saw notice found finish wonder now as like because that")].map(stem));
-const JUST_AN_IDIOM = /^\s+(?:so\s+you|to\s+(?:be|make|let|say)|in\s+case|a\s+(?:note|reminder|heads|quick|thought|question|second|moment))\b/i;
+const FIRST_WORDS = list(...VERBS, "all any every each both some most then next just?");
+/** "Just use it" and "just so you know" say nothing of their own. */
+const BEHIND_JUST = new Set([...list(...VERBS, "please want need have had did got be is was were been say said saw notice found finish wonder now as like because")].map(stem));
+const JUST_AN_IDIOM = /^\s+(?:so\s+you|to\s+(?:be|make|let|say)|in\s+case|make\s+sure|a\s+(?:note|reminder|heads|quick|thought|question|second|moment))\b/i;
+/** "Just for tests", "just these", "just 5 rows", "just `api/`", "just Arben" and "just arben may" are "only". */
+const JUST_IS_ONLY = new RegExp([
+  String.raw`^\s+[\p{Lu}\p{N}@#"'\x60]`, String.raw`^\s+(?:for|in|on|at|to|with|by|from|during|when|if|after|before|the|this|that|these|those|one|two|three|my|our|your)\b`,
+  String.raw`^\s+\p{L}+\s+(?:may|can|must|should|could|will|is|are|was|has|does)\b`,
+].join("|"), "u");
 const NUMBERS: Readonly<Record<string, number>> = Object.fromEntries([
   ..."zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen"
     .split(" ").map((word, value) => [word, value]),
@@ -89,7 +95,7 @@ function wordsOf(text: string): Word[] {
     // "The us bucket" and "us-east-1" are a place, "tell us" is not.
     const isPlace = key === "us" && (text[end] === "-" || /\b(?:the|an?|our|your)\s$/i.test(text.slice(Math.max(0, index - 6), index)));
     const isName = isPlace || /\p{Lu}/u.test(isFirst ? raw.slice(1) : raw);
-    const known = isFirst && OPENINGS.has(key) ? "please" : inContext(key, last?.key ?? "", text.slice(end, end + 20));
+    const known = isFirst && OPENINGS.has(key) ? "please" : inContext(key, isFirst ? "" : last?.key ?? "", text.slice(end, end + 40));
     words.push({ raw, key: known, isNumber: false, isName, mayBeName: isFirst && !isName && /^\p{Lu}/u.test(raw) });
   }
   return withDates(withNumbers(words));
@@ -104,20 +110,25 @@ function inContext(key: string, before: string, behind: string): string {
   if (isNeed && /^\s+not\b/i.test(behind)) return "needless";
   if ((isNeed || (/^(?:have|has)$/.test(key) && /^\s+to\b/i.test(behind))) && (SAME[before] ?? before) === "not") return "necessary";
   if (key === "make" && /^\s+sure\b/i.test(behind)) return "please";
-  if (key === "just") return isFiller(before, behind) ? "just" : "only";
+  if (key === "just") return meaningOfJust(before, behind);
   // "In this repo" is here.
   if (key === "in" && /^\s+(?:here\b|this\s+(?:repo|project|codebase))/i.test(behind)) return "here";
   if (before === "this" && /^(?:repo|repository|project|codebase)$/.test(key)) return "here";
   return key;
 }
 
-/** Whether "just" says nothing here: "just use it", "I just moved it", "it just works". "Run just tests" is about a thing. */
-function isFiller(before: string, behind: string): boolean {
-  const next = /^\s+(\p{L}+)/u.exec(behind)?.[1];
-  // "Just 5 rows" and "just `api/`"
-  if (!next) return !/^\s+[\p{N}@#"'`]/u.test(behind);
-  const isThing = next.endsWith("s") && !/^(?:is|was|as)$/.test(next) && !/^(?:it|this|that|which|who|she|he)$/.test(before);
-  return JUST_AN_IDIOM.test(behind) || (BEHIND_JUST.has(stem(next)) && !isThing);
+/**
+ * "Just" says nothing in "just use it", and it is "only" in "just for tests". In between nobody can tell without
+ * reading it, "just archive it" and "use just pnpm". There it is a word like any other, and a model may still see that both are the same.
+ */
+function meaningOfJust(before: string, behind: string): string {
+  if (JUST_AN_IDIOM.test(behind)) return "just";
+  const next = /^\s+(\p{L}+)/u.exec(behind)?.[1] ?? "";
+  // "Run just tests", but "it just runs"
+  const isPlural = /[^siu]s$/.test(next);
+  if (JUST_IS_ONLY.test(behind) || (isPlural && (before === "" || BEHIND_JUST.has(stem(before))))) return "only";
+  const isVerb = BEHIND_JUST.has(stem(next)) && (!isPlural || /^(?:it|this|that|which|who|she|he)$/.test(before));
+  return next === "" || isVerb ? "just" : "just?";
 }
 
 /** "forty-five" and "eight hundred" in digits. "One" on its own is mostly no number: "the one on the left". */
