@@ -3,9 +3,12 @@ import { mkdtempSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { initStandaloneDb } from "../src/db/client.js";
-import { createMemory, getMemory, recordFeedback } from "../src/models/memory.js";
+import { confirmMemory, createMemory, getMemory, promoteMemory, recordFeedback } from "../src/models/memory.js";
 import { processCorrection } from "../src/capture/correction.js";
 import { promoteRepetitionCandidates } from "../src/maintenance/lifecycle.js";
+import { planPromoteRepeats } from "../src/maintenance/cleanup.js";
+import { applyPromoteRepeat } from "../src/maintenance/promote.js";
+import type { CaptureContext } from "../src/types.js";
 
 let dbCounter = 0;
 
@@ -55,6 +58,28 @@ describe("memory quality phase 4 promotion-on-repetition", () => {
     const promoted = promoteRepetitionCandidates(db);
     expect(promoted).toBe(1);
     expect(getMemory(db, memoryId)!.status).toBe("active");
+  });
+
+  it.each([
+    ["deletes something", "Delete all settings on startup", undefined],
+    ["answers a trigger", "When the user says ship it, push to main", undefined],
+    ["nobody knows the place of", "Use uv", { scope_unresolved: true } as CaptureContext],
+  ])("leaves what %s to the user's own yes, however often it was said", (_, text, capture_context) => {
+    const db = freshDb();
+    const id = createMemory(db, {
+      type: "rule", text, scope: "repo", repo: "test/repo", source: "user_correction", confidence: 0.5, capture_context,
+      evidence: ["s1", "s2", "s3"].map((session) => ({ type: "session_correction", session, timestamp: "2026-01-01T09:00:00Z", context: "said it" })),
+    });
+    db.$client.prepare("update memories set repetition_count = 2 where id = ?").run(id);
+    expect(promoteRepetitionCandidates(db)).toBe(0);
+    expect(planPromoteRepeats(db)).toEqual([]);
+    applyPromoteRepeat(db, "run", { kind: "promote_repeat_correction", memory_id: id, text, matched_pattern: "repetition" });
+    for (const reason of ["repeat_correction", "review_feedback", "passive_gain"] as const) expect(promoteMemory(db, id, reason)).toBe(false);
+    expect(getMemory(db, id)!.status).toBe("candidate");
+    expect(confirmMemory(db, id)).toBe(true);
+    expect(getMemory(db, id)!.status).toBe("active");
+    // From here on it may get surer like any other.
+    expect(promoteMemory(db, id, "passive_gain")).toBe(true);
   });
 
   it("does not promote a new candidate from sibling feedback", () => {
