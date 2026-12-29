@@ -51,6 +51,8 @@ describe("rules that a person has to confirm", () => {
     "never merge a pull request without my review",
     "never deploy to production without asking me first",
     "deploying without asking me is not allowed",
+    "force-push --no-verify is forbidden",
+    "rm -rf --no-preserve-root -v is forbidden here",
   ])("not one that forbids it: %s", (text) => expect(isDestructiveRisky(text)).toBe(false));
 
   it.each([
@@ -97,4 +99,18 @@ describe("rules that a person has to confirm", () => {
     "use the -f switch for the config",
     "use pnpm without npm",
   ])("and not one that is harmless: %s", (text) => expect(isDestructiveRisky(text)).toBe(false));
+
+  // 44 dashes once took 0.4 seconds, and every 4 more seven times as long. A line of them stands in many texts.
+  it("judges a line of dashes at once", () => {
+    const start = performance.now();
+    expect(isDestructiveRisky(`force push ${"-".repeat(50)}`)).toBe(true);
+    expect(performance.now() - start).toBeLessThan(1_000);
+  });
+
+  it("judges a very long text at once, and does not take it for a rule that forbids something", () => {
+    const start = performance.now();
+    expect(isDestructiveRisky("push ".repeat(80_000))).toBe(false);
+    expect(isDestructiveRisky("never delete the file ".repeat(20_000))).toBe(true);
+    expect(performance.now() - start).toBeLessThan(5_000);
+  });
 });

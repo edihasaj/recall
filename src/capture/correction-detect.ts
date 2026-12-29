@@ -67,22 +67,31 @@ const FORBIDS_WITHOUT_RE = new RegExp(
   String.raw`${NOT}(?!(?:\w+\s+)?(?:(?:ask|wait|hesitat|bother|worr|stop|forget|fail|need|have|feel|mind|hurt|fear)\w*|be|go\s+wrong)\b)(?:(?!(?:if|when\w*|unless|until|and|but|or|so|then|because|before|after|that)\b)[\w./-]+\s+){1,4}$`, "i");
 // "Force pushing to main is forbidden", but not "force-push whenever a push is not allowed".
 const FORBIDDEN_AFTER_RE =
-  /^(?:ing|es|ed)?(?:\s*-\S+)*(?:\s+(?:me|us|first|here)|\s+(?:to|on|in|into|for|from)(?:\s+[\w./-]+){1,2})?\s+(?:is|are)\s+(?:\w+ly\s+)?(?:forbidden|banned|prohibited|not\s+allowed|off[\s-]limits)\b/i;
+  /^(?:ing|es|ed)?(?:-\S+)?(?:\s+-\S+)*(?:\s+(?:me|us|first|here)|\s+(?:to|on|in|into|for|from)(?:\s+[\w./-]+){1,2})?\s+(?:is|are)\s+(?:\w+ly\s+)?(?:forbidden|banned|prohibited|not\s+allowed|off[\s-]limits)\b/i;
 
 // Risky whatever they are about, each with what forbids it.
 const RISKY_ACTIONS: ReadonlyArray<readonly [action: RegExp, forbids: RegExp]> = [
   [/\bforced?[\s-]?push/gi, FORBIDS_DOING_RE],
-  [/\bpush(?:es|ed|ing)?\b[^,;\n]*?\s(?:--force\b|-f\b)/gi, FORBIDS_DOING_RE],
+  [/\bpush(?:es|ed|ing)?\b[^,;\n]{0,200}?\s(?:--force\b|-f\b)/gi, FORBIDS_DOING_RE],
   // Any order and spelling of the two switches: -rf, -fr, -r -f, --recursive --force.
   [/\brm\s+(?=(?:-\S+\s+)*-\S*r)(?=(?:-\S+\s+)*-\S*f)/gi, FORBIDS_DOING_RE],
   [/\bwithout\s+(?:\w+\s+){0,4}(?:asking|confirmation|confirming|approval|permission|review)\b/gi, FORBIDS_WITHOUT_RE],
 ];
 
+// Every place is judged by the words around it. A text that names it more often than
+// this is no rule that forbids it, and reading around each place would take too long.
+const MOST_PLACES = 50;
+
+function asksFor(text: string, action: RegExp, forbidden: (from: number, to: number) => boolean): boolean {
+  const places = [...text.matchAll(action)];
+  return places.length > MOST_PLACES || places.some(({ 0: words, index }) => !forbidden(index, index + words.length));
+}
+
 export function isDestructiveRisky(text: string): boolean {
   if (HIGH_RISK_TARGET_RE.test(text)
-    && [...text.matchAll(DESTRUCTIVE_VERB_RE)].some(({ index }) => !FORBIDS_VERB_RE.test(text.slice(0, index)))) return true;
-  return RISKY_ACTIONS.some(([action, forbids]) => [...text.matchAll(action)].some(({ 0: found, index }) =>
-    !forbids.test(text.slice(0, index)) && !FORBIDDEN_AFTER_RE.test(text.slice(index + found.length))));
+    && asksFor(text, DESTRUCTIVE_VERB_RE, (from) => FORBIDS_VERB_RE.test(text.slice(0, from)))) return true;
+  return RISKY_ACTIONS.some(([action, forbids]) => asksFor(text, action, (from, to) =>
+    forbids.test(text.slice(0, from)) || FORBIDDEN_AFTER_RE.test(text.slice(to))));
 }
 
 // A captured rule is "trigger-template-shaped" when it conditions an action on
