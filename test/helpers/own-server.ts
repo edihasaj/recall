@@ -22,9 +22,11 @@ export type StubAnswer = { status: number; json: unknown };
 
 export interface OwnStub {
   url: string;
-  /** Every question but the one about secrets, which comes first for some messages. */
+  /** Every question but the one about secrets, which comes first for some messages, and the second look. */
   requests: StubRequest[];
   aboutSecrets: StubRequest[];
+  /** The same question once more, because the first answer was empty. */
+  secondLooks: StubRequest[];
   /** What it answers to the question about secrets. */
   named: unknown;
   respond: (answer: (req: StubRequest) => StubAnswer) => void;
@@ -40,14 +42,16 @@ export async function startOwnStub(): Promise<OwnStub> {
   let answer: (req: StubRequest) => StubAnswer = () => OK_EMPTY_RULES;
   const requests: StubRequest[] = [];
   const aboutSecrets: StubRequest[] = [];
-  const stub = { requests, aboutSecrets, named: { secrets: [] } as unknown };
+  const secondLooks: StubRequest[] = [];
+  const stub = { requests, aboutSecrets, secondLooks, named: { secrets: [] } as unknown };
   const server: Server = createServer((req, res) => {
     let raw = "";
     req.on("data", (chunk) => { raw += chunk; });
     req.on("end", () => {
       const request = { url: req.url ?? "", body: raw ? JSON.parse(raw) as Record<string, unknown> : {} };
       const isAboutSecrets = raw.includes("You guard a notebook.");
-      (isAboutSecrets ? aboutSecrets : requests).push(request);
+      const isSecondLook = raw.includes("A first reader found nothing in this prompt.");
+      (isAboutSecrets ? aboutSecrets : isSecondLook ? secondLooks : requests).push(request);
       const { status, json } = isAboutSecrets
         ? { status: 200, json: { choices: [{ message: { content: JSON.stringify(stub.named) } }] } }
         : answer(request);
