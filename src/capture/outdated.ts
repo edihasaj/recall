@@ -108,20 +108,26 @@ function hasNoMorePhrases(says: readonly string[], words: readonly string[]): bo
 }
 
 /**
- * Whether the later line reads like the older one, with something else only where the old value stood. "Ask Pavel for
- * design reviews now, no longer Nora" has a word where "Ask Nora for reviews" has none, so Nora may still do the others.
+ * Whether the later line is the older one with something new only where something is over, and no more of it than is over.
+ * What stands there besides can be the case in which alone it holds: "Ship with UPS abroad now, no longer with DHL", or
+ * "Ask Pavel for design reviews now, no longer Nora".
  */
 function isAlike(says: readonly string[], words: readonly string[], isOver: (word: string) => boolean): boolean {
   const counts = (word: string, other: readonly string[]): boolean =>
     (PREPOSITIONS.includes(word) ? other.includes(word) : !isFunctionWord(word));
-  const telling = says.filter((word) => counts(word, words)), later = ` ${telling.join(" ")} `;
-  const [start = "", ...parts] = ` ${words.filter((word) => isOver(word) || counts(word, says))
-    .map((word) => (isOver(word) ? "*" : word)).join(" ")} `.split(/\*(?: \*)*/);
-  const end = parts.pop() ?? "";
-  // At the beginning a case needs no word like "on": "Sundays Tom packs the orders now, no longer Mira".
-  const first = words.findIndex((word) => !isOver(word) && counts(word, says));
-  return telling.indexOf(words[first]!) <= first
-    && later.startsWith(start) && later.endsWith(end) && parts.every((part) => later.includes(part));
+  const later = says.filter((word) => counts(word, words));
+  let at = 0, room = 0;
+  for (const word of words.filter((one) => isOver(one) || counts(one, says))) {
+    if (isOver(word)) {
+      room++;
+      continue;
+    }
+    const added = later.slice(at, at + room + 1).indexOf(word);
+    if (added < 0) return false;
+    at += added + 1;
+    room = 0;
+  }
+  return later.length - at <= room;
 }
 
 /** What he said for some files or for one project is an exception, and a line for more than that does not end it. */

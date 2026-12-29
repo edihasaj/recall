@@ -79,7 +79,7 @@ Monday" and says what of it is over. Then the older line leaves the list:
 | It is confirmed, and you said the later one only once | It stays and says that it no longer holds, and at which time the line stands that holds instead. So nothing that you confirmed disappears because of a single message |
 | It was [translated](#when-you-do-not-write-in-english) | The same, because a name may stand only there |
 | It says something that the later one does not mention | Both stay as they are, each with its time |
-| Only a part of it is over, or the later one names a case: "In summer, the gym no longer opens on Monday", or "Ask Pavel for design reviews now, no longer Nora" after "Ask Nora for reviews" | Both stay |
+| Only a part of it is over, or the later one says more than what took its place: "In summer, the gym no longer opens on Monday", or "Ship orders with UPS abroad now, no longer with DHL" | Both stay, because the older one can hold in the other cases |
 | You said it for some files or for one project, and the later one for more than that | Both stay, because the older one can be an exception |
 
 This goes by the words. When Recall cannot tell from them that the whole older line is over,
