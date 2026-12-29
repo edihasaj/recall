@@ -9,7 +9,6 @@ import { queueMemoryEmbeddingSync } from "../embeddings/embeddings.js";
 import { confirmWhenSaidAgain } from "../capture/said-again.js";
 import { sessionListGroup } from "../compiler/session-list.js";
 import { getRepoQualityProfile } from "../repo/quality.js";
-import { saidOtherwiseBetween } from "./said-between.js";
 import type { MaintenanceTask, MemoryItem } from "../types.js";
 import type {
   RefineCandidateResult,
@@ -241,10 +240,8 @@ export function applyMergeDuplicates(
   // The model says which ones are the same. What the user confirmed or said twice stays in any case, then what stands on
   // the list of a session, and before a report what he said himself.
   const winner = same.find(isConfirmedByUser) ?? same.find((memory) => sessionListGroup(memory) !== null) ?? same.find(isUsersOwn) ?? same[0];
-  const mayGo = same.filter((memory) => memory !== winner && !isConfirmedByUser(memory) && standsOnListLike(winner!, memory)
+  const losers = same.filter((memory) => memory !== winner && !isConfirmedByUser(memory) && standsOnListLike(winner!, memory)
     && holdsFor(memory, winner!.path_scope) && !mergeConflict(winner!, memory.text));
-  const stays = winner && mayGo.length > 0 ? saidOtherwiseBetween(db, winner, mayGo, same) : new Set<MemoryItem>();
-  const losers = mayGo.filter((memory) => !stays.has(memory));
   if (!winner || losers.length === 0) return { audit_entry_id: null, target_id: winnerId, changed_fields: [] };
   // Better words are meant for the chosen one, and nothing of a report gets into the user's own.
   const keepsItsWords = winner !== chosen || (isUsersOwn(winner) && !losers.every(isUsersOwn));

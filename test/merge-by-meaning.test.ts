@@ -289,32 +289,39 @@ describe("applier keeps on the list what stood there", () => {
   });
 });
 
-describe("applier does not hide what was said in between", () => {
-  function setup(db: RecallDb) {
-    stubConfig();
-    const winner = say(db, "Use pnpm for installs", { confidence: 0.5, evidence: [userEvidence("s1", "2026-01-01T09:00:00Z")] });
-    const between = say(db, "Use yarn for installs", { confidence: 0.9, evidence: [userEvidence("s2", "2026-01-02T09:00:00Z")] });
-    const loser = say(db, "Install packages with pnpm", { confidence: 0.5, evidence: [userEvidence("s3", "2026-01-03T09:00:00Z")] });
-    embed(db, winner, [1, 0, 0]);
-    embed(db, between, [1, 0, 0]);
-    embed(db, loser, [1, 0, 0]);
-    return { winner, between, loser };
-  }
+describe("applier keeps the last time", () => {
+  /** The lines of the list, without their times. */
+  const lines = (db: RecallDb): string[] => buildSessionList(db, { repo: "acme/shop" }).parts[0]!.text
+    .split("\n").filter((line) => /^\d{4}-/.test(line)).map((line) => line.slice("2026-01-01 09:00 ".length));
 
-  it("A, B, A' keeps all three", () => {
+  it.each([
+    ["that he came back to in other words", "2026-01-03T09:00:00Z", ["Use yarn for installs", "Use pnpm for installs"]],
+    ["that he had left before he chose another one", "2026-01-01T19:00:00Z", ["Use pnpm for installs", "Use yarn for installs"]],
+  ])("so that the later one of two choices is still the later one, for one %s", (_, saidAgain, inOrder) => {
     const db = freshDb();
-    const { winner, between, loser } = setup(db);
+    const winner = say(db, "Use pnpm for installs", { evidence: [userEvidence("s1", "2026-01-01T09:00:00Z")] });
+    say(db, "Use yarn for installs", { evidence: [userEvidence("s2", "2026-01-02T09:00:00Z"), userEvidence("s4", "2026-01-02T10:00:00Z")] });
+    const loser = say(db, "Install packages with pnpm", { confidence: 0.5, evidence: [userEvidence("s3", saidAgain)] });
     applyMergeDuplicates(db, mergeTask([{ id: winner, text: "" }, { id: loser, text: "" }]), { winner_id: winner, same_ids: [loser] });
-    expect([winner, between, loser].map((id) => getMemory(db, id)!.status === "rejected")).toEqual([false, false, false]);
+    expect(lines(db)).toEqual(inOrder);
+  });
+
+  it("also when both were said in the same session", () => {
+    const db = freshDb();
+    const winner = say(db, "Use pnpm for installs", { confidence: 0.5, evidence: [userEvidence("s1", "2026-01-01T09:00:00Z")] });
+    const loser = say(db, "Install packages with pnpm", { confidence: 0.5, evidence: [userEvidence("s1", "2026-01-03T09:00:00Z")] });
+    applyMergeDuplicates(db, mergeTask([{ id: winner, text: "" }, { id: loser, text: "" }]), { winner_id: winner, same_ids: [loser] });
+    expect(getMemory(db, winner)).toMatchObject({
+      status: "candidate", repetition_count: 0,
+      evidence: [{ session: "s1", timestamp: "2026-01-01T09:00:00Z", said_again_at: "2026-01-03T09:00:00Z" }],
+    });
   });
 
   it("A, A', A'' said in three sessions become one", () => {
-    stubConfig();
     const db = freshDb();
     const winner = say(db, "Use pnpm for installs", { confidence: 0.5, evidence: [userEvidence("s1", "2026-01-01T09:00:00Z")] });
     const loser = say(db, "Install packages with pnpm", { confidence: 0.5, evidence: [userEvidence("s2", "2026-01-02T09:00:00Z")] });
     const third = say(db, "Use pnpm for package installs", { confidence: 0.5, evidence: [userEvidence("s3", "2026-01-03T09:00:00Z")] });
-    for (const id of [winner, loser, third]) embed(db, id, [1, 0, 0]);
     applyMergeDuplicates(db, mergeTask([{ id: winner, text: "" }, { id: loser, text: "" }, { id: third, text: "" }]), { winner_id: winner, same_ids: [loser, third] });
     expect([loser, third].map((id) => getMemory(db, id)!.status)).toEqual(["rejected", "rejected"]);
     expect(getMemory(db, winner)).toMatchObject({ status: "active", repetition_count: 2 });
