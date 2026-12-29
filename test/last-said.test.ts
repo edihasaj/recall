@@ -76,6 +76,12 @@ describe("what he says again in the same session", () => {
     expect(last(id)).toBe(FRIDAY);
   });
 
+  it("counts with its own last time, when it comes from another memory", () => {
+    const id = save([said(MONDAY)]);
+    appendEvidence(db, id, said(MONDAY, { said_again_at: FRIDAY }));
+    expect(getMemory(db, id)!.evidence).toEqual([said(MONDAY, { said_again_at: FRIDAY })]);
+  });
+
   it("is not earlier because an older message was read later", () => {
     const id = save([said(MONDAY, { said_again_at: FRIDAY })]);
     appendEvidence(db, id, said(TUESDAY));
