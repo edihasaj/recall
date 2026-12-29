@@ -1049,3 +1049,40 @@ describe("archived memories return to injection when taught again", () => {
     expect(revived.repetition_count).toBe(1);
   });
 });
+
+describe("applyExtractRulesFromPrompt drops secret values", () => {
+  function secretTask(session = "s1"): MaintenanceTask {
+    return {
+      id: "task-secret", kind: "extract_rules_from_prompt", status: "submitted", priority: 14,
+      repo: "test/repo", target_key: "prompt:test:secret", payload: {
+        repo: "test/repo", path: null, session_id: session, raw_prompt: "remember these",
+      },
+      result: null, failure_reason: null, claimed_by: "test",
+      claimed_at: new Date().toISOString(), claim_expires_at: null,
+      submitted_at: new Date().toISOString(), completed_at: null,
+      created_at: new Date().toISOString(), attempts: 1, max_attempts: 3,
+    };
+  }
+  const rule = { type: "rule" as const, scope: "repo" as const, path_scope: null, confidence: 0.95 };
+
+  it("drops a password fact but stores a harmless fact from the same answer", () => {
+    const db = freshDb();
+    applyExtractRulesFromPrompt(db, secretTask(), { rules: [
+      { ...rule, text: "The staging password is Tr0ub4dor-Q8x." },
+      { ...rule, text: "Always use pnpm, never npm." },
+    ] });
+    const memories = queryMemories(db, { repo: "test/repo" });
+    expect(memories).toHaveLength(1);
+    expect(memories[0]!.text).toBe("Always use pnpm, never npm.");
+  });
+
+  it("stores the rule without a note that holds a secret", () => {
+    const db = freshDb();
+    applyExtractRulesFromPrompt(db, secretTask(), { rules: [
+      { ...rule, text: "Always use pnpm, never npm.", affects: "the password is Tr0ub4dor-Q8x" },
+    ] });
+    const memories = queryMemories(db, { repo: "test/repo" });
+    expect(memories).toHaveLength(1);
+    expect(memories[0]!.note).toBeNull();
+  });
+});
