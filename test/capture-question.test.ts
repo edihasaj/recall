@@ -34,6 +34,11 @@ describe("the question whether a message holds something lasting", () => {
     expect(user).toContain("contains neither a durable rule nor a lasting fact");
   });
 
+  it("wants no fault as a fact", () => {
+    expect(system).toContain("Faults: what a program, a page, a setting, a server or somebody does now and should not do");
+    expect(system).toContain("How it has to be is worth returning only when the user states that himself.");
+  });
+
   it("holds the message itself as data", () => {
     expect(user).toContain(JSON.stringify("Drita owns the support queue now."));
   });

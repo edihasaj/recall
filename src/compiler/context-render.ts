@@ -3,6 +3,7 @@ import type { HistorySnippet, MemoryItem } from "../types.js";
 import { listHistorySnippets } from "../history/snippets.js";
 import { searchHistorySnippets } from "../history/retrieval.js";
 import { textMatchScore } from "../text/match.js";
+import { ownWordsOf } from "../capture/own-words.js";
 import { containsGeneratedHistory, isConfirmedByUser, isUsersOwn, lastSaidAt } from "../capture/provenance.js";
 import { preferredEvidenceSpeaker, renderEvidenceSources } from "../history/evidence.js";
 import { HISTORY_LEXICAL_RELEVANCE_FLOOR, HISTORY_VECTOR_RELEVANCE_FLOOR, unconfirmedLabel } from "./context-query.js";
@@ -46,6 +47,7 @@ export function renderPack(given: MemoryItem[], repo: string, history: HistorySn
   }
 
   if (query !== undefined && items.some(isSaidOnce)) sections.push(SAID_ONCE_NOTE);
+  if (items.some(ownWordsOf)) sections.push(OWN_WORDS_NOTE);
 
   if (history.length > 0 || omittedHistoryCount > 0) {
     const historyText = history.map((snippet) => renderHistorySnippet(snippet, query)).filter(Boolean);
@@ -66,7 +68,7 @@ export function renderPack(given: MemoryItem[], repo: string, history: HistorySn
 // "When user says X, do Y" reads as suspicious in an unrelated repo.
 function renderMemoryBullet(memory: MemoryItem): string {
   const prefix = memory.scope === "global" ? "[global] " : "";
-  return `- ${prefix}${unconfirmedLabel(memory)}${renderMemoryText(memory)}`;
+  return `- ${prefix}${unconfirmedLabel(memory)}${renderMemoryText(memory)}${renderOwnWords(memory)}`;
 }
 
 const SAID_ONCE = "[said once]";
@@ -78,7 +80,7 @@ const isSaidOnce = (memory: MemoryItem): boolean => isUsersOwn(memory) && !isCon
 function renderAnswerBullet(memory: MemoryItem): string {
   if (!isUsersOwn(memory)) return renderMemoryBullet(memory);
   const labels = [memory.scope === "global" ? "[global] " : "", isSaidOnce(memory) ? `${SAID_ONCE} ` : ""].join("");
-  return `- ${renderSaidAt(lastSaidAt(memory))} ${labels}${renderMemoryText(memory)}`;
+  return `- ${renderSaidAt(lastSaidAt(memory))} ${labels}${renderMemoryText(memory)}${renderOwnWords(memory)}`;
 }
 
 /** Local time, as the user's clock and the agent's "today" show it. To the minute, because he can change his mind twice a day. */
@@ -91,6 +93,16 @@ export function renderSaidAt(at: number): string {
 /** The text as an agent sees it. An older entry can hold a password, because Recall once stored them. */
 export function renderMemoryText(memory: MemoryItem): string {
   return redactSensitiveText(textOfMemory(memory));
+}
+
+// Measured with a real agent, see docs/configuration.md.
+export const OWN_WORDS_NOTE =
+  "A line with own words behind it is a translation. Where the two differ, the own words hold, above all for names: what reads like an ordinary word there can be the name of a product, a shop or a person.";
+
+/** What the user wrote, behind a line that was translated from it. */
+export function renderOwnWords(memory: MemoryItem): string {
+  const own = ownWordsOf(memory);
+  return own ? ` (own words: "${redactSensitiveText(own)}")` : "";
 }
 
 function textOfMemory(memory: MemoryItem): string {

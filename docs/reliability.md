@@ -185,7 +185,9 @@ Standing on the session-start list does not count as use, so the disuse steps
 do not archive what the list gives in the current `RECALL_SESSION_LIST` mode:
 what you repeated or confirmed stays, even after 90 days without a match. For
 what you said once, the 60-day age limit of candidates and the 90 days without
-use still apply. With the list off the pruner behaves as before.
+use still apply, unless you said it after a confirmed line about the same thing:
+then it stays as long as that line, or the older one would hold again. With the
+list off the pruner behaves as before.
 
 Preview or apply the same rule manually:
 

@@ -1,0 +1,69 @@
+import type { MemoryItem } from "../types.js";
+import { EXPLICIT_CONFIRM_CONTEXT, isUserWritten } from "./provenance.js";
+
+/**
+ * A model writes each line in English. A shop called "Pear" then comes out of another language as a fruit, and of 159
+ * invented sentences in Albanian 40 lost such a name. So the user's own sentence stays with a line that was translated.
+ */
+
+/** When fewer of the line's words stand in the message, it is no longer in the user's language. Of 172 English lines the lowest had 0.4, of 136 translated ones the highest 0.56. */
+const SAME_LANGUAGE = 0.5;
+const MOST_CHARS = 240;
+
+const flat = (text: string): string => text.replace(/\s+/g, " ").trim();
+const wordsOf = (text: string): string[] => text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+
+/**
+ * The sentences of the message that hold a quote, when the line is a translation of them. `quotes` are the exact words
+ * on which the model bases the lines of this message, its own first. Null when the line is in the user's language, or
+ * when the message does not hold the quote.
+ */
+export function ownWordsBehind(line: string, message: string, quotes: readonly string[]): string | null {
+  const inMessage = new Set(wordsOf(message));
+  const words = wordsOf(line);
+  if (words.filter((word) => inMessage.has(word)).length >= words.length * SAME_LANGUAGE) return null;
+
+  const sentences = message.split(/(?<=[.!?;…])\s+|(?<=[。！？；])|\n+/u).map(flat).filter(Boolean);
+  const [own, ...others] = quotes.map((quote) => sentencesWith(sentences, quote));
+  if (!own || own.size === 0) return null;
+  // What he said beside it often holds the name: "Valon only delivers the prices of the Pear. Never change one without him."
+  const all = joined(sentences, new Set([...own, ...others.flatMap((found) => [...found])]));
+  const said = all.length <= MOST_CHARS ? all : joined(sentences, own);
+  return said.length <= MOST_CHARS ? said : `${said.slice(0, MOST_CHARS - 1)}…`;
+}
+
+/** The places of the sentences over which the quote goes. */
+function sentencesWith(sentences: readonly string[], quote: string): Set<number> {
+  const wanted = flat(quote).toLowerCase();
+  const found = new Set<number>();
+  const start = wanted ? sentences.join(" ").toLowerCase().indexOf(wanted) : -1;
+  if (start < 0) return found;
+  let from = 0;
+  for (const [place, sentence] of sentences.entries()) {
+    if (from < start + wanted.length && from + sentence.length > start) found.add(place);
+    from += sentence.length + 1;
+  }
+  return found;
+}
+
+function joined(sentences: readonly string[], places: ReadonlySet<number>): string {
+  return sentences.filter((_, place) => places.has(place)).join(" ");
+}
+
+/** His own words behind the line as it stands now: those that he said last. A mere "confirm" says nothing new. */
+export function ownWordsOf(memory: Pick<MemoryItem, "evidence">): string | null {
+  return lastSaid(memory)?.own_words ?? null;
+}
+
+/** What to look for a translated line by: his own words, with the whole message when it is short, because the name may stand in another sentence of it. */
+export function messageBehind(memory: Pick<MemoryItem, "evidence">): string | null {
+  const { own_words, context = "" } = lastSaid(memory) ?? {};
+  return own_words ? `${own_words} ${context.length <= MOST_CHARS ? context : ""}` : null;
+}
+
+function lastSaid(memory: Pick<MemoryItem, "evidence">) {
+  const said = memory.evidence.flatMap((entry) =>
+    entry.type === "session_correction" && isUserWritten(entry) && entry.context !== EXPLICIT_CONFIRM_CONTEXT ? [entry] : []);
+  return said.reduce<(typeof said)[number] | undefined>(
+    (best, next) => (!best || Date.parse(next.said_again_at ?? next.timestamp) >= Date.parse(best.said_again_at ?? best.timestamp) ? next : best), undefined);
+}

@@ -23,6 +23,7 @@ import { isHighRiskRule } from "../capture/correction.js";
 import { isEphemeralTaskConstraint, isMachinePrompt } from "../capture/context.js";
 import { isFixedReplyInstruction } from "../capture/fixed-reply.js";
 import { decideCaptureScope } from "../capture/scope.js";
+import { ownWordsBehind } from "../capture/own-words.js";
 import { isUmpSourceRecord, whoSaidIt } from "../capture/provenance.js";
 import { getRepoQualityProfile, seedCandidateConfidence } from "../repo/quality.js";
 import { withoutSecret } from "../security/redaction.js";
@@ -113,6 +114,7 @@ export function applyExtractRulesFromPrompt(
       continue;
     }
 
+    const own_words = ownWordsBehind(rule.text, payload.raw_prompt ?? "", [rule, ...result.rules].map((one) => one.durability_evidence ?? ""));
     const evidence: EvidenceEntry = {
       type: "session_correction",
       session: sessionId,
@@ -120,6 +122,7 @@ export function applyExtractRulesFromPrompt(
       timestamp: task.created_at,
       context: payload.raw_prompt ?? "",
       ...whoSaidIt({ ...payload, reported_by_agent: byAgent || payload.reported_by_agent }),
+      ...(own_words ? { own_words } : {}),
     };
 
     const note = withoutSecret(rule.affects ?? payload.affects ?? "") || null;

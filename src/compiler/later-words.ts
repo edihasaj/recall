@@ -1,9 +1,11 @@
 import { inArray } from "drizzle-orm";
+import { changesAmong, lastChangeOf } from "../capture/outdated.js";
 import { isUsersOwn, lastSaidAt } from "../capture/provenance.js";
 import type { RecallDb } from "../db/client.js";
 import { memoryEmbeddings } from "../db/schema.js";
 import { deserializeEmbedding } from "../embeddings/embeddings-store.js";
 import { cosineSimilarity } from "../embeddings/embeddings.js";
+import { isSameProject } from "../repo/aliases.js";
 import { textMatchScore } from "../text/match.js";
 import type { EmbeddingConfig, MemoryItem } from "../types.js";
 
@@ -58,6 +60,29 @@ export function withLaterWords(
     return [...(isSelected.has(memory.id) ? laterWords(memory).flatMap(place) : []), memory];
   };
   return selected.flatMap(place);
+}
+
+/**
+ * Those of the lines that he said after one of the older ones, about the same thing. And because he can change his mind
+ * more than once, also what takes back one of them, or one that was found.
+ */
+export function saidAfter(
+  db: RecallDb,
+  older: readonly MemoryItem[],
+  lines: readonly MemoryItem[],
+  config: EmbeddingConfig | null,
+): Set<string> {
+  const vectors = config ? vectorsOf(db, [...older, ...lines]) : new Map<string, Float32Array>();
+  const known = older.map((memory) => ({ memory, said_at: lastSaidAt(memory) }));
+  const found = lines.filter((line) => {
+    const at = lastSaidAt(line);
+    return known.some(({ memory, said_at }) => said_at < at
+      && (memory.repo === null || line.repo === null || isSameProject(memory.repo, line.repo))
+      && likeness(memory, line, vectors, config) > 0);
+  });
+  const changes = changesAmong(lines);
+  const last = [...older, ...found].map((line) => lastChangeOf(line, changes));
+  return new Set([...found, ...last].flatMap((line) => (line ? [line.id] : [])));
 }
 
 /** How alike two lines are, or 0 when they are about different things. */
