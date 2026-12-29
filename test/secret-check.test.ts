@@ -199,7 +199,7 @@ describe("what is blanked", () => {
     ["sunny and sunny-meadow", ["sunny", "sunny-meadow"], "[REDACTED] and [REDACTED]"],
     ["a (b) [c] costs $5.00 *", ["(b) [c]", "$5.00 *"], "a [REDACTED] costs [REDACTED]"],
     ["the password is [REDACTED] here", ["[REDACTED]", " "], "the password is [REDACTED] here"],
-    ["the door of a house opens with 47 11", ["a", "of", "47 11"], "the door of a house opens with [REDACTED]"],
+    ["the door of a house opens with 47 11", ["the", "a", "of", " with ", "47 11"], "the door of a house opens with [REDACTED]"],
   ])("in %j", (message, named, expected) => {
     expect(blanked(message, ...named)).toBe(expected);
   });

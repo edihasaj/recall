@@ -182,6 +182,11 @@ export function isBesideNoun(value: string): boolean {
   return BESIDE_NOUNS.has(plainForm(value));
 }
 
+/** "the", "with", "dhe": it holds a sentence together and is no password. */
+export function isFunctionWord(value: string): boolean {
+  return SENTENCE.has(plainForm(value));
+}
+
 /** One of several plain words that make a passphrase, and no word of a sentence. */
 export function isWordOfPhrase(value: string): boolean {
   const plain = plainForm(value);

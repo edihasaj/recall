@@ -42,7 +42,7 @@ const PHRASE_OF = wordList("recovery seed backup secret wallet");
 const CODE = wordList("code codes kod kodi kodin kodit shifra combination kombination kombinacion kombinacioni");
 const CODE_OF = wordList(
   "door frontdoor alarm gate entry entrance access security unlock lock safe wifi wlan sim garage building gym",
-  "office house padlock keypad elevator pairing recovery backup verification locker vault key pin card till bike box tur haustur",
+  "office house padlock keypad elevator pairing recovery backup verification onetime otp totp mfa 2fa sms login locker vault key pin card till bike box tur haustur",
   "dere deres deren alarmi alarmit hyrje hyrjes hyrja garazh garazhi garazhit garazhes sef sefi sefit port porta portes",
   "zyre zyres zyra banese baneses shtepi shtepise depo depos ashensor ashensorit kasaforte kasafortes wifit",
   "rivendosje rivendosjes rikthim rikthimi rikthimit rikuperim rikuperimi rikuperimit karte kartes karta arke arkes kase kases",

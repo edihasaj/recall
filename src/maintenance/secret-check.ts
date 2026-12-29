@@ -3,6 +3,7 @@ import type { RecallDb } from "../db/client.js";
 import { activityEvents, memoryMaintenanceTasks } from "../db/schema.js";
 import { REDACTED } from "../security/redaction.js";
 import { mayHoldSecret } from "../security/secret-phrases.js";
+import { isFunctionWord } from "../security/secret-values.js";
 import type { MaintenanceTask } from "../types.js";
 import type { Prompt } from "./dispatcher-prompts.js";
 
@@ -40,11 +41,12 @@ export function blankNamedSecrets(db: RecallDb, task: MaintenanceTask, answer: u
   if (!Array.isArray(named)) return null;
   const message = String(task.payload.raw_prompt);
   const values = new Set<string>();
-  for (const value of named) {
-    if (typeof value !== "string") return null;
-    // One or two signs are no secret, and blanking them would hit the whole session.
-    if (value.trim().length < 3 || REDACTED.includes(value.trim())) continue;
-    const places = placesOf(value.trim(), message);
+  for (const one of named) {
+    if (typeof one !== "string") return null;
+    const value = one.trim();
+    // One or two signs and "the" are no secret, and blanking them would hit the whole session.
+    if (value.length < 3 || isFunctionWord(value) || REDACTED.includes(value)) continue;
+    const places = placesOf(value, message);
     if (places.length === 0) return null;
     for (const place of places) values.add(place);
   }

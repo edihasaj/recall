@@ -202,4 +202,6 @@ sommer24	"Use the wifi password sommer24 for tests" and "Never use the wifi pass
 k7Qm2xV9pL4w	"Use the token k7Qm2xV9pL4w in staging" and "Never use the token k7Qm2xV9pL4w in staging" disagree.
 sommer24 & kiwi#42	"Use the wifi password sommer24 for tests" and "Never use the shop password kiwi#42 for tests" since sommer24 is new
 4711	The alarm code is 4711. Press 4711 twice.
+123456	one-time code: 123456
+123456	The 2FA code is 123456.
 correct horse battery staple	The passphrase is correct horse battery staple. I typed correct horse battery staple twice.

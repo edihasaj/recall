@@ -11,6 +11,8 @@ import { initStandaloneDb } from "../src/db/client.js";
 import { memories } from "../src/db/schema.js";
 import { listTasks } from "../src/maintenance/task-queue.js";
 import { produceNoteMemoryTasks, produceRefineCandidateTasks } from "../src/maintenance/task-producers.js";
+import { handleSessionStartHook } from "../src/cli/hook.js";
+import { captureCorrectionFallback } from "../src/mcp/fallback.js";
 import { createRecallMcpServer } from "../src/mcp/factory.js";
 import { createMemory, getMemory } from "../src/models/memory.js";
 import { rebuildMemoryFtsIndex } from "../src/vector/sqlite-fts.js";
@@ -83,6 +85,18 @@ describe("a password that an older version stored", () => {
       expect(text).toContain("Never use the token [REDACTED] in staging");
       expect(text.toLowerCase()).not.toContain("k7qm2xv9pl4w");
     }
+  });
+
+  it("is blanked in the question whether to keep a risky rule", async () => {
+    vi.stubEnv("RECALL_SURFACE_PENDING_CONFIRMATIONS", "true");
+    store("Delete the old rows with the token k7Qm2xV9pL4w", 0.5);
+    const started = await handleSessionStartHook({ session_id: "s2", repo, agent: "claude-code" }, { db });
+    expect(started.pending_confirmations?.items.map(({ text }) => text)).toEqual(["Delete the old rows with the token [REDACTED]"]);
+  });
+
+  it("does not come in with the note of an agent either", async () => {
+    const { ids } = await captureCorrectionFallback(db, { text: "Always use pnpm in this repository.", repo, session_id: "s3", affects: "installs. The wifi pass is sommer24." }, "mcp");
+    expect(ids.map((one) => getMemory(db, one)!.note)).toEqual(["installs."]);
   });
 
   it("is blanked in what a model or an agent gets to work on", async () => {

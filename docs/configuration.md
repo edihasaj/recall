@@ -308,7 +308,8 @@ or an agent to work on, goes through the rules as well. `recall list` shows you 
 it is stored, so that you can find and reject it.
 
 Two limits: until your own model has looked at a message, what only the model can see stands
-in the local database. Without one it stays there, as one message among the stored activity.
+in the local database. Without one it stays there, among the stored activity, and in a rule
+that the patterns find in that message: "always unlock the ipad with 140592".
 
 ### Repo resolution when the session has no repo
 
