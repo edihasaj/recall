@@ -231,9 +231,10 @@ fixed fixture order.
 These synthetic fixtures test a small capability slice. Extraction, question
 parsing, ordinary conversational capture, and long-term agent compliance remain
 outside this experiment.
-The actual SessionStart hook uses tighter limits (three memory lines and a
-500-token budget) than this default-compiler comparison. Its reported compiler
-score is therefore not a measurement of exact lifecycle delivery.
+The actual SessionStart hook gives the whole list of memories instead of a compiled
+pack, and with `RECALL_SESSION_LIST=off` a much smaller one (three memory lines and a
+500-token budget) than this default-compiler comparison. The reported compiler score
+is therefore not a measurement of exact lifecycle delivery.
 
 The [expanded evaluation protocol](../benchmark/TEMPORAL.md)
 defines fresh synthetic scenarios, repeated runs, a stronger scoped-history

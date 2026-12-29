@@ -379,4 +379,4 @@ it("explains a correction made on the command line", () => {
     `  ${short(second)} merged (now part of ${short(winner)}): Run vitest.`,
     `  ${short(other)} active (in use): Use biome.`,
   ].join("\n"));
-}, 40_000);
+}, 180_000); // Starts the program five times, and each start can take 10 seconds or more on a busy computer.

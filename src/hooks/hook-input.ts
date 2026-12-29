@@ -12,6 +12,7 @@ import {
   type HookResult,
   type PromptHookInput,
   type SessionEndHookInput,
+  type SessionListHookInput,
   type SessionStartHookInput,
   type ToolHookInput,
 } from "./hook-types.js";
@@ -111,6 +112,22 @@ async function readSessionStartInputFromStdin(agent: "claude-code" | "codex"): P
     path: extractClaudeToolPath(payload.tool_input),
     repo_path: payload.cwd,
     session_id: requireNonEmpty(payload.session_id ?? "", "session_id"),
+    source: payload.source,
+  };
+}
+
+async function readSessionListInputFromStdin(
+  agent: "claude-code" | "codex",
+  part: number,
+): Promise<SessionListHookInput> {
+  const payload = await readClaudeCodeHookPayloadFromStdin();
+  return {
+    agent,
+    path: extractClaudeToolPath(payload.tool_input),
+    repo_path: payload.cwd,
+    session_id: requireNonEmpty(payload.session_id ?? "", "session_id"),
+    source: payload.source,
+    part,
   };
 }
 
@@ -140,6 +157,10 @@ export const readCodexPromptInputFromStdin = () => readPromptInputFromStdin("cod
 export const readCodexToolInputFromStdin = () => readToolInputFromStdin("codex");
 export const readCodexSessionStartInputFromStdin = () => readSessionStartInputFromStdin("codex");
 export const readCodexSessionEndInputFromStdin = () => readSessionEndInputFromStdin("codex");
+export const readClaudeCodeSessionListInputFromStdin = (part: number) =>
+  readSessionListInputFromStdin("claude-code", part);
+export const readCodexSessionListInputFromStdin = (part: number) =>
+  readSessionListInputFromStdin("codex", part);
 
 export async function dispatchCodexNotify(
   rawPayload?: string,
@@ -179,6 +200,7 @@ export async function dispatchCodexNotify(
         agent: "codex",
         repo_path: payload.cwd,
         session_id: requireNonEmpty(payload.session_id ?? "", "session_id"),
+        source: payload.source,
       }, opts);
     case "stopped":
     case "session_end":

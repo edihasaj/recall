@@ -44,22 +44,23 @@ export function applyTaskResult(
   db: RecallDb,
   task: MaintenanceTask,
   result: unknown,
+  byAgent = false,
 ): ApplyOutcome {
   switch (task.kind) {
     case "verify_capture":
-      return applyVerifyCapture(db, task, result as VerifyCaptureResult);
+      return applyVerifyCapture(db, task, result as VerifyCaptureResult, byAgent);
     case "refine_candidate":
-      return applyRefineCandidate(db, task, result as RefineCandidateResult);
+      return applyRefineCandidate(db, task, result as RefineCandidateResult, byAgent);
     case "summarize_history":
       return applySummarizeHistory(db, task, result as SummarizeHistoryResult);
     case "merge_duplicates":
-      return applyMergeDuplicates(db, task, result as MergeDuplicatesResult);
+      return applyMergeDuplicates(db, task, result as MergeDuplicatesResult, byAgent);
     case "summarize_session":
       return applySummarizeSession(db, task, result as SummarizeSessionResult);
     case "synthesize_repo":
       return applySynthesizeRepo(db, task, result as SynthesizeRepoResult);
     case "extract_rules_from_prompt":
-      return applyExtractRulesFromPrompt(db, task, result as ExtractRulesFromPromptResult);
+      return applyExtractRulesFromPrompt(db, task, result as ExtractRulesFromPromptResult, byAgent);
     case "note_memory":
       return applyNoteMemory(db, task, result as NoteMemoryResult);
     default: {

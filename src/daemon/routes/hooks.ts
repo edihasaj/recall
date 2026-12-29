@@ -9,6 +9,7 @@ import {
   handleAssistantCompletionHook,
   handlePromptHook,
   handleSessionEndHook,
+  handleSessionListHook,
   handleSessionStartHook,
   handleToolHook,
 } from "../../cli/hook.js";
@@ -80,6 +81,19 @@ export async function handleHooksRoutes(ctx: RouteContext): Promise<boolean> {
       return send(res, 400, { error: "session_id and agent required" });
     }
     const result = await handleSessionStartHook(body, {
+      db,
+      source: "daemon",
+    });
+    return send(res, 200, { ...result, transport: "daemon" });
+  }
+
+  // Hook session list part
+  if (path === "/hook/session-list" && method === "POST") {
+    const body = await parseBody(req);
+    if (!body.session_id || typeof body.part !== "number") {
+      return send(res, 400, { error: "session_id and numeric part required" });
+    }
+    const result = await handleSessionListHook(body, {
       db,
       source: "daemon",
     });

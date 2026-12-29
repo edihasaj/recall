@@ -1,8 +1,7 @@
 import type { RecallDb } from "../db/client.js";
 import {
   formatInjectionContext,
-  formatMaintenanceBacklogContext,
-  formatPendingConfirmationsContext,
+  formatSessionStartContext,
   handlePromptHook,
   handleSessionEndHook,
   handleSessionStartHook,
@@ -73,13 +72,9 @@ export async function handleAgentHttpHook(
       break;
   }
   if (event !== "SessionStart" && event !== "UserPromptSubmit") return {};
-  const context = [
-    result.injection ? formatInjectionContext(result.injection) : "",
-    event === "SessionStart" && result.maintenance_backlog
-      ? formatMaintenanceBacklogContext(result.maintenance_backlog) : "",
-    event === "SessionStart" && result.pending_confirmations
-      ? formatPendingConfirmationsContext(result.pending_confirmations) : "",
-  ].filter(Boolean).join("\n\n");
+  const context = event === "SessionStart"
+    ? formatSessionStartContext(result)
+    : result.injection ? formatInjectionContext(result.injection) : "";
   return context ? {
     hookSpecificOutput: { hookEventName: event, additionalContext: context },
   } : {};

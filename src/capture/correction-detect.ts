@@ -51,12 +51,47 @@ const DESCRIPTIVE_MODAL_RE =
 // explicit `recall confirm` before they go active — otherwise an agent could
 // follow them and irreversibly damage user state.
 const DESTRUCTIVE_VERB_RE =
-  /\b(?:remove|delete|drop|wipe|clear|purge|erase|nuke|truncate|reset|destroy)\b/i;
+  /\b(?:remove|delete|drop|wipe|clear|purge|erase|nuke|truncate|reset|destroy)\b/gi;
 const HIGH_RISK_TARGET_RE =
   /\b(?:plugin|plugins|setting|settings|config|configs|configuration|file|files|folder|folders|directory|directories|memor(?:y|ies)|database|db|repo|repos|repository|branch|branches|commit|commits|history|backup|backups|secret|secrets|credential|credentials|key|keys|token|tokens)\b/i;
 
+// A sentence that forbids it protects, so nobody has to confirm it. The word
+// stands right before what it forbids: "never delete", "don't run rm -rf". "Never
+// be afraid to delete", "it can't hurt to delete" and "never ask, just delete" ask for it.
+const NOT = String.raw`\b(?:never(?:,\s*ever)?|avoid|cannot|can['’]t|(?:do|must|should|may|can|shall)(?:\s+not|n['’]t))\s+(?:ever\s+|(?!only\b)\w+ly\s+)?`;
+const FORBIDS_VERB_RE = new RegExp(String.raw`${NOT}(?:(?!(?:ask|wait|hesitat|bother|worr|fear|mind)\w*\b)\w+\s+or\s+)?$`, "i");
+const FORBIDS_DOING_RE = new RegExp(
+  String.raw`(?:${NOT}|(?<!\b(?:never|not)\s+|n['’]t\s+)\b(?:no(?:\s+more)?|stop|quit)\s+)(?:(?:use|using|do|doing|run|running|make|making)\s+)?(?:(?:a|any|the|git)\s+)*$`, "i");
+// "Never merge a pull request without asking", but not "never be shy merging without asking".
+const FORBIDS_WITHOUT_RE = new RegExp(
+  String.raw`${NOT}(?!(?:\w+\s+)?(?:(?:ask|wait|hesitat|bother|worr|stop|forget|fail|need|have|feel|mind|hurt|fear)\w*|be|go\s+wrong)\b)(?:(?!(?:if|when\w*|unless|until|and|but|or|so|then|because|before|after|that)\b)[\w./-]+\s+){1,4}$`, "i");
+// "Force pushing to main is forbidden", but not "force-push whenever a push is not allowed".
+const FORBIDDEN_AFTER_RE =
+  /^(?:ing|es|ed)?(?:-\S+)?(?:\s+-\S+)*(?:\s+(?:me|us|first|here)|\s+(?:to|on|in|into|for|from)(?:\s+[\w./-]+){1,2})?\s+(?:is|are)\s+(?:\w+ly\s+)?(?:forbidden|banned|prohibited|not\s+allowed|off[\s-]limits)\b/i;
+
+// Risky whatever they are about, each with what forbids it.
+const RISKY_ACTIONS: ReadonlyArray<readonly [action: RegExp, forbids: RegExp]> = [
+  [/\bforced?[\s-]?push/gi, FORBIDS_DOING_RE],
+  [/\bpush(?:es|ed|ing)?\b[^,;\n]{0,200}?\s(?:--force\b|-f\b)/gi, FORBIDS_DOING_RE],
+  // Any order and spelling of the two switches: -rf, -fr, -r -f, --recursive --force.
+  [/\brm\s+(?=(?:-\S+\s+)*-\S*r)(?=(?:-\S+\s+)*-\S*f)/gi, FORBIDS_DOING_RE],
+  [/\bwithout\s+(?:\w+\s+){0,4}(?:asking|confirmation|confirming|approval|permission|review)\b/gi, FORBIDS_WITHOUT_RE],
+];
+
+// Every place is judged by the words around it. A text that names it more often than
+// this is no rule that forbids it, and reading around each place would take too long.
+const MOST_PLACES = 50;
+
+function asksFor(text: string, action: RegExp, forbidden: (from: number, to: number) => boolean): boolean {
+  const places = [...text.matchAll(action)];
+  return places.length > MOST_PLACES || places.some(({ 0: words, index }) => !forbidden(index, index + words.length));
+}
+
 export function isDestructiveRisky(text: string): boolean {
-  return DESTRUCTIVE_VERB_RE.test(text) && HIGH_RISK_TARGET_RE.test(text);
+  if (HIGH_RISK_TARGET_RE.test(text)
+    && asksFor(text, DESTRUCTIVE_VERB_RE, (from) => FORBIDS_VERB_RE.test(text.slice(0, from)))) return true;
+  return RISKY_ACTIONS.some(([action, forbids]) => asksFor(text, action, (from, to) =>
+    forbids.test(text.slice(0, from)) || FORBIDDEN_AFTER_RE.test(text.slice(to))));
 }
 
 // A captured rule is "trigger-template-shaped" when it conditions an action on

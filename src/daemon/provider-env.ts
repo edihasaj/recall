@@ -44,3 +44,37 @@ export function readDaemonProviderEnvironment(
   }
   return installed;
 }
+
+// Non-secret settings the daemon needs in addition to provider credentials.
+export const DAEMON_PASSTHROUGH_ENV_KEYS = ["RECALL_SESSION_LIST"] as const;
+
+export type DaemonPassthroughEnvironment = Partial<
+  Record<(typeof DAEMON_PASSTHROUGH_ENV_KEYS)[number], string>
+>;
+
+export function resolveDaemonPassthroughEnvironment(
+  current: Record<string, string | undefined>,
+  installed: DaemonPassthroughEnvironment = {},
+): DaemonPassthroughEnvironment {
+  const resolved: DaemonPassthroughEnvironment = {};
+  for (const key of DAEMON_PASSTHROUGH_ENV_KEYS) {
+    const value = current[key] ?? installed[key];
+    if (value && value.trim().length > 0) {
+      resolved[key] = value;
+    }
+  }
+  return resolved;
+}
+
+export function readDaemonPassthroughEnvironment(
+  environment: Record<string, unknown>,
+): DaemonPassthroughEnvironment {
+  const installed: DaemonPassthroughEnvironment = {};
+  for (const key of DAEMON_PASSTHROUGH_ENV_KEYS) {
+    const value = environment[key];
+    if (typeof value === "string" && value.trim().length > 0) {
+      installed[key] = value;
+    }
+  }
+  return installed;
+}

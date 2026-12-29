@@ -200,7 +200,7 @@ recall setup --scope project --yes       # add project-scoped hooks to the curre
 recall setup --uninstall-hooks --yes     # remove Recall-managed hooks
 ```
 
-By default the hooks inject a compact repo memory pack at `SessionStart` and relevance-scored matches on each `UserPromptSubmit`. To opt out of prompt-time injection or wire provider credentials so the daemon can run memory maintenance on a schedule, see [docs/configuration.md](docs/configuration.md).
+By default an agent gets the whole list of what you told agents about the project at `SessionStart` (about 9,000 tokens at most), and with each `UserPromptSubmit` one short reminder to go through it, plus new matches for that message. To switch parts of this off, or to give the daemon credentials for memory maintenance on a schedule, see [docs/configuration.md](docs/configuration.md).
 
 Supported runtimes, and how deep the integration goes:
 

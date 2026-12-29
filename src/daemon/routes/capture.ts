@@ -157,6 +157,8 @@ export async function handleCaptureRoutes(ctx: RouteContext): Promise<boolean> {
       repo,
       path: body.path,
       force_semantic_capture: true,
+      // Any program of this computer may call this, and it does not say who wrote the text.
+      reported_by_agent: true,
     });
     createActivityEvent(db, {
       session_id: body.session_id ?? "hook",

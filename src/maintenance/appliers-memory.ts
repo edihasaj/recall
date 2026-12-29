@@ -2,10 +2,10 @@ import { eq } from "drizzle-orm";
 import type { RecallDb } from "../db/client.js";
 import { memories } from "../db/schema.js";
 import { getMemory, setMemoryNote } from "../models/memory.js";
-import { isUmpSourceRecord } from "../capture/provenance.js";
+import { asReports, isUmpSourceRecord, isUsersOwn } from "../capture/provenance.js";
 import { recordAuditWithSnapshot } from "../audit/trail.js";
 import { queueMemoryEmbeddingSync } from "../embeddings/embeddings.js";
-import type { MaintenanceTask } from "../types.js";
+import type { MaintenanceTask, MemoryItem } from "../types.js";
 import type {
   RefineCandidateResult,
   NoteMemoryResult,
@@ -15,10 +15,18 @@ import type {
 import { ApplyError } from "./appliers-types.js";
 import type { ApplyOutcome } from "./appliers-types.js";
 
+type Wording = Pick<MemoryItem, "text" | "scope" | "path_scope">;
+
+/** What a memory says and where it holds from now on. After an agent's change it is a report. */
+function reworded(before: MemoryItem, next: Wording, byAgent: boolean): Wording & { evidence?: any } {
+  return byAgent ? { ...next, evidence: asReports(before.evidence) } : next;
+}
+
 export function applyRefineCandidate(
   db: RecallDb,
   task: MaintenanceTask,
   result: RefineCandidateResult,
+  byAgent = false,
 ): ApplyOutcome {
   const memoryId = (task.payload as { memory_id?: string }).memory_id;
   if (!memoryId) throw new ApplyError("payload missing memory_id", "invalid-state");
@@ -45,9 +53,7 @@ export function applyRefineCandidate(
   const now = new Date().toISOString();
   db.update(memories)
     .set({
-      text: result.refined_text,
-      scope: result.scope,
-      path_scope: newPathScope,
+      ...reworded(before, { text: result.refined_text, scope: result.scope, path_scope: newPathScope }, byAgent),
       updated_at: now,
       last_validated_at: now,
     })
@@ -84,6 +90,7 @@ export function applyVerifyCapture(
   db: RecallDb,
   task: MaintenanceTask,
   result: VerifyCaptureResult,
+  byAgent = false,
 ): ApplyOutcome {
   const memoryId = (task.payload as { memory_id?: string }).memory_id;
   if (!memoryId) throw new ApplyError("payload missing memory_id", "invalid-state");
@@ -118,9 +125,7 @@ export function applyVerifyCapture(
   const now = new Date().toISOString();
   db.update(memories)
     .set({
-      text: newText,
-      scope: newScope,
-      path_scope: newPathScope,
+      ...reworded(before, { text: newText, scope: newScope, path_scope: newPathScope }, byAgent),
       updated_at: now,
       last_validated_at: now,
     })
@@ -190,6 +195,7 @@ export function applyMergeDuplicates(
   db: RecallDb,
   task: MaintenanceTask,
   result: MergeDuplicatesResult,
+  byAgent = false,
 ): ApplyOutcome {
   const payload = task.payload as { candidates?: MergeCandidate[] };
   const candidates = payload.candidates ?? [];
@@ -210,28 +216,34 @@ export function applyMergeDuplicates(
   if (isUmpSourceRecord(winner)) {
     throw new ApplyError(`winner ${winnerId} is a UMP source record`, "invalid-state");
   }
+  const others = candidates
+    .flatMap(({ id }) => (id === winnerId ? [] : getMemory(db, id) ?? []))
+    .filter(({ status }) => status !== "rejected");
+  // The user's own words do not give way to what an agent reported, and nothing of a report gets into them.
+  if (!isUsersOwn(winner) && others.some(isUsersOwn)) {
+    throw new ApplyError(`winner ${winnerId} is not what the user said`, "invalid-state");
+  }
+  const keepsItsWords = isUsersOwn(winner) && !others.every(isUsersOwn);
 
   const now = new Date().toISOString();
   const changed: string[] = [];
   const actor = `maintenance:${task.claimed_by ?? "unknown"}`;
 
   // Update winner if requested.
-  const nextText = result.winner_text ?? winner.text;
-  const nextScope = result.winner_scope ?? winner.scope;
-  const nextPathScope = result.winner_path_scope !== undefined
-    ? (result.winner_path_scope ?? null)
-    : winner.path_scope;
+  const next: Wording = keepsItsWords ? winner : {
+    text: result.winner_text ?? winner.text,
+    scope: (result.winner_scope as MemoryItem["scope"] | undefined) ?? winner.scope,
+    path_scope: result.winner_path_scope !== undefined ? (result.winner_path_scope ?? null) : winner.path_scope,
+  };
 
-  const winnerChanged = nextText !== winner.text
-    || nextScope !== winner.scope
-    || nextPathScope !== winner.path_scope;
+  const winnerChanged = next.text !== winner.text
+    || next.scope !== winner.scope
+    || next.path_scope !== winner.path_scope;
 
   if (winnerChanged) {
     db.update(memories)
       .set({
-        text: nextText,
-        scope: nextScope as any,
-        path_scope: nextPathScope,
+        ...reworded(winner, next, byAgent),
         updated_at: now,
         last_validated_at: now,
       })

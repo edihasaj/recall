@@ -115,7 +115,11 @@ function buildCodexManagedGroups(
   groups.SessionStart = [
     {
       matcher: "startup|resume|clear|compact",
-      hooks: [commandHook(`${commandPrefix} hook session-start --agent codex --codex-stdin`, "session-start")],
+      hooks: [
+        commandHook(`${commandPrefix} hook session-start --agent codex --codex-stdin`, "session-start"),
+        ...[2, 3, 4].map((part) =>
+          commandHook(`${commandPrefix} hook session-list --part ${part} --agent codex --codex-stdin`, `session-list-${part}`)),
+      ],
     },
   ];
 

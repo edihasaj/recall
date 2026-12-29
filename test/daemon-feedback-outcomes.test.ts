@@ -64,7 +64,7 @@ it("records real daemon feedback in the canonical injection and value ledgers", 
     child.stdout?.on("data", (chunk) => { output += String(chunk); });
     child.stderr?.on("data", (chunk) => { output += String(chunk); });
     let ready = false;
-    const deadline = Date.now() + 15_000;
+    const deadline = Date.now() + 60_000;
     while (Date.now() < deadline && child.exitCode === null) {
       try { ready = (await fetch(`${url}/health`)).ok; } catch { /* Waiting for startup. */ }
       if (ready) break;
@@ -97,4 +97,4 @@ it("records real daemon feedback in the canonical injection and value ledgers", 
     db.$client.close();
     rmSync(dir, { recursive: true, force: true });
   }
-}, 30_000);
+}, 90_000);

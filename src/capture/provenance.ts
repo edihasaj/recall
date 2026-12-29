@@ -1,4 +1,4 @@
-import type { MemoryItem } from "../types.js";
+import type { EvidenceEntry, MemoryItem } from "../types.js";
 import { isFixedReplyInstruction } from "./fixed-reply.js";
 import { agentAuthoredEnvelope, handoffUserMessages, hasAgentTransportEnvelope } from "./agent-authored.js";
 
@@ -122,6 +122,43 @@ export function isUmpSourceCaptureContext(context: unknown): boolean {
  */
 export function isUmpSourceRecord(memory: MemoryItem): boolean {
   return isUmpSourceCaptureContext(memory.capture_context);
+}
+
+export const EXPLICIT_CONFIRM_CONTEXT = "user explicitly confirmed";
+/** What the user typed into the app as a memory. */
+export const APP_SESSION = "app";
+
+/** The names Recall gave to a program's session before a report had a sign of its own. */
+const PROGRAM_SESSION_RE = /^(?:mcp|mcp\b.*-capture|ump:.*)$/;
+
+/** Whether the user wrote it. An agent's report has the same type, and so has a prompt that an agent wrote. */
+export function isUserWritten(entry: EvidenceEntry): boolean {
+  if (entry.type !== "session_correction" || entry.reported_by_agent) return false;
+  const context = entry.context ?? "";
+  return !PROGRAM_SESSION_RE.test(entry.session)
+    && !isGeneratedCaptureContext(context)
+    && !isAgentAuthoredEvidenceContext(context);
+}
+
+/** What the user said, or said yes to. One such entry is enough, whoever else reported it. */
+export function isUsersOwn(memory: MemoryItem): boolean {
+  return memory.evidence.some((entry) => isUserWritten(entry)
+    && (memory.source === "user_correction"
+      || (entry.type === "session_correction" && entry.context === EXPLICIT_CONFIRM_CONTEXT)));
+}
+
+/** Said in two sessions, typed into the app as a memory, or confirmed. A report of an agent counts for none of them. */
+export function isConfirmedByUser(memory: MemoryItem): boolean {
+  const own = memory.evidence.flatMap((entry) =>
+    entry.type === "session_correction" && isUserWritten(entry) ? [entry] : []);
+  return own.some(({ context, session }) => context === EXPLICIT_CONFIRM_CONTEXT || session === APP_SESSION)
+    || new Set(own.map(({ session }) => session)).size > 1;
+}
+
+/** Somebody else changed or sent them, so they are not the user's until he says or confirms them. */
+export function asReports(evidence: readonly EvidenceEntry[]): EvidenceEntry[] {
+  return evidence.map((entry) =>
+    entry.type === "session_correction" ? { ...entry, reported_by_agent: true } : entry);
 }
 
 export function hasDirectCorrectionEvidence(memory: MemoryItem): boolean {

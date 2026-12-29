@@ -20,6 +20,7 @@ import {
   type AssistantCompletionHookInput,
   type HookResult,
   type HookRuntimeOptions,
+  type InjectionSurface,
   type PromptHookInput,
   type ToolHookInput,
 } from "./hook-types.js";
@@ -36,7 +37,10 @@ import {
 import {
   collectInjectionSurface,
   recordInjectionEmission,
+  sessionListEnabled,
 } from "./session-hooks.js";
+import { SESSION_LIST_REMINDER } from "../compiler/session-list.js";
+import { sessionListParts } from "../models/session-list-delivery.js";
 import {
   resolvePendingInjectionOutcomesOnPrompt,
   resolvePendingInjectionOutcomesOnTool,
@@ -180,15 +184,32 @@ export async function handlePromptHook(
       });
     }
 
+    // The list at the start of a session is soon forgotten. One line brings an agent back to it.
+    const remind = promptInjectionEnabled && !generated && sessionListEnabled()
+      && sessionListParts(db, sessionId).length > 0;
+    const promptInjection = remind ? withReminder(injection) : injection;
+
     return {
       event: "prompt_submitted",
       session_id: sessionId,
       repo,
       recent_tool_calls: recentToolCalls,
       transport: "direct",
-      ...(injection ? { injection } : {}),
+      ...(promptInjection ? { injection: promptInjection } : {}),
     };
   });
+}
+
+/** The reminder behind the matches of a message, or alone. */
+function withReminder(matches: InjectionSurface | undefined): InjectionSurface {
+  if (matches) return { ...matches, text: `${matches.text}\n\n${SESSION_LIST_REMINDER}` };
+  return {
+    text: SESSION_LIST_REMINDER,
+    memories_included: [],
+    history_included: [],
+    token_estimate: Math.ceil(SESSION_LIST_REMINDER.length / 4),
+    as_it_is: true,
+  };
 }
 
 export async function handleToolHook(
