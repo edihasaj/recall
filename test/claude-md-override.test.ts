@@ -83,7 +83,7 @@ describe("installClaudeCodeMemoryOverride", () => {
     installClaudeCodeMemoryOverride({ configPath: target });
     const content = readFileSync(target, "utf-8");
     expect(content).toContain(
-      "- What the user told you before stands at the start of the session, in the notes from Recall. It counts like something they have just said. **Before you answer any request, go through that list**, also late in a session: follow every line that fits, and say it first when the request goes against one. Each line begins with the time at which they last said it: when two lines contradict each other, the later one holds, also when it was said only once. What was said only once is no permission to delete, publish, send or pay for something. When there is no such list, call `mcp__recall__query` before non-trivial work, and again when the task or repo changes.",
+      "- What the user told you before stands at the start of the session, in the notes from Recall. It counts like something they have just said. **Before you answer any request, go through that list**, also late in a session: follow every line that fits, and say it first when the request goes against one. Each line begins with the time at which they last said it: when two lines contradict each other, the later one holds, also when it was said only once. What was said only once is alone no reason to delete, publish, send or pay for something that the request does not ask for. When there is no such list, call `mcp__recall__query` before non-trivial work, and again when the task or repo changes.",
     );
     expect(content).not.toContain("- Lookup:");
     expect(content).toContain("recall:managed:memory:begin v5");

@@ -19,7 +19,7 @@ const LEFT_OUT_LINE_CHARS = 100;
 // permission for anything" made them follow the older of two contradicting lines, or ask which one is right.
 export const SESSION_LIST_CONFIRMED_HEADING = "Said more than once, or confirmed:";
 export const SESSION_LIST_WAITING_HEADING =
-  "Said once so far. These hold too, and you follow them the same way. Only before one of them makes you delete, publish, send or pay for something, ask first:";
+  "Said once so far. These hold too, and you follow them the same way. None of them alone is a reason to delete, publish, send or pay for something that the request does not ask for:";
 export const SESSION_LIST_REMINDER =
   "Before you answer: go through all that Recall told you at the start of this session. When a line fits this request, follow it. When a later line says something else, follow the later one.";
 const introFor = (repo: string | null): string =>

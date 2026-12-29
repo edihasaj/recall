@@ -127,7 +127,7 @@ describe("the answer to a query", () => {
       "## Rules",
       `- ${shown(2)} Format the Python code with black before a commit.`,
       `- ${shown(5)} [said once] Format the Python code with ruff.`, "",
-      "[said once]: follow it like the others. Only before it makes you delete, publish, send or pay for something, ask first. Where two lines contradict each other, the later one holds.", "",
+      "[said once]: follow it like the others, but it alone is no reason to delete, publish, send or pay for something that the request does not ask for. Where two lines contradict each other, the later one holds.", "",
     ].join("\n"));
   });
 
