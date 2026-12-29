@@ -11,7 +11,7 @@ import {
   type RejectInvalidScopePlan,
   type RejectTestFixtureRepoPlan,
 } from "./cleanup-types.js";
-import { qualityReasons } from "./cleanup-quality.js";
+import { clearFragmentReasons } from "./cleanup-quality.js";
 
 // --- rejectTestFixtureRepos ----------------------------------------------
 
@@ -102,7 +102,7 @@ export function planRejectInvalidScopes(db: RecallDb): RejectInvalidScopePlan[] 
   const out: RejectInvalidScopePlan[] = [];
   for (const row of rows) {
     if (row.source !== "user_correction") continue;
-    if (qualityReasons(row.text).length > 0) continue;
+    if (clearFragmentReasons(row.text).length > 0) continue;
     const reasons: string[] = [];
     if (row.scope === "path" && !row.path_scope) reasons.push("path_scope_without_path");
     if (row.scope === "path" && isTempPath(row.path_scope)) reasons.push("temp_path_scope");

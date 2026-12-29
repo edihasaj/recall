@@ -1,10 +1,11 @@
 import { initDb } from "../db/client.js";
 import type { RecentToolCall } from "../agents/types.js";
 import { createActivityEvent } from "../models/activity.js";
-import { detectCorrections } from "../capture/correction.js";
+import { detectCorrections, processCorrection } from "../capture/correction.js";
 import { isGeneratedCaptureContext } from "../capture/provenance.js";
-import { agentAuthoredEnvelope, isAgentAuthoredPrompt, userAuthoredPortion } from "../capture/agent-authored.js";
+import { agentAuthoredEnvelope, carriesUserMessage, isAgentAuthoredPrompt, userAuthoredPortion } from "../capture/agent-authored.js";
 import { skipReason, type CaptureReason } from "../capture/outcome.js";
+import { forOwnModel } from "../capture/own-capture.js";
 import { captureCorrectionFallback } from "../mcp/fallback.js";
 import {
   detectAndRecordRetrievalMissesSemantic,
@@ -62,10 +63,8 @@ export async function handlePromptHook(
     },
   }, async () => {
     const rawText = requireNonEmpty(input.text, "text");
-    const text = truncateText(
-      redactSensitiveText(rawText),
-      MAX_PROMPT_TEXT_LENGTH,
-    );
+    const redacted = redactSensitiveText(rawText);
+    const text = truncateText(redacted, MAX_PROMPT_TEXT_LENGTH);
     const sessionId = input.session_id?.trim() || "hook";
     const repo = resolveRepo(input.repo, input.repo_path);
     const source = resolveHookSource(opts.source, input.agent);
@@ -78,26 +77,39 @@ export async function handlePromptHook(
     // title can remove the status bracket that identifies the report.
     const envelope = agentAuthoredEnvelope(truncateText(rawText, MAX_PROMPT_TEXT_LENGTH))
       ?? agentAuthoredEnvelope(text);
-    const handoffPortion = envelope === "t3_context_handoff" ? userAuthoredPortion(rawText) : null;
-    const captureCandidate = envelope === "t3_context_handoff" ? handoffPortion : text;
-    const captureText = captureCandidate === null
-      ? null
-      : envelope === "t3_context_handoff"
-        ? truncateText(redactSensitiveText(captureCandidate), MAX_PROMPT_TEXT_LENGTH)
-        : captureCandidate;
+    // What T3 puts in front of a message is not the user's. The message behind it is.
+    const hasPreface = carriesUserMessage(envelope);
+    const portion = hasPreface ? userAuthoredPortion(rawText) : null;
+    const wholeMessage = hasPreface ? portion && redactSensitiveText(portion) : redacted;
+    const captureText = wholeMessage && truncateText(wholeMessage, MAX_PROMPT_TEXT_LENGTH);
     // Classify unconditionally, then select. The classifiers are plain text
     // predicates, so there is nothing to guard behind the null check.
     const captureProbe = captureText ?? "";
     const captureIsAgentWritten = isAgentAuthoredPrompt(captureProbe);
     const captureIsGenerated = isGeneratedCaptureContext(captureProbe);
-    const promptIsAgentWritten = envelope !== null && envelope !== "t3_context_handoff";
+    const promptIsAgentWritten = envelope !== null && !hasPreface;
     const safeCaptureText = captureText === null || promptIsAgentWritten || captureIsAgentWritten || captureIsGenerated
       ? null
       : captureText;
     const userAuthored = input.automated !== true && !generated && safeCaptureText !== null;
     const correctionMatches = userAuthored && safeCaptureText ? detectCorrections(safeCaptureText) : [];
+    const surroundings = {
+      repo: repo ?? undefined,
+      path: input.path,
+      agent: input.agent,
+      prev_assistant_turn: truncateOptionalText(
+        input.prev_assistant_turn ? redactSensitiveText(input.prev_assistant_turn) : undefined,
+        MAX_PREV_ASSISTANT_LENGTH,
+      ),
+      recent_tool_calls: recentToolCalls,
+    };
+    const forModel = userAuthored && wholeMessage ? forOwnModel(wholeMessage) : null;
+    // A message without a match is no correction, so this event says what became of it.
+    const handedOver = forModel && correctionMatches.length === 0
+      ? await processCorrection(db, forModel, { sessionId, ...surroundings })
+      : null;
     // A prompt with a match is passed on, and its correction event says how that ended.
-    const captureSkipped: CaptureReason | null = correctionMatches.length > 0
+    const captureSkipped: CaptureReason | null = correctionMatches.length > 0 || handedOver?.pendingTaskId
       ? null
       : input.automated === true
         ? "automated"
@@ -119,13 +131,13 @@ export async function handlePromptHook(
       },
       result: {
         text,
-        prev_assistant_turn: truncateOptionalText(
-          input.prev_assistant_turn ? redactSensitiveText(input.prev_assistant_turn) : undefined,
-          MAX_PREV_ASSISTANT_LENGTH,
-        ),
+        prev_assistant_turn: surroundings.prev_assistant_turn,
         recent_tool_calls: recentToolCalls,
         submitted_at: new Date().toISOString(),
         ...(captureSkipped ? { capture_skipped: captureSkipped } : {}),
+        ...(handedOver?.pendingTaskId
+          ? { reason_code: handedOver.reason_code, pending_task_id: handedOver.pendingTaskId }
+          : {}),
       },
     });
 
@@ -146,18 +158,11 @@ export async function handlePromptHook(
         path: input.path,
         source,
       });
-      await captureCorrectionFallback(db, {
-        text: safeCaptureText,
-        repo: repo ?? undefined,
-        path: input.path,
-        session_id: sessionId,
-        agent: input.agent,
-        prev_assistant_turn: truncateOptionalText(
-          input.prev_assistant_turn ? redactSensitiveText(input.prev_assistant_turn) : undefined,
-          MAX_PREV_ASSISTANT_LENGTH,
-        ),
-        recent_tool_calls: recentToolCalls,
-      }, source);
+      await captureCorrectionFallback(
+        db,
+        { text: forModel ?? safeCaptureText, session_id: sessionId, ...surroundings },
+        source,
+      );
     }
 
     // UserPromptSubmit performs per-prompt relevance injection by default.

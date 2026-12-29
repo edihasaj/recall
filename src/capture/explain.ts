@@ -45,6 +45,7 @@ export function captureStories(db: RecallDb, { text, limit = 20 }: StoryOptions 
   const events = db.$client.prepare(
     `SELECT created_at, source, repo, request, result FROM activity_events
      WHERE event_type = 'correction' OR json_extract(result, '$.capture_skipped') IS NOT NULL
+       OR json_extract(result, '$.pending_task_id') IS NOT NULL
      ORDER BY created_at DESC`,
   ).iterate() as IterableIterator<{ created_at: string; source: string; repo: string | null; request: unknown; result: unknown }>;
   for (const event of events) {
@@ -106,7 +107,7 @@ function extractionOf(
   }
   const { memory_ids } = readObject(task.result);
   if (!Array.isArray(memory_ids)) return { explanation: "A model read it. Which memories came from it was not recorded then." };
-  return { explanation: memory_ids.length > 0 ? "The model found a lasting rule." : "A model read it and saved nothing.", memory_ids };
+  return { explanation: memory_ids.length > 0 ? "The model found something that lasts." : "A model read it and saved nothing.", memory_ids };
 }
 
 function describe(db: RecallDb, ids: unknown[], found: StoryMemory[] = []): StoryMemory[] {

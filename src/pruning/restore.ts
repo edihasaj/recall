@@ -13,7 +13,7 @@ import { auditTrail, memories } from "../db/schema.js";
 import { getMemory, queryMemories } from "../models/memory.js";
 import { recordAuditWithSnapshot } from "../audit/trail.js";
 import { isHighRiskRule } from "../capture/correction.js";
-import { isNonUserEvidenceContext } from "../capture/context.js";
+import { isNonUserEvidenceContext, isQuestionContext } from "../capture/context.js";
 import { hasNonDurableProvenance } from "../capture/provenance.js";
 import { CONFIDENCE, type MemoryItem } from "../types.js";
 import {
@@ -55,7 +55,7 @@ export interface RestoreUnmeasuredResult {
 
 /** Automatic restore never vouches for a rule a person must confirm. */
 export function isRiskyToRestore(memory: MemoryItem): boolean {
-  if (isHighRiskRule(memory.text) || isNonUserEvidenceContext(memory.text)
+  if (isHighRiskRule(memory.text) || isNonUserEvidenceContext(memory.text) || isQuestionContext(memory.text)
     || hasNonDurableProvenance(memory)) return true;
   const contexts = memory.evidence
     .filter((entry) => entry.type === "session_correction" || entry.type === "review_feedback")

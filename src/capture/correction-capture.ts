@@ -14,7 +14,7 @@ import { recordAuditWithSnapshot } from "../audit/trail.js";
 import { applySupersession } from "../contradictions/supersession.js";
 import { recordContradiction } from "../contradictions/detector.js";
 import { isAgentAuthoredPrompt } from "./agent-authored.js";
-import { isNonUserCaptureContext } from "./context.js";
+import { isMachinePrompt, isNonUserCaptureContext } from "./context.js";
 import { decideCaptureScope, inferScope } from "./scope.js";
 import { mergeConflict } from "./merge-guard.js";
 import { detectCorrections, ensureSentence, isEligibleForOwnCapture, isHighRiskRule, isPromptWorthLLM, truncateOwnCaptureText } from "./correction-detect.js";
@@ -71,21 +71,24 @@ export async function processCorrection(
   if (isAgentAuthoredPrompt(text)) return { ids: [], reason_code: "agent_authored" };
   text = redactSensitiveText(text);
 
-  // Quarantine non-user / adversarial turns before ANY capture path runs. This
-  // covers the LLM-primary path (which bypasses detectCorrections) and the
+  // Quarantine machine-written / adversarial turns before ANY capture path runs.
+  // This covers the LLM-primary path (which bypasses detectCorrections) and the
   // direct MCP capture_correction/report_correction tools — the regex path is
   // additionally guarded inside detectCorrections.
-  if (isNonUserCaptureContext(text)) return { ids: [], reason_code: skipReason(text) };
+  if (isMachinePrompt(text)) return { ids: [], reason_code: skipReason(text) };
 
-  // LLM-primary path: when a provider is configured and either the cheap
-  // pre-screen sees a rule signal or the calling agent semantically recognized
-  // one, hand the raw statement to the LLM. The LLM extracts AND judges in one
-  // call; the hook does not block while the dispatcher processes it.
+  // LLM-primary path: when a provider is configured, hand the raw statement to
+  // the LLM. The user's own model gets everything he types (see own-capture.ts).
+  // Any other one gets what a rule pattern or the calling agent has recognized,
+  // because each message costs there. The LLM extracts AND judges in one call;
+  // the hook does not block while the dispatcher processes it.
   //
   // We deliberately bypass the regex extractor here. The LLM is the judge.
   // Capture switched off: do not even ask the Keychain for a provider.
   const llmCaptureOn = process.env.RECALL_LLM_CAPTURE_DISABLED !== "true";
   const selectedProvider = llmCaptureOn ? resolveLlmProvider() : null;
+  // A lasting fact can stand beside a question. Only the own model is asked to look for it.
+  if (selectedProvider !== "own" && isNonUserCaptureContext(text)) return { ids: [], reason_code: skipReason(text) };
   if (
     llmCaptureOn &&
     selectedProvider &&

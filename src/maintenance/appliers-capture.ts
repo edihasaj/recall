@@ -19,7 +19,7 @@ import { mergeConflict } from "../capture/merge-guard.js";
 import type { CaptureContext, EvidenceEntry, MaintenanceTask, MemoryType } from "../types.js";
 import type { RecentToolCall } from "../agents/types.js";
 import { isHighRiskRule } from "../capture/correction.js";
-import { isEphemeralTaskConstraint, isNonUserCaptureContext } from "../capture/context.js";
+import { isEphemeralTaskConstraint, isMachinePrompt } from "../capture/context.js";
 import { isFixedReplyInstruction } from "../capture/fixed-reply.js";
 import { decideCaptureScope } from "../capture/scope.js";
 import { isUmpSourceRecord } from "../capture/provenance.js";
@@ -62,7 +62,7 @@ export function applyExtractRulesFromPrompt(
   const repo = payload.repo ?? null;
   const profile = getRepoQualityProfile(db, repo ?? undefined);
 
-  if (!result.rules || result.rules.length === 0 || isNonUserCaptureContext(payload.raw_prompt ?? "")) {
+  if (!result.rules || result.rules.length === 0 || isMachinePrompt(payload.raw_prompt ?? "")) {
     return { audit_entry_id: null, target_id: task.id, changed_fields: [], memory_ids: [] };
   }
 

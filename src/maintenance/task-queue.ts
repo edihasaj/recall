@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { RecallDb } from "../db/client.js";
 import { memories, memoryMaintenanceTasks } from "../db/schema.js";
 import { NOT_QUEUED_FOR_OWN } from "./task-backlog.js";
-import { isNonUserCaptureContext } from "../capture/context.js";
+import { isMachinePrompt } from "../capture/context.js";
 import type {
   MaintenanceTask,
   MaintenanceTaskKind,
@@ -359,7 +359,7 @@ function taskTargetReasons(db: RecallDb, task: TaskRow): string[] {
 
   if (task.kind === "extract_rules_from_prompt") {
     const rawPrompt = payloadString(payload, "raw_prompt");
-    if (rawPrompt && isNonUserCaptureContext(rawPrompt)) {
+    if (rawPrompt && isMachinePrompt(rawPrompt)) {
       return ["non_user_capture_context"];
     }
   }

@@ -162,7 +162,7 @@ describe("a sentence that was handed to a model", () => {
     await say(db, text);
     extract(db, { rules: [rule] });
     expect(captureStories(db)[0]).toMatchObject({ memories: [{ status: "candidate", text: rule.text }] });
-    expect(explanation(db)).toMatch(/found a lasting rule/u);
+    expect(explanation(db)).toMatch(/found something that lasts/u);
   });
 
   it.each([
@@ -198,7 +198,7 @@ describe("a sentence that was handed to a model", () => {
   });
 
   it.each([
-    ["the newest one before it", [{ on: "01", saved: false }, { on: "06", saved: true }, { on: "12", saved: false }], /found a lasting rule/u],
+    ["the newest one before it", [{ on: "01", saved: false }, { on: "06", saved: true }, { on: "12", saved: false }], /found something that lasts/u],
     ["not one that had been given up by then", [{ on: "01", given_up: "02" }], /no longer kept/u],
     ["also one that was given up later", [{ on: "01", given_up: "12" }], /given up: unreadable/u],
   ])("follows a sentence that was already queued to the task it met: %s", (_which, tasks, expected) => {
