@@ -402,6 +402,7 @@ export function registerMemoryTools({ db, tool, mcpSource }: ToolContext): void 
         session: "mcp",
         timestamp: new Date().toISOString(),
         context: "user asked for this rule back after it was rejected",
+        reported_by_agent: true,
       });
       if (!success) {
         // The only other failure is an active memory already holding this

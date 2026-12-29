@@ -1034,8 +1034,11 @@ describe("archived memories return to injection when taught again", () => {
     applyExtractRulesFromPrompt(db, task("s1"), { rules: [rule] });
     const created = queryMemories(db, { repo: "test/repo" })[0]!;
 
-    // The stale-archiver retires it from auto-injection after 90 idle days.
+    // The stale-archiver retires it from auto-injection after 90 idle days,
+    // with the list off; with the list on, a listed candidate is kept.
+    process.env.RECALL_SESSION_LIST = "off";
     pruneMemories(db, { stale_days: 0 });
+    delete process.env.RECALL_SESSION_LIST;
     expect(getMemory(db, created.id)!.auto_inject).toBe(false);
     expect(getMemory(db, created.id)!.status).not.toBe("rejected");
 

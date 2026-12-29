@@ -18,7 +18,7 @@ import {
   type SuppressCommandPlan,
 } from "./cleanup-types.js";
 import { qualityReasons } from "./cleanup-quality.js";
-import { normalizeText } from "./cleanup-dedupe.js";
+import { normalizeText, wouldDiscardUsersCopy } from "./cleanup-dedupe.js";
 
 const SUPPRESS_INJECTION_FLOOR = 50;
 const GLOBALIZE_REPO_FLOOR = 3;
@@ -192,6 +192,7 @@ export function planGlobalizeCrossRepo(db: RecallDb): GlobalizeCrossRepoPlan[] {
     if (conflict) continue;
 
     const losers = sorted.slice(1);
+    if (wouldDiscardUsersCopy(db, winner.id, losers.map((l) => l.id))) continue;
     const total = list.reduce((acc, r) => acc + r.injection_count, 0);
 
     plans.push({

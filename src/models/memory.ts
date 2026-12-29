@@ -1,5 +1,11 @@
 import { eq, and, sql } from "drizzle-orm";
-import { hasNonDurableProvenance, isGeneratedCaptureContext, isUmpSourceRecord } from "../capture/provenance.js";
+import {
+  asReports,
+  EXPLICIT_CONFIRM_CONTEXT,
+  hasNonDurableProvenance,
+  isGeneratedCaptureContext,
+  isUmpSourceRecord,
+} from "../capture/provenance.js";
 import { isAgentAuthoredPrompt } from "../capture/agent-authored.js";
 import type { RecallDb } from "../db/client.js";
 import { memories } from "../db/schema.js";
@@ -192,7 +198,7 @@ export function confirmMemory(db: RecallDb, id: string): boolean {
     type: "session_correction",
     session: "cli",
     timestamp: new Date().toISOString(),
-    context: "user explicitly confirmed",
+    context: EXPLICIT_CONFIRM_CONTEXT,
   });
 }
 
@@ -217,7 +223,8 @@ export function reactivateMemory(
       status: "candidate",
       confidence: CONFIDENCE.TRANSIENT_MAX + 0.05,
       dedupe_key: dedupeKey,
-      evidence: [...mem.evidence, evidence] as any,
+      // What the user said before he rejected it is not his word any more.
+      evidence: [...asReports(mem.evidence), evidence] as any,
       updated_at: now,
     })
     .where(eq(memories.id, id))
@@ -330,9 +337,11 @@ function hasEquivalentEvidence(
       if (entry.session !== next.session) return false;
       const existingContext = entry.context ?? "";
       const nextContext = next.context ?? "";
-      const existingIsNonUser = isAgentAuthoredPrompt(existingContext)
+      const existingIsNonUser = entry.reported_by_agent === true
+        || isAgentAuthoredPrompt(existingContext)
         || isGeneratedCaptureContext(existingContext);
-      const nextIsUserAuthored = !isAgentAuthoredPrompt(nextContext)
+      const nextIsUserAuthored = next.reported_by_agent !== true
+        && !isAgentAuthoredPrompt(nextContext)
         && !isGeneratedCaptureContext(nextContext);
       return !(existingIsNonUser && nextIsUserAuthored);
     }

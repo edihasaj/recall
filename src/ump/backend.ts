@@ -358,6 +358,7 @@ export function makeRecallBackend(db: RecallDb, owner: string): RecallBackend {
         path,
         agent: "ump",
         force_semantic_capture: true,
+        reported_by_agent: true,
       });
       return { ids: result.ids ?? [] };
     },

@@ -125,6 +125,18 @@ describe("launchd daemon install", () => {
     });
   });
 
+  it("keeps the setting for the session list when it is installed again", () => {
+    const options = { label: "com.example.recall", dataDir: "/data", nodePath: "/runtime/node", daemonScript: "/runtime/daemon.js" };
+    const setting = () => (plistJson(state.files.get(plistPath)!).EnvironmentVariables as Record<string, string>).RECALL_SESSION_LIST;
+    vi.stubEnv("RECALL_SESSION_LIST", "confirmed");
+    installLaunchAgent(options);
+    expect(setting()).toBe("confirmed");
+    vi.stubEnv("RECALL_SESSION_LIST", undefined);
+    installLaunchAgent(options);
+    expect(setting()).toBe("confirmed");
+    vi.unstubAllEnvs();
+  });
+
   it("migrates only metadata for an existing custom Label without reloading it", () => {
     const customPath = "/test-home/Library/LaunchAgents/com.recall.daemon.plist";
     state.files.set(customPath, plist({

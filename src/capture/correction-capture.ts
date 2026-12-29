@@ -36,6 +36,8 @@ export interface CorrectionContext {
   force_semantic_capture?: boolean;
   /** The capturing agent's note of what the correction affects; see memories.note. */
   affects?: string;
+  /** An agent or another program says it, not the user himself. */
+  reported_by_agent?: boolean;
 }
 
 export interface ProcessCorrectionResult {
@@ -103,6 +105,7 @@ export async function processCorrection(
       prev_assistant_turn: ctx.prev_assistant_turn ?? null,
       recent_tool_calls: ctx.recent_tool_calls ?? null,
       affects: ctx.affects ?? null,
+      reported_by_agent: ctx.reported_by_agent === true,
       // Later another process may see other settings. It must not send this to anybody else.
       ...(selectedProvider === "own" ? { queued_for: "own" as const } : {}),
     });
@@ -226,6 +229,7 @@ export async function processCorrection(
           session: ctx.sessionId,
           timestamp: new Date().toISOString(),
           context: text,
+          ...(ctx.reported_by_agent ? { reported_by_agent: true } : {}),
         };
 
     const duplicate = await findDuplicateMemory(

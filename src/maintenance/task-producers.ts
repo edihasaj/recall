@@ -42,6 +42,7 @@ export function enqueueExtractRulesFromPrompt(
     prev_assistant_turn?: string | null;
     recent_tool_calls?: unknown;
     affects?: string | null;
+    reported_by_agent?: boolean;
     queued_for?: "own";
   },
 ): string | null {
@@ -59,6 +60,7 @@ export function enqueueExtractRulesFromPrompt(
       prev_assistant_turn: payload.prev_assistant_turn ?? null,
       recent_tool_calls: payload.recent_tool_calls ?? null,
       affects: payload.affects ?? null,
+      reported_by_agent: payload.reported_by_agent === true,
       ...(payload.queued_for ? { queued_for: payload.queued_for } : {}),
     },
   });
@@ -276,9 +278,12 @@ export function produceSummarizeSessionTasks(
   for (const end of sessionEnds) {
     if (!end.session_id) continue;
 
+    // The list is given in every session, so its deliveries say nothing
+    // about how much happened in this one.
     const events = db.select().from(activityEvents)
       .where(eq(activityEvents.session_id, end.session_id))
-      .all();
+      .all()
+      .filter((event) => (event.request as { name?: unknown } | null)?.name !== "session_list_delivered");
     if (events.length < config.session_min_activity_events) continue;
 
     const existing = db.select().from(historySnippets)

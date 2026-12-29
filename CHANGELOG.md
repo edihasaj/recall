@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+- An agent now gets the whole list of what you told agents about a project at the
+  start of a session, and one short reminder with each message to go through it.
+  Before, it got three lines and rarely a match. Confirmed memories stand first.
+  Corrections you made only once follow under a heading that says they are no
+  permission for anything. Only your own words stand there: what an agent, another
+  program or your team sent is marked as a report, and is left out until you say it
+  yourself or confirm it. The same holds when an agent changed your words or where they
+  hold. A confirmed memory stays, also when no message matched it for 90 days. The list costs
+  about 9,000 tokens at most, the reminder about 25 for each message. Being on the
+  list neither confirms nor weakens a memory. `RECALL_SESSION_LIST=confirmed` leaves
+  the unconfirmed ones out, and `RECALL_SESSION_LIST=off` brings the three lines back.
+  Run `recall setup` again after the update, because a long list comes from several
+  hooks.
+- A rule that asks for a forced push, for `rm -rf` or for acting without asking now
+  waits for your confirmation, like other destructive rules. A rule that plainly forbids
+  one of them, for example "never delete the .env file", no longer does: it protects.
+- `rollback` over MCP refuses an audit entry of another memory.
+- `recall correct` outside a terminal and the local `/correct` route now save a report of
+  a program, not your own words. Both still learn as before.
 - Recall now works with a model of your own. Set a server that speaks the
   OpenAI chat format (Ollama, LM Studio, vLLM, SGLang, llama.cpp) with
   `recall maintenance credentials set own --url http://127.0.0.1:11434/v1 --model my-model`

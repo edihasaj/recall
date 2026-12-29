@@ -427,7 +427,11 @@ describe("pruning", () => {
       .where(eq(memories.id, memId))
       .run();
 
+    // With the list off the pruner retires confirmed memories as before;
+    // with it on, a confirmed memory standing on the list is kept.
+    process.env.RECALL_SESSION_LIST = "off";
     const result = pruneMemories(db, { stale_days: 90, dry_run: true });
+    delete process.env.RECALL_SESSION_LIST;
     expect(result.stale_archived).toContain(memId);
     expect(result.total).toBeGreaterThanOrEqual(1);
 
@@ -487,10 +491,12 @@ describe("pruning", () => {
       .where(eq(memories.id, repoB))
       .run();
 
+    process.env.RECALL_SESSION_LIST = "off";
     const result = pruneMemories(db, {
       repo: "test/repo",
       stale_days: 90,
     });
+    delete process.env.RECALL_SESSION_LIST;
 
     expect(result.stale_archived).toContain(repoA);
     expect(result.stale_archived).not.toContain(repoB);
