@@ -68,7 +68,7 @@ export function deserializeEmbedding(buffer: Buffer): Float32Array {
   );
 }
 
-function rowNeedsEmbeddingRefresh(
+export function rowNeedsEmbeddingRefresh(
   row: Pick<MemoryRow, "text" | "note">,
   existing: Pick<MemoryEmbeddingRow,
     "model" | "embedding_dimensions" | "index_dimensions" | "version" | "content_hash"
