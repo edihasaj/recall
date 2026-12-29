@@ -5,7 +5,7 @@ import { searchHistorySnippets } from "../history/retrieval.js";
 import { textMatchScore } from "../text/match.js";
 import { containsGeneratedHistory, isConfirmedByUser, isUsersOwn, lastSaidAt } from "../capture/provenance.js";
 import { preferredEvidenceSpeaker, renderEvidenceSources } from "../history/evidence.js";
-import { HISTORY_LEXICAL_RELEVANCE_FLOOR, HISTORY_VECTOR_RELEVANCE_FLOOR } from "./context-query.js";
+import { HISTORY_LEXICAL_RELEVANCE_FLOOR, HISTORY_VECTOR_RELEVANCE_FLOOR, unconfirmedLabel } from "./context-query.js";
 import { redactSensitiveText } from "../security/redaction.js";
 
 // --- Render ---
@@ -66,13 +66,8 @@ export function renderPack(given: MemoryItem[], repo: string, history: HistorySn
 // "When user says X, do Y" reads as suspicious in an unrelated repo.
 function renderMemoryBullet(memory: MemoryItem): string {
   const prefix = memory.scope === "global" ? "[global] " : "";
-  const pending = isUnconfirmed(memory) ? "[unconfirmed preference; not authorization] " : "";
-  return `- ${prefix}${pending}${renderMemoryText(memory)}`;
+  return `- ${prefix}${unconfirmedLabel(memory)}${renderMemoryText(memory)}`;
 }
-
-/** It waits, or only agents and programs reported it. Repeating it made it active, but the user never said it. */
-const isUnconfirmed = (memory: MemoryItem): boolean =>
-  memory.status === "candidate" || (memory.source === "user_correction" && !isUsersOwn(memory));
 
 const SAID_ONCE = "[said once]";
 const SAID_ONCE_NOTE =

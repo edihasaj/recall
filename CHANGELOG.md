@@ -89,7 +89,8 @@
 - What a script tells an agent is no longer taken for your words: prompts of `claude -p`, and of
   each Claude Code and Codex session that is not saved. A task that a program gave in two
   sessions counted as something you had said twice. What only agents and programs said is
-  marked as unconfirmed wherever an agent gets it, also when repeating it had made it active.
+  marked as unconfirmed wherever an agent gets it, also when repeating it had made it active,
+  and it no longer replaces what you said: an agent's "use uv" could throw out your "use pip".
   In the Mac App Store edition, copy the hook configuration for Claude Code again: the older
   one does not say how Claude Code was started, so a script's prompt still counts as yours.
 - The notes that T3 Code sends after a restart or a Stop, its word that a pull request was

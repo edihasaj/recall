@@ -202,6 +202,16 @@ describe("a long text is the user's word only where a person types", () => {
     expect(list(db)).toContain("uv");
   });
 
+  it("nor does a program's text replace what he said, however late it comes", async () => {
+    const db = freshDb();
+    await handlePromptHook({ session_id: "s1", repo: REPO, agent: "claude-code", text: "don't use uv, use pip", typed: true }, { db });
+    await handlePromptHook({ session_id: "s2", repo: REPO, agent: "another-agent", text: TASK }, { db });
+    expect(list(db)).toContain("pip");
+    await handlePromptHook({ session_id: "s3", repo: REPO, agent: "another-agent", text: REMARK }, { db });
+    expect(list(db).trim().split("\n").at(-1)).toMatch(/use uv/);
+    expect(queryMemories(db, { status: "rejected" })).toHaveLength(1);
+  });
+
   it("and is not lost when two equal entries become one", () => {
     const db = freshDb();
     const [kept, other] = [add(db, [said("s1", TASK)]), add(db, [said("s1", REMARK), said("s2", REMARK)])];

@@ -130,6 +130,28 @@ describe("applySupersession", () => {
     expect(getMemory(db, human)?.status).toBe("active");
   });
 
+  it("lets only a later word of the user retire what he said, not a report", () => {
+    const said = (session: string, minute: number, over = {}) =>
+      [{ type: "session_correction", session, timestamp: `2026-01-05T09:0${minute}:00.000Z`, context: "typed", ...over }];
+    const save = (db: ReturnType<typeof freshDb>, text: string, evidence: object[]) =>
+      createMemory(db, { text, type: "rule", source: "user_correction", scope: "repo", repo: "acme/web", confidence: 0.8, evidence } as never);
+    for (const [evidence, status] of [
+      [said("s2", 9), "rejected"],
+      [said("s2", 9, { reported_by_agent: true }), "active"],
+      [said("mcp-capture", 9), "active"],
+      [said("s2", 9, { context: "Use pnpm instead of npm. ".repeat(100) }), "active"],
+      [[], "active"],
+    ] as const) {
+      const db = freshDb();
+      const [own, dependent] = [save(db, "Use npm as the package manager", said("s1", 1)), save(db, "Run `npm run build` before committing.", said("s1", 1))];
+      const reported = save(db, "Use npm as the package manager here", said("s1", 1, { reported_by_agent: true }));
+      applySupersession(db, save(db, "Use pnpm instead of npm.", [...evidence]));
+      expect(getMemory(db, own)?.status).toBe(status);
+      expect(getMemory(db, dependent)?.status).toBe(status === "active" ? "active" : "candidate");
+      expect(getMemory(db, reported)?.status).toBe("rejected");
+    }
+  });
+
   it("does not let a repo rule retire a global one, or touch other repos", () => {
     const db = freshDb();
     const global = remember(db, "Use pnpm as the package manager", { scope: "global", repo: null });

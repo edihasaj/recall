@@ -156,6 +156,11 @@ export function isUsersOwn(memory: MemoryItem): boolean {
       || (entry.type === "session_correction" && entry.context === EXPLICIT_CONFIRM_CONTEXT)));
 }
 
+/** It waits, or only agents and programs reported it. Repeating it made it active, but the user never said it. */
+export function isUnconfirmed(memory: MemoryItem): boolean {
+  return memory.status === "candidate" || (memory.source === "user_correction" && !isUsersOwn(memory));
+}
+
 /** Said in two sessions, typed into the app as a memory, or confirmed. A report of an agent counts for none of them. */
 export function isConfirmedByUser(memory: MemoryItem): boolean {
   return hasUsersYes(memory) || new Set(ownWords(memory).map(({ session }) => session)).size > 1;

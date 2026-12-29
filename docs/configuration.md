@@ -52,7 +52,8 @@ Only your own words do:
 
 A model that Recall itself asks may shorten what you said, and it still counts as
 your words. When Recall merges two entries that say the same and an agent reported one
-of them, yours keeps its words and holds where it held. The time of a line is when you
+of them, yours keeps its words and holds where it held. A report that contradicts what you
+said does not replace it, only a later word of your own does. The time of a line is when you
 typed it, also when a model read the message hours later, and a repeat in the same session
 renews it. An agent that repeats it does not. An agent's report from before
 this version is known as one when the agent named no session, or when the activity of the

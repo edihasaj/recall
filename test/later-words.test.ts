@@ -209,6 +209,17 @@ describe("what only agents and programs said", () => {
     expect(compileContext(db, { repo: REPO, session_id: "s1" }).text).toContain(`- ${LABEL} Format the Python code with black.`);
   });
 
+  it("also when it is only named because it nearly fitted", async () => {
+    say("Format the Python code with black.", [], { evidence: reports, confidence: 0.9 });
+    say("Format the Python code with ruff.", [1, 2]);
+    const { near_misses } = await compileContextHybrid(db, {
+      repo: REPO, session_id: "s1", query_text: "format the Python code", config: { confidence_threshold: 0.95 },
+    });
+    expect(near_misses?.map(({ text }) => text).sort()).toEqual([
+      "Format the Python code with ruff.", `${LABEL} Format the Python code with black.`,
+    ]);
+  });
+
   it("until the user says it too", async () => {
     say("Format the Python code with black.", [], { evidence: [...reports, typed(5)], confidence: 0.9 });
     expect(await ask("format the Python code with black")).toContain(`- ${shown(5)} [said once] Format the Python code with black.`);
