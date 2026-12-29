@@ -103,10 +103,10 @@ describe("a value that stands there twice", () => {
   });
 
   it.each([
-    ["one word before a long list", `password is Qx8!mzPw9 ${"Qx8!mzPw9 ".repeat(20_000)}`],
+    ["one word before a long list", `password is Qx8!mzPw9 ${"Qx8!mzPw9 ".repeat(40_000)}`],
     ["a word before each value", "password Qx8!mzPw9 ".repeat(10_000)],
-    ["many words before a long list", "password ".repeat(10_000) + "Qx8!mzPw9 ".repeat(10_000)],
-    ["codes in a list", `recovery codes: ${"ab12-cd34 ".repeat(20_000)}`],
+    ["many words before a long list", "password ".repeat(15_000) + "Qx8!mzPw9 ".repeat(15_000)],
+    ["codes in a list", `recovery codes: ${"ab12-cd34 ".repeat(40_000)}`],
   ])("does not take longer and longer: %s", (_, text) => {
     const start = performance.now();
     expect(redactSensitiveText(text)).not.toMatch(/Qx8|ab12/);
