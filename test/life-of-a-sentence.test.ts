@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { captureStories } from "../src/capture/explain.js";
-import { processCorrection } from "../src/capture/correction.js";
+import { detectCorrections, processCorrection } from "../src/capture/correction.js";
 import { clearKeychainReadCache } from "../src/credentials/keychain.js";
 import { closeDb, type RecallDb } from "../src/db/client.js";
 import { handlePromptHook, handleSessionStartHook } from "../src/cli/hook.js";
@@ -131,11 +131,13 @@ describe("the life of a typed sentence, with a model of one's own", () => {
   it("gives it the whole message, also when the patterns have found a rule in it", async () => {
     const db = freshOwnStore();
     const filler = "Here is what I looked at today. ".repeat(400);
-    await type(db, `Never put customer names in screenshots for the help center. ${filler}By the way, staging runs in Falkenstein.`);
+    const message = `Always use pnpm in this repository, no Yarn.\n\n${filler}By the way, staging runs in Falkenstein.`;
+    expect(detectCorrections(message)).toHaveLength(1);
+    await type(db, message);
     await dispatchPendingTasks(db, { maxTasks: 5 });
-    expect(messagesRead()[0]).toMatch(/^Never put customer names .* staging runs in Falkenstein\.$/);
+    expect(messagesRead()[0]).toMatch(/^Always use pnpm in this repository, .* staging runs in Falkenstein\.$/s);
     const list = await listOf(db, "next");
-    for (const kept of [KEPT.screenshots, KEPT.Falkenstein]) expect(list).toContain(kept);
+    for (const kept of [KEPT.Yarn, KEPT.Falkenstein]) expect(list).toContain(kept);
   });
 
   it("says what became of each message", async () => {
