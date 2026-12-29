@@ -72,7 +72,8 @@ function sameAgain(text: string, found: readonly Span[]): Span[] {
   return again;
 }
 
-function isTelling(value: string): boolean {
+/** No ordinary word and no year. */
+export function isTelling(value: string): boolean {
   return strengthOf(value) >= 2 || /\S\s+\S/.test(value) || (isPin(value) && !/^(?:19|20)\d\d$/.test(value));
 }
 

@@ -228,6 +228,10 @@ async function runSingle(
       claimed = blanked;
       prompt = buildPrompt(claimed) ?? prompt;
     }
+    if (claimed.payload.only_secrets) {
+      submitTask(db, claimed.id, DISPATCH_AGENT, { rules: [] });
+      return { task_id: claimed.id, kind: claimed.kind, repo: claimed.repo, status: "applied", changed_fields: [] };
+    }
 
     const llmResult = await ask(prompt, claimed.kind);
     const parsed = parseJson(llmResult.text);

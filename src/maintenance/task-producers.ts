@@ -46,6 +46,8 @@ export function enqueueExtractRulesFromPrompt(
     affects?: string | null;
     reported_by_agent?: boolean;
     queued_for?: "own";
+    /** Nothing in it lasts. It is only asked which words are secrets. */
+    only_secrets?: true;
   },
 ): string | null {
   return insertTaskIdempotent(db, {
@@ -64,6 +66,7 @@ export function enqueueExtractRulesFromPrompt(
       affects: payload.affects ?? null,
       reported_by_agent: payload.reported_by_agent === true,
       ...(payload.queued_for ? { queued_for: payload.queued_for } : {}),
+      ...(payload.only_secrets ? { only_secrets: true } : {}),
     },
   });
 }

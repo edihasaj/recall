@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { RecallDb } from "../db/client.js";
-import { enqueueExtractRulesFromPrompt, enqueueVerifyCapture } from "../maintenance/tasks.js";
+import { activeTaskFor, enqueueExtractRulesFromPrompt, enqueueVerifyCapture } from "../maintenance/tasks.js";
 import { resolveLlmProvider } from "../credentials/keychain.js";
 import { qualityReasons } from "../maintenance/cleanup.js";
 import { appendEvidence, countDistinctCorrectionSessions, createMemory, getMemory, incrementMemoryRepetition, listRepos, promoteMemory, restoreAutoInject, updateMemoryCaptureContext } from "../models/memory.js";
@@ -18,6 +18,7 @@ import { isMachinePrompt, isNonUserCaptureContext } from "./context.js";
 import { decideCaptureScope, inferScope } from "./scope.js";
 import { detectCorrections, ensureSentence, isEligibleForOwnCapture, isHighRiskRule, isPromptWorthLLM, truncateOwnCaptureText } from "./correction-detect.js";
 import { findDuplicateMemory, isSimilarToRejectedFragmentSemantic } from "./correction-rejected.js";
+import { isForSecretsOnly } from "./own-capture.js";
 import { skipReason, type CaptureReason } from "./outcome.js";
 
 // --- Process correction into memory ---
@@ -86,12 +87,14 @@ export async function processCorrection(
   // Capture switched off: do not even ask the Keychain for a provider.
   const llmCaptureOn = process.env.RECALL_LLM_CAPTURE_DISABLED !== "true";
   const selectedProvider = llmCaptureOn ? resolveLlmProvider() : null;
+  const onlySecrets = selectedProvider === "own" && isForSecretsOnly(text);
   // A lasting fact can stand beside a question. Only the own model is asked to look for it.
   if (selectedProvider !== "own" && isNonUserCaptureContext(text)) return { ids: [], reason_code: skipReason(text) };
   if (
     llmCaptureOn &&
     selectedProvider &&
     ((selectedProvider === "own" && isEligibleForOwnCapture(text)) ||
+      onlySecrets ||
       ctx.force_semantic_capture ||
       isPromptWorthLLM(text))
   ) {
@@ -110,15 +113,16 @@ export async function processCorrection(
       reported_by_agent: ctx.reported_by_agent === true,
       // Later another process may see other settings. It must not send this to anybody else.
       ...(selectedProvider === "own" ? { queued_for: "own" as const } : {}),
+      ...(onlySecrets && !ctx.force_semantic_capture ? { only_secrets: true } : {}),
     });
     // Best-effort wake-up; missing daemon is fine, the timer-based cycle
     // will still run.
     wakeDispatcherBestEffort();
     // taskId is null when the same prompt was already enqueued (idempotent dedupe);
-    // we still surface a pending sentinel so callers don't misreport "no pattern detected".
+    // that task is named then, so callers don't misreport "no pattern detected".
     return {
       ids: [],
-      pendingTaskId: taskId ?? `dedup:${promptId}`,
+      pendingTaskId: taskId ?? activeTaskFor(db, "extract_rules_from_prompt", promptId) ?? "already queued",
       reason_code: taskId ? "queued" : "already_queued",
     };
   }

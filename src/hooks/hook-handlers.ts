@@ -12,6 +12,7 @@ import {
   recordCompletionUseValueEventsSemantic,
 } from "../models/memory-value.js";
 import { isShellTool, learnFromToolOutcome } from "../feedback/tool-outcomes.js";
+import { withoutNamed } from "../security/named-secrets.js";
 import { redactSensitiveText, redactTypedMessage } from "../security/redaction.js";
 import {
   MAX_ASSISTANT_COMPLETION_LENGTH,
@@ -48,11 +49,12 @@ import {
 } from "./hook-outcomes.js";
 
 export async function handlePromptHook(
-  input: PromptHookInput,
+  given: PromptHookInput,
   opts: HookRuntimeOptions = {},
 ): Promise<HookResult> {
   const db = opts.db ?? initDb();
-  const telemetrySessionId = input.session_id?.trim() || "hook";
+  const telemetrySessionId = given.session_id?.trim() || "hook";
+  const input = withoutNamed(telemetrySessionId, given, "text", "prev_assistant_turn", "recent_tool_calls");
   return withHookTelemetry(db, "prompt_submitted", input.agent ?? "hook", {
     session_id: telemetrySessionId,
     payload: {
@@ -130,7 +132,8 @@ export async function handlePromptHook(
         ...(input.automated === true ? { automated: true } : {}),
       },
       result: {
-        text,
+        // No more than the own model has seen, so that no secret stays in a part that nobody looked at.
+        text: forModel ?? text,
         prev_assistant_turn: surroundings.prev_assistant_turn,
         recent_tool_calls: recentToolCalls,
         submitted_at: new Date().toISOString(),
@@ -218,11 +221,12 @@ function withReminder(matches: InjectionSurface | undefined): InjectionSurface {
 }
 
 export async function handleToolHook(
-  input: ToolHookInput,
+  given: ToolHookInput,
   opts: HookRuntimeOptions = {},
 ): Promise<HookResult> {
   const db = opts.db ?? initDb();
-  const telemetrySessionId = input.session_id?.trim() || "hook";
+  const telemetrySessionId = given.session_id?.trim() || "hook";
+  const input = withoutNamed(telemetrySessionId, given, "input_summary", "error");
   return withHookTelemetry(db, "tool_invoked", input.agent ?? "hook", {
     session_id: telemetrySessionId,
     payload: {
@@ -302,11 +306,12 @@ export async function handleToolHook(
 }
 
 export async function handleAssistantCompletionHook(
-  input: AssistantCompletionHookInput,
+  given: AssistantCompletionHookInput,
   opts: HookRuntimeOptions = {},
 ): Promise<HookResult> {
   const db = opts.db ?? initDb();
-  const telemetrySessionId = input.session_id?.trim() || "hook";
+  const telemetrySessionId = given.session_id?.trim() || "hook";
+  const input = withoutNamed(telemetrySessionId, given, "text");
   return withHookTelemetry(db, "assistant_completed", input.agent ?? "hook", {
     session_id: telemetrySessionId,
     payload: {

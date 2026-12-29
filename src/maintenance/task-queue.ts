@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNull, lt, lte, or, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, lt, lte, or, sql } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import type { RecallDb } from "../db/client.js";
 import { memories, memoryMaintenanceTasks } from "../db/schema.js";
@@ -101,6 +101,15 @@ export function hasActiveTaskForTarget(
   kind: MaintenanceTaskKind,
   target: string,
 ): boolean {
+  return activeTaskFor(db, kind, target) !== null;
+}
+
+/** The id of the task that is open or done for this target. */
+export function activeTaskFor(
+  db: RecallDb,
+  kind: MaintenanceTaskKind,
+  target: string,
+): string | null {
   const row = db.select({ id: memoryMaintenanceTasks.id })
     .from(memoryMaintenanceTasks)
     .where(and(
@@ -108,9 +117,10 @@ export function hasActiveTaskForTarget(
       eq(memoryMaintenanceTasks.target_key, targetKey(kind, target)),
       inArray(memoryMaintenanceTasks.status, ACTIVE_STATUSES),
     ))
+    .orderBy(desc(memoryMaintenanceTasks.created_at))
     .limit(1)
     .get();
-  return Boolean(row);
+  return row?.id ?? null;
 }
 
 export interface InsertTaskInput {

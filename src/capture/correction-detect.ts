@@ -1,3 +1,4 @@
+import { REDACTED } from "../security/redaction.js";
 import type { MemoryType } from "../types.js";
 import { isNonUserCaptureContext, looksLikePastedOperationalReport } from "./context.js";
 
@@ -162,11 +163,11 @@ export function isPromptWorthLLM(text: string): boolean {
 const FENCED_PART_RE = /```[\s\S]*?(?:```|$)/g;
 
 /**
- * A message counts when at least 8 characters remain outside its code fences.
+ * A message counts when at least 8 characters remain outside its code fences and what was blanked.
  * The whole message is then sent, code included.
  */
 export function isEligibleForOwnCapture(text: string): boolean {
-  return text.replace(FENCED_PART_RE, "").trim().length >= 8;
+  return text.replace(FENCED_PART_RE, "").replaceAll(REDACTED, "").trim().length >= 8;
 }
 
 const isHighSurrogate = (code: number) => code >= 0xd800 && code <= 0xdbff;

@@ -1,10 +1,13 @@
-import { eq } from "drizzle-orm";
+import { and, eq, gte, ne, sql } from "drizzle-orm";
+import { randomUUID } from "node:crypto";
 import type { RecallDb } from "../db/client.js";
-import { activityEvents, memoryMaintenanceTasks } from "../db/schema.js";
+import { activityEvents, historySnippets, hookCalls, memoryMaintenanceTasks, memoryValueEvents } from "../db/schema.js";
+import { blankValues, escaped, rememberNamed } from "../security/named-secrets.js";
 import { REDACTED } from "../security/redaction.js";
-import { mayHoldSecret } from "../security/secret-phrases.js";
+import { isTelling, mayHoldSecret } from "../security/secret-phrases.js";
 import { isFunctionWord } from "../security/secret-values.js";
 import type { MaintenanceTask } from "../types.js";
+import { targetKey } from "./task-queue.js";
 import type { Prompt } from "./dispatcher-prompts.js";
 
 // Passwords that no rule can see. "The ipad unlocks with 140592" has no word for it, and the number looks like any
@@ -32,7 +35,7 @@ export function secretQuestion(task: MaintenanceTask): Prompt | null {
 }
 
 /**
- * Blanks what the model has named, in the task and in the events of the same session, and returns the task as it is now.
+ * Blanks what the model has named wherever Recall keeps words of this session, and returns the task as it is now.
  * Null when the answer cannot be used. A value that does not stand in the message is such an answer: the model means
  * something there and has not said where it is.
  */
@@ -44,24 +47,44 @@ export function blankNamedSecrets(db: RecallDb, task: MaintenanceTask, answer: u
   for (const one of named) {
     if (typeof one !== "string") return null;
     const value = one.trim();
-    // One or two signs and "the" are no secret, and blanking them would hit the whole session.
+    // One or two signs and "the" are no secret.
     if (value.length < 3 || isFunctionWord(value) || REDACTED.includes(value)) continue;
-    const places = placesOf(value, message);
-    if (places.length === 0) return null;
-    for (const place of places) values.add(place);
+    const typed = asTyped(value, message);
+    if (!typed) return null;
+    for (const place of typed) values.add(place);
   }
-  // The events first. When it stops in between, the question comes again.
   const longestFirst = [...values].sort((a, b) => b.length - a.length);
-  if (longestFirst.length > 0) blankInEvents(db, task.payload.session_id, longestFirst);
-  const payload = { ...blankFields(task.payload, longestFirst), secrets_checked: true };
-  db.update(memoryMaintenanceTasks).set({ payload }).where(eq(memoryMaintenanceTasks.id, task.id)).run();
-  return { ...task, payload };
+  const payload: MaintenanceTask["payload"] = { ...blankFields(task.payload, longestFirst), secrets_checked: true };
+  const next = { ...task, payload };
+  if (longestFirst.length > 0) {
+    // Everything else first. When it stops in between, the question comes again.
+    blankInSession(db, task, message, longestFirst);
+    // The old id was made of the message, so whoever knows the rest of it could find out the number that is gone.
+    payload.prompt_id = randomUUID();
+    next.target_key = targetKey(task.kind, String(payload.prompt_id));
+  }
+  db.update(memoryMaintenanceTasks).set({ payload, target_key: next.target_key }).where(eq(memoryMaintenanceTasks.id, task.id)).run();
+  return next;
 }
 
-/** The value as it was typed, wherever it stands. A model may copy it with another dash, quote, space or accent. */
-function placesOf(value: string, message: string): string[] {
+/**
+ * The value as it was typed, at each place where it stands on its own. A model may copy it with another dash, quote,
+ * space or accent. When it has copied only a part of a longer number or password, all of that counts. A part of an
+ * ordinary word is nothing. Null when it is not there at all.
+ */
+function asTyped(value: string, message: string): string[] | null {
+  if (value.length > message.length) return null;
   const pattern = new RegExp(folded(value).split(/\s+/).map(escaped).join("\\s+"), "giu");
-  return [...folded(message).matchAll(pattern)].map(({ 0: found, index }) => message.slice(index, index + found.length));
+  const isInWord = (at: number): boolean => /[\p{L}\p{N}]/u.test(message[at] ?? " ");
+  const places = [...folded(message).matchAll(pattern)].map(({ 0: found, index }) => {
+    let [start, end] = [index, index + found.length];
+    if (isInWord(start)) while (isInWord(start - 1)) start -= 1;
+    if (isInWord(end - 1)) while (isInWord(end)) end += 1;
+    return { text: message.slice(start, end), isWhole: end - start === found.length };
+  });
+  if (places.length === 0) return null;
+  const whole = places.filter(({ isWhole }) => isWhole);
+  return (whole.length > 0 ? whole : places.filter(({ text }) => /\p{N}/u.test(text))).map(({ text }) => text);
 }
 
 /** Sign for sign, so that a place in it is the same place in the text. */
@@ -74,23 +97,43 @@ function folded(text: string): string {
   }).join("");
 }
 
-function escaped(text: string): string {
-  return text.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
-}
+/** What holds words of the user or of the agent beside him, in all the records below. */
+const FIELDS = [
+  "text", "raw_prompt", "prev_assistant_turn", "recent_tool_calls", "affects", "completion_excerpt", "tool_call", "tool_error",
+  "correction_text", "query_text", "matched_memory_text",
+];
 
-/** What holds words of the user or of the agent beside him, in a task and in an event. */
-const FIELDS = ["text", "raw_prompt", "prev_assistant_turn", "recent_tool_calls", "affects"];
+/** In the message itself all of them are blanked, elsewhere in the session what is no ordinary word. */
+function blankInSession(db: RecallDb, task: MaintenanceTask, message: string, values: readonly string[]): void {
+  // The hook calls keep no text, but a fingerprint of it, which has done its work after a few seconds.
+  const since = new Date(Date.parse(task.created_at) - 60_000).toISOString();
+  db.update(hookCalls).set({ dedupe_key: null }).where(gte(hookCalls.created_at, since)).run();
+  const session = task.payload.session_id;
+  if (typeof session !== "string") return;
+  rememberNamed(session, values);
+  const beginning = message.slice(0, 1000);
+  const blanked = <T>(record: T): T => {
+    const isMessage = Object.values(record ?? {}).some((one) => typeof one === "string" && one.includes(beginning));
+    return blankFields(record, isMessage ? values : values.filter(isTelling));
+  };
 
-function blankInEvents(db: RecallDb, sessionId: unknown, values: readonly string[]): void {
-  if (typeof sessionId !== "string") return;
-  const events = db.select({ id: activityEvents.id, request: activityEvents.request, result: activityEvents.result })
-    .from(activityEvents)
-    .where(eq(activityEvents.session_id, sessionId))
-    .all();
-  for (const { id, request, result } of events) {
-    const next = { request: blankFields(request, values), result: blankFields(result, values) };
-    if (next.request === request && next.result === result) continue;
-    db.update(activityEvents).set(next).where(eq(activityEvents.id, id)).run();
+  for (const { id, request, result } of db.select().from(activityEvents).where(eq(activityEvents.session_id, session)).all()) {
+    const next = { request: blanked(request), result: blanked(result) };
+    // Its key is made of what it says, too.
+    if (next.request !== request || next.result !== result) db.update(activityEvents).set({ ...next, dedupe_key: null }).where(eq(activityEvents.id, id)).run();
+  }
+  for (const { id, evidence } of db.select().from(memoryValueEvents).where(eq(memoryValueEvents.session_id, session)).all()) {
+    const next = blanked(evidence);
+    if (next !== evidence) db.update(memoryValueEvents).set({ evidence: next }).where(eq(memoryValueEvents.id, id)).run();
+  }
+  const others = and(ne(memoryMaintenanceTasks.id, task.id), sql`json_extract(${memoryMaintenanceTasks.payload}, '$.session_id') = ${session}`);
+  for (const { id, payload } of db.select().from(memoryMaintenanceTasks).where(others).all()) {
+    const next = blanked(payload);
+    if (next !== payload) db.update(memoryMaintenanceTasks).set({ payload: next }).where(eq(memoryMaintenanceTasks.id, id)).run();
+  }
+  for (const { id, text } of db.select().from(historySnippets).where(eq(historySnippets.session_id, session)).all()) {
+    const next = blanked({ text }).text;
+    if (next !== text) db.update(historySnippets).set({ text: next, dedupe_key: null }).where(eq(historySnippets.id, id)).run();
   }
 }
 
@@ -100,21 +143,8 @@ function blankFields<T>(record: T, values: readonly string[]): T {
   let next = record as Record<string, unknown>;
   for (const field of FIELDS) {
     const before = next[field];
-    const after = blankIn(before, values);
+    const after = blankValues(before, values);
     if (JSON.stringify(after) !== JSON.stringify(before)) next = { ...next, [field]: after };
   }
   return next as T;
-}
-
-function blankIn(content: unknown, values: readonly string[]): unknown {
-  if (Array.isArray(content)) return content.map((one) => blankIn(one, values));
-  if (content && typeof content === "object") {
-    return Object.fromEntries(Object.entries(content).map(([name, one]) => [name, blankIn(one, values)]));
-  }
-  if (typeof content !== "string") return content;
-  return values.reduce((text, value) => {
-    // "1234" is also a part of 512345. A longer one is the same secret wherever it stands.
-    const alone = new RegExp(`(?<![\\p{L}\\p{N}])${escaped(value)}(?![\\p{L}\\p{N}])`, "gu");
-    return value.length < 6 && alone.test(text) ? text.replace(alone, REDACTED) : text.replaceAll(value, REDACTED);
-  }, content);
 }

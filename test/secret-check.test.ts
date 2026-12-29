@@ -2,12 +2,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { captureStories } from "../src/capture/explain.js";
 import { clearKeychainReadCache } from "../src/credentials/keychain.js";
 import { closeDb, type RecallDb } from "../src/db/client.js";
-import { handlePromptHook, handleSessionStartHook } from "../src/cli/hook.js";
+import { handleAssistantCompletionHook, handlePromptHook, handleSessionStartHook, handleToolHook } from "../src/cli/hook.js";
 import { dispatchPendingTasks } from "../src/maintenance/dispatcher.js";
 import { blankNamedSecrets, secretQuestion } from "../src/maintenance/secret-check.js";
 import { enqueueExtractRulesFromPrompt, listTasks } from "../src/maintenance/tasks.js";
 import { memoryMaintenanceTasks } from "../src/db/schema.js";
-import { queryMemories } from "../src/models/memory.js";
+import { createHistorySnippet } from "../src/history/snippets.js";
+import { createMemory, queryMemories } from "../src/models/memory.js";
+import { forgetNamed } from "../src/security/named-secrets.js";
 import { mayHoldSecret } from "../src/security/secret-phrases.js";
 import { freshOwnStore, startOwnStub, useOwnEnv, type OwnStub } from "./helpers/own-server.js";
 
@@ -63,6 +65,7 @@ beforeEach(async () => {
   vi.stubEnv("PATH", "/nonexistent");
   for (const key of ["OPENAI_API_KEY", "ANTHROPIC_API_KEY", "AZURE_OPENAI_API_KEY"]) vi.stubEnv(key, undefined);
   clearKeychainReadCache();
+  forgetNamed();
   server = await startOwnStub();
   useOwnEnv(server.url);
   db = freshOwnStore();
@@ -114,9 +117,92 @@ describe("a secret that only the sentence gives away", () => {
     expect(tablesWith("I opened the ipad with [REDACTED].")).toEqual(["activity_events", "memory_maintenance_tasks"]);
   });
 
-  it("needs no model when the message is the key alone", async () => {
-    await type("Tr0ub4dor-Q8x9");
-    expect(tablesWith("Tr0ub4dor")).toEqual([]);
+  it.each(["Tr0ub4dor-Q8x9", "471108", "2580#", " 47 11 12 "])("needs no model when the message is the key alone: %j", async (key) => {
+    await type(key);
+    expect(tablesWith(key.trim())).toEqual([]);
+    expect(await work()).toMatchObject({ attempted: 0 });
+  });
+
+  it.each(["k 47110", "ok 4711", "```\ngate --open 471108 --now\n```"])("is looked for in %j, where nothing else is", async (text) => {
+    const secret = /\d+/.exec(text)![0];
+    server.named = { secrets: [secret] };
+    await type(text);
+    expect(await work()).toMatchObject({ applied: 1 });
+    expect(tablesWith(text.replaceAll("\n", "\\n"))).toEqual([]);
+    expect(server.aboutSecrets).toHaveLength(1);
+    // Such a message says nothing that lasts, so that is not asked.
+    expect(server.requests).toHaveLength(0);
+    expect(captureStories(db)[0]!.explanation).toContain("A model read it and saved nothing.");
+  });
+
+  it("stays in no part of a long message that the model has not seen", async () => {
+    server.named = { secrets: [] };
+    const text = `${"We looked at the garden and at the house. ".repeat(123)}The gate opens with 140592. ${"Then we went home again. ".repeat(130)}`;
+    expect(text.length).toBeGreaterThan(8000);
+    await type(text);
+    await work();
+    const asked = JSON.stringify(server.aboutSecrets[0]);
+    expect(tablesWith("140592").length === 0 || asked.includes("140592")).toBe(true);
+    expect(tablesWith("Then we went home again.")).toEqual(["activity_events", "memory_maintenance_tasks"]);
+  });
+
+  it("is blanked in the note about a similar memory as well, and in the history of the session", async () => {
+    server.named = { secrets: ["140592"] };
+    const text = "always unlock the ipad in the kitchen with 140592 before the shift";
+    createMemory(db, { type: "rule", text: "Always unlock the ipad in the kitchen before the shift.", scope: "repo", repo, source: "user_correction", confidence: 0.5 });
+    await type(text);
+    createHistorySnippet(db, { repo, session_id: "s1", kind: "session_summary", text: `The user wrote: ${text}` });
+    expect(tablesWith("140592")).toEqual(["history_snippets", "memory_value_events", "activity_events", "memory_maintenance_tasks"]
+      .sort((a, b) => tablesWith("140592").indexOf(a) - tablesWith("140592").indexOf(b)));
+    await work();
+    expect(tablesWith("140592")).toEqual([]);
+  });
+
+  it("is blanked when the agent or the user says it again later", async () => {
+    server.named = { secrets: ["140592", "sunny"] };
+    await type(`${IPAD}, a sunny place`);
+    await handleAssistantCompletionHook({ session_id: "s1", repo, text: "I unlocked the ipad with 140592.", agent: "claude-code" }, { db });
+    await work();
+    expect(tablesWith("140592")).toEqual([]);
+
+    await handleAssistantCompletionHook({ session_id: "s1", repo, text: "Again: 140592, on a sunny day.", agent: "claude-code" }, { db });
+    await handleToolHook({ session_id: "s1", repo, name: "Bash", input_summary: "unlock 140592", error: "140592 was refused", exit_code: 1, agent: "claude-code" }, { db });
+    await handlePromptHook({
+      session_id: "s1", repo, text: "I typed 140592 and it is on now", agent: "claude-code", prev_assistant_turn: "Did 140592 work?",
+      recent_tool_calls: [{ name: "Bash", input_summary: "unlock 140592", exit_code: 1 }],
+    }, { db });
+    expect(tablesWith("140592")).toEqual([]);
+    // An ordinary word is blanked only in the message where it was the password.
+    expect(tablesWith("on a sunny day")).toEqual(["activity_events"]);
+    expect(tablesWith("a sunny place")).toEqual([]);
+  });
+
+  it("is not written down as what Recall knows about a session, and other sessions keep the number", async () => {
+    server.named = { secrets: ["140592"] };
+    await type(IPAD);
+    await work();
+    await handleAssistantCompletionHook({ session_id: "s2", repo, text: "Order 140592 is on its way.", agent: "claude-code" }, { db });
+    expect(tablesWith("Order 140592 is on its way.")).toEqual(["activity_events"]);
+  });
+
+  it("cannot be found out from an id or a key that was made of the message", async () => {
+    server.named = { secrets: ["140592"] };
+    // Delivered twice, as it happens when an answer takes too long.
+    await type(IPAD);
+    await type(IPAD);
+    const made = () => {
+      const all = (sql: string) => db.$client.prepare(sql).pluck().all().filter((value): value is string => typeof value === "string");
+      return [
+        ...all("SELECT target_key FROM memory_maintenance_tasks"), ...all("SELECT json_extract(payload, '$.prompt_id') FROM memory_maintenance_tasks"),
+        ...all("SELECT dedupe_key FROM activity_events"), ...all("SELECT dedupe_key FROM hook_calls"),
+        ...all("SELECT json_extract(result, '$.pending_task_id') FROM activity_events"),
+      ];
+    };
+    const before = made();
+    await work();
+    expect(captureStories(db).map(({ explanation }) => /A model read it|given up/.test(explanation))).not.toContain(false);
+    const ids = db.$client.prepare("SELECT id FROM memory_maintenance_tasks").pluck().all() as string[];
+    expect(made().filter((value) => before.includes(value))).toEqual(ids.concat(ids).slice(0, made().filter((value) => ids.includes(value)).length));
   });
 
   it("stays in the messages of other sessions, which have their own question", async () => {
@@ -200,12 +286,27 @@ describe("what is blanked", () => {
     ["a (b) [c] costs $5.00 *", ["(b) [c]", "$5.00 *"], "a [REDACTED] costs [REDACTED]"],
     ["the password is [REDACTED] here", ["[REDACTED]", " "], "the password is [REDACTED] here"],
     ["the door of a house opens with 47 11", ["the", "a", "of", " with ", "47 11"], "the door of a house opens with [REDACTED]"],
+    // Only a part of it was copied.
+    ["the ipad unlocks with 140592, order 4059 is on its way", ["1405"], "the ipad unlocks with [REDACTED], order 4059 is on its way"],
+    ["the ipad unlocks with 140592 and Tr0ub4dor9 opens the rest", ["4059", "ub4dor"], "the ipad unlocks with [REDACTED] and [REDACTED] opens the rest"],
+    // A part of an ordinary word is no secret.
+    ["the deployment opens the gate", ["deploy"], "the deployment opens the gate"],
   ])("in %j", (message, named, expected) => {
     expect(blanked(message, ...named)).toBe(expected);
   });
 
   it("nothing, when the model names a value that is not there", () => {
     expect(blanked("the safe opens with 73-18-42", "73-18-43")).toBeUndefined();
+    expect(blanked("the safe opens with 73-18-41", "7".repeat(100_000))).toBeUndefined();
+  });
+
+  it("nothing in other messages of the session, when the model has named an ordinary word", async () => {
+    server.named = { secrets: [] };
+    for (const text of ["Never deploy on Friday, the staging box is fragile", "The deployment pipeline lives in deployments/ and order 512345 waits"]) await type(text, "1234");
+    await work();
+    expect(blanked("run the migrations before you deploy, 1234 opens the box", "deploy", "1234")).toBe("run the migrations before you [REDACTED], [REDACTED] opens the box");
+    expect(tablesWith("Never deploy on Friday, the staging box is fragile")).toHaveLength(2);
+    expect(tablesWith("The deployment pipeline lives in deployments/ and order 512345 waits")).toHaveLength(2);
   });
 
   it("asks about no other kind of task", () => {
