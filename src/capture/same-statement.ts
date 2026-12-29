@@ -72,8 +72,8 @@ function wordsOf(text: string): Word[] {
       continue;
     }
     const plain = raw.toLowerCase().replaceAll("’", "'");
-    // "can't" and "won't" forbid, "needn't" does not. "Mira's" is Mira.
-    const key = plain === "needn't" ? "needless" : plain.endsWith("n't") ? "not" : plain.replace(/'\p{L}+$/u, "");
+    // "can't" and "won't" forbid, "needn't" does not. "Mira's" is Mira, and "on Fridays" is on a Friday.
+    const key = plain === "needn't" ? "needless" : plain.endsWith("n't") ? "not" : plain.replace(/'\p{L}+$|(?<=\p{L}day)s$/u, "");
     const last = words.at(-1);
     // "9am" and "9 am" are one number, and "9 pm" is another one.
     if (last?.isNumber && (key === "am" || key === "pm")) {

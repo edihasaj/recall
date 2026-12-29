@@ -41,6 +41,8 @@ describe("the same said again", () => {
     ["Drita owns the queue now.", "Drita now owns the queue"],
     ["We said that Drita owns this queue", "We said Drita owns the queue"],
     ["Çelik owns the queue", "çelik owns the queue"],
+    ["Never deploy on a Friday", "Never deploy on Fridays"],
+    ["Mos e prek databazën", "mos e prek databazën!"],
     ["The team has eight members", "The team has 8 members."],
   ])("%j and %j", (a, b) => expect(bothWays(a, b)).toEqual([null, null]));
 });
@@ -109,6 +111,10 @@ describe("something else in nearly the same words", () => {
     ["two numbers that changed places", "Team 3 has 5 members", "Team 5 has 3 members"],
     ["who are what", "Admins are owners", "Owners are admins"],
     ["who are what in one place", "Guests in Berlin are members", "Members are guests in Berlin"],
+    ["two days in Albanian", "Takimi është të hënën, jo të martën", "Takimi është të martën, jo të hënën"],
+    ["only in Albanian", "Përdor vetëm pnpm", "Përdor pnpm"],
+    ["from and to in German", "Rechnungen gehen an Mira", "Rechnungen gehen von Mira"],
+    ["one of the two and both", "Both owners must agree", "Either owner must agree"],
     ["one sign more", "Write the engine in C", "Write the engine in C++"],
     ["another currency", "The licence costs $5", "The licence costs €5"],
     ["more and less", "Retry when the load is > 80", "Retry when the load is < 80"],
