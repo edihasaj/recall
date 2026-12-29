@@ -26,7 +26,7 @@ export async function lookCloser(
   const together = (found: unknown): unknown =>
     about.changed.length + about.faults.length > 0 ? { rules: withAboutLines(task, rulesOf(found), about) } : found;
   const first = together(answer);
-  const again = about.changed.length > 0 ? null : secondLook(task, question, first);
+  const again = secondLook(task, question, first);
   return again ? together((await ask(again, "look_again")) ?? answer) : first;
 }
 
