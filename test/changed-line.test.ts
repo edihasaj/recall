@@ -113,7 +113,7 @@ describe("a message in which the model also finds something alone", () => {
 
   it("keeps what stands at another place of the message", async () => {
     line(GYM);
-    finds(["Nora answers the mails.", "nora does the mails"], ["Something short-lived.", "the gym closes friday now", { durability: "ephemeral" }], ["Without a quote.", ""], ["With a quote that he did not type.", "words that stand nowhere at all in what he typed just now"]);
+    finds(["With a quote that he did not type.", "words that stand nowhere at all in what he typed just now"], ["Nora answers the mails.", "nora does the mails"], ["Something short-lived.", "the gym closes friday now", { durability: "ephemeral" }], ["Without a quote.", ""]);
     changes(1, "the gym closes friday now", NOW);
     await type("nora does the mails, the gym closes friday now");
     expect(fresh(GYM)).toEqual([NOW, "Nora answers the mails.", "Without a quote.", "With a quote that he did not type."].sort());
