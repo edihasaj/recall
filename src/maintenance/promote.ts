@@ -17,7 +17,7 @@ import { getMemory } from "../models/memory.js";
 import { rowToMemory } from "../models/memory-row.js";
 import { recordAuditWithSnapshot } from "../audit/trail.js";
 import { hasNonDurableProvenance } from "../capture/provenance.js";
-import { isDestructiveRisky } from "../capture/correction.js";
+import { isHighRiskRule } from "../capture/correction.js";
 import { checkContradiction } from "../contradictions/detector.js";
 import {
   collectPromotionEvidenceBatch,
@@ -103,8 +103,8 @@ function planRepetitionPromotions(
     // Skip rows that the fragment filter would also match — let it reject them
     // first so we don't flip-flop.
     if (fragmentReasons(text).length > 0) continue;
-    // Destructive verbs paired with high-risk targets never auto-promote.
-    if (isDestructiveRisky(text)) continue;
+    // Destructive verbs paired with high-risk targets, and "when I say X, do Y", never auto-promote.
+    if (isHighRiskRule(text)) continue;
     if (row.repetition_count >= 2) {
       out.push({ kind: "promote_repeat_correction", memory_id: row.id, text, matched_pattern: "repetition" });
     }
@@ -203,7 +203,7 @@ export function applyPromoteRepeat(db: RecallDb, runId: string, plan: PromoteRep
   if (!before || before.status !== "candidate" || hasNonDurableProvenance(before)) return;
   // Re-check at apply time: an unresolved-scope global never auto-promotes.
   if (before.capture_context?.scope_unresolved) return;
-  if (plan.matched_pattern === "evidence_score" && isDestructiveRisky(before.text)) return;
+  if (isHighRiskRule(before.text)) return;
 
   const now = new Date().toISOString();
   db.update(memories)
