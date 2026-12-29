@@ -340,8 +340,9 @@ function saidAgain(existing: EvidenceEntry[], next: EvidenceEntry): EvidenceEntr
     entry.type === "session_correction" && entry.session === next.session && isUserWritten(entry));
   const before = existing[index];
   if (before?.type !== "session_correction") return null;
-  if (Date.parse(next.timestamp) <= Date.parse(before.said_again_at ?? before.timestamp)) return null;
-  return existing.map((entry, at) => at === index ? { ...before, said_again_at: next.timestamp } : entry);
+  const said_again_at = next.said_again_at ?? next.timestamp;
+  if (Date.parse(said_again_at) <= Date.parse(before.said_again_at ?? before.timestamp)) return null;
+  return existing.map((entry, at) => at === index ? { ...before, said_again_at } : entry);
 }
 
 function hasEquivalentEvidence(
