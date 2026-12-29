@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { initStandaloneDb } from "../src/db/client.js";
 import { handleSessionStartHook } from "../src/cli/hook.js";
+import { SESSION_LIST_CONFIRMED_HEADING } from "../src/compiler/session-list.js";
 import { applyExtractRulesFromPrompt } from "../src/maintenance/appliers.js";
 import { applyMergeDuplicates } from "../src/maintenance/appliers-memory.js";
 import { produceMergeDuplicateTasks } from "../src/maintenance/task-producers.js";
@@ -42,7 +43,7 @@ afterEach(async () => {
 });
 
 describe("two sentences in two sessions, one merge", () => {
-  it("leaves one line under Confirmed: in a new session", async () => {
+  it("leaves one line under what was said more than once in a new session", async () => {
     vi.spyOn(embeddingsModule, "loadEmbeddingConfigFromEnv").mockReturnValue(config);
     const db = freshDb();
     const first = "Use pnpm for installs";
@@ -62,7 +63,7 @@ describe("two sentences in two sessions, one merge", () => {
 
     expect(memories.map((m) => getMemory(db, m.id)!.status).sort()).toEqual(["active", "rejected"]);
     const list = (await handleSessionStartHook({ session_id: "s3", repo, agent: "claude-code" }, { db })).injection?.text ?? "";
-    const confirmed = list.split("Confirmed:")[1] ?? "";
+    const confirmed = list.split(`${SESSION_LIST_CONFIRMED_HEADING}\n`)[1] ?? "";
     expect(confirmed).toContain(first);
     expect(confirmed.match(/Use pnpm for installs/g)).toHaveLength(1);
   });
