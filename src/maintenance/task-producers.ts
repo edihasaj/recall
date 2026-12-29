@@ -6,10 +6,6 @@ import {
   memories,
 } from "../db/schema.js";
 import {
-  findSemanticDuplicates,
-  loadEmbeddingConfigFromEnv,
-} from "../embeddings/embeddings.js";
-import {
   abandonInvalidOpenTasks,
   abandonOverAttemptTasks,
   applyBacklogCaps,
@@ -21,9 +17,9 @@ import {
 } from "./task-queue.js";
 import type { EnqueueConfig, EnqueueCounts } from "./task-queue.js";
 import type { MaintenanceTaskKind } from "../types.js";
-import { isUmpSourceCaptureContext } from "../capture/provenance.js";
-import { mergeConflict } from "../capture/merge-guard.js";
-import type { MemoryItem } from "../types.js";
+
+import { produceMergeDuplicateTasks } from "./merge-producer.js";
+export { produceMergeDuplicateTasks };
 
 // --- Producers ---
 
@@ -176,93 +172,6 @@ export function snippetHasMeaningfulContent(text: string): boolean {
     line.startsWith("Latest compile included") ||
     line.startsWith("Prompts:"),
   );
-}
-
-export async function produceMergeDuplicateTasks(
-  db: RecallDb,
-  config: Pick<EnqueueConfig, "merge_similarity_threshold">,
-): Promise<number> {
-  const embeddingConfig = loadEmbeddingConfigFromEnv();
-  if (!embeddingConfig) return 0;
-
-  // Seed from both active and candidate memories. The original implementation
-  // only seeded from active rows, which meant N-way candidate clusters (e.g. the
-  // same "react project (no next.js)" rule captured once per repo) accumulated
-  // forever and the merger never had a chance to collapse them before
-  // promotion. findSemanticDuplicates() already excludes rejected rows.
-  const seedMemories = db.select().from(memories)
-    .where(inArray(memories.status, ["active", "candidate"]))
-    .all();
-
-  const visited = new Set<string>();
-  let enqueued = 0;
-
-  for (const mem of seedMemories) {
-    if (visited.has(mem.id)) continue;
-    if (!mem.repo) continue;
-    // A UMP source record is a protocol assertion whose duplicates are
-    // intentional (same text, distinct validity windows). It never joins a
-    // merge cluster: rejecting it would read as a UMP tombstone, and editing
-    // it would rewrite the stored protocol record. Peers are filtered below.
-    if (isUmpSourceCaptureContext(mem.capture_context)) continue;
-
-    // Commands often differ only in punctuation/backticks ("test: vitest run"
-    // vs "test: `vitest run`"), so cosine similarity at the default 0.9 misses
-    // them. Lower the bar to 0.85 for commands; rules stay strict.
-    const threshold = mem.type === "command"
-      ? Math.min(config.merge_similarity_threshold, 0.85)
-      : config.merge_similarity_threshold;
-
-    const duplicates = await findSemanticDuplicates(
-      db,
-      mem.text,
-      embeddingConfig,
-      threshold,
-      { repo: mem.repo, type: mem.type, limit: 10 },
-    );
-
-    // Strip the memory itself from the duplicate list.
-    const peers = duplicates.filter((d) => d.id !== mem.id);
-    if (peers.length === 0) continue;
-
-    const peerRows = db.select().from(memories)
-      .where(inArray(memories.id, peers.map((p) => p.id)))
-      .all()
-      .filter((row) => !isUmpSourceCaptureContext(row.capture_context))
-      // What is plainly different needs no question.
-      .filter((row) => !mergeConflict(mem as unknown as MemoryItem, row.text));
-    if (peerRows.length === 0) continue;
-
-    // Whoever of them comes first asks for all, and then they count as seen.
-    const cluster = [mem.id, ...peerRows.map((r) => r.id)].sort();
-    const clusterRows = db.select().from(memories)
-      .where(inArray(memories.id, cluster))
-      .all();
-
-    const candidates = clusterRows.map((row) => ({
-      id: row.id,
-      text: row.text,
-      scope: row.scope,
-      path_scope: row.path_scope,
-      confidence: row.confidence,
-    }));
-
-    const id = insertTaskIdempotent(db, {
-      kind: "merge_duplicates",
-      // All of them, so that a new one that says the same is a new question. Some may have been kept apart before.
-      target: cluster.join(","),
-      repo: mem.repo,
-      payload: {
-        repo: mem.repo,
-        type: mem.type,
-        candidates,
-      },
-    });
-    if (id) enqueued += 1;
-    for (const memberId of cluster) visited.add(memberId);
-  }
-
-  return enqueued;
 }
 
 export function produceSummarizeSessionTasks(

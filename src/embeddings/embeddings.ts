@@ -15,6 +15,7 @@ export {
 export { generateEmbedding, generateEmbeddings } from "./embeddings-generate.js";
 
 export {
+  shouldEmbedMemory,
   projectEmbeddingToIndex,
   storeEmbedding,
   removeStoredEmbedding,
