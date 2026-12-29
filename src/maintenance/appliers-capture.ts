@@ -24,9 +24,9 @@ import { decideCaptureScope } from "../capture/scope.js";
 import { isUmpSourceRecord } from "../capture/provenance.js";
 import { getRepoQualityProfile, seedCandidateConfidence } from "../repo/quality.js";
 import { withoutSecret } from "../security/redaction.js";
+import { confirmWhenSaidAgain } from "../capture/said-again.js";
 import type { ExtractRulesFromPromptResult } from "./tasks.js";
 import type { ApplyOutcome } from "./appliers-types.js";
-import { promoteIfRepeated } from "./repeat-promotion.js";
 
 // LLM-primary capture applier. The LLM extracted zero or more rules from the
 // raw user prompt; for each one we create a candidate memory (subject to
@@ -161,18 +161,14 @@ export function applyExtractRulesFromPrompt(
         incrementMemoryRepetition(db, duplicate.id);
       }
 
-      const updated = getMemory(db, duplicate.id);
-      if (updated && promoteIfRepeated(db, duplicate.id, {
-        byAgent,
-        blocked: rule.is_destructive_risky,
-      })) {
+      if (!rule.is_destructive_risky && confirmWhenSaidAgain(db, duplicate.id, ruleProfile.repeat_sessions_required)) {
         const after = getMemory(db, duplicate.id);
         recordAuditWithSnapshot(
           db,
           duplicate.id,
           "promoted",
           `maintenance:${task.claimed_by ?? "llm"}`,
-          `repetition:${after?.repetition_count ?? updated.repetition_count}`,
+          `repetition:${after?.repetition_count}`,
           before ?? null,
           after ?? null,
         );

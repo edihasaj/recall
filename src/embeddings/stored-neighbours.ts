@@ -8,14 +8,10 @@ export interface StoredNeighbour {
   similarity: number;
 }
 
-/**
- * Stored vectors for the given rows, each brought to length 1 so a
- * comparison is only a sum of products. Rows without a vector and rows
- * whose vector is stale are left out.
- */
+/** The stored vectors, each brought to length 1, so that comparing two is only a sum of products. A stale one is left out. */
 export function loadStoredVectors(
   db: RecallDb,
-  rows: ReadonlyArray<{ id: string; text: string; note: string | null }>,
+  rows: ReadonlyArray<{ id: string; text: string; note?: string | null }>,
   config: EmbeddingConfig,
 ): Map<string, Float32Array> {
   const byId = new Map(
@@ -25,7 +21,7 @@ export function loadStoredVectors(
   for (const row of rows) {
     const existing = byId.get(row.id);
     if (!existing?.embedding) continue;
-    if (rowNeedsEmbeddingRefresh(row, existing, config)) continue;
+    if (rowNeedsEmbeddingRefresh({ text: row.text, note: row.note ?? null }, existing, config)) continue;
     const vector = deserializeEmbedding(existing.embedding as Buffer);
     let norm = 0;
     for (const value of vector) norm += value * value;
@@ -38,12 +34,7 @@ export function loadStoredVectors(
   return vectors;
 }
 
-/**
- * For each id, the other ids at or above the threshold, most similar
- * first. Each pair is compared once. Yields to the event loop after an
- * entry when more than 20 ms have passed since the last yield, because
- * this runs inside the daemon.
- */
+/** For each id the others at or above the threshold, the most similar first. Gives way every 20 ms, because it runs inside the daemon. */
 export async function findStoredNeighbours(
   ids: readonly string[],
   vectors: ReadonlyMap<string, Float32Array>,

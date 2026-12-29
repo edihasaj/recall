@@ -1,17 +1,15 @@
 import { eq } from "drizzle-orm";
 import type { RecallDb } from "../db/client.js";
 import { memories } from "../db/schema.js";
-import { appendEvidence, getMemory, setMemoryNote } from "../models/memory.js";
-import { rowToMemory } from "../models/memory-row.js";
+import { appendEvidence, getMemory, incrementMemoryRepetition, restoreAutoInject, setMemoryNote } from "../models/memory.js";
 import { asReports, isConfirmedByUser, isUmpSourceRecord, isUserWritten, isUsersOwn } from "../capture/provenance.js";
 import { mergeConflict, rewordingConflict } from "../capture/merge-guard.js";
 import { recordAuditWithSnapshot } from "../audit/trail.js";
-import {
-  loadEmbeddingConfigFromEnv,
-  loadStoredVectors,
-  queueMemoryEmbeddingSync,
-} from "../embeddings/embeddings.js";
-import { promoteIfRepeated } from "./repeat-promotion.js";
+import { queueMemoryEmbeddingSync } from "../embeddings/embeddings.js";
+import { confirmWhenSaidAgain } from "../capture/said-again.js";
+import { sessionListGroup } from "../compiler/session-list.js";
+import { getRepoQualityProfile } from "../repo/quality.js";
+import { saidOtherwiseBetween } from "./said-between.js";
 import type { MaintenanceTask, MemoryItem } from "../types.js";
 import type {
   RefineCandidateResult,
@@ -240,29 +238,23 @@ export function applyMergeDuplicates(
   const others = candidates.filter(({ id }) => id !== winnerId && result.same_ids.includes(id));
   const same = [chosen, ...others.flatMap(({ id }) => getMemory(db, id) ?? [])]
     .filter((memory) => memory.status !== "rejected" && !isUmpSourceRecord(memory));
-  // The model says which ones are the same. What the user confirmed or said twice stays in any case, and before a report
-  // what he said himself.
-  const winner = same.find(isConfirmedByUser) ?? same.find(isUsersOwn) ?? same[0];
-  const losers = same.filter((memory) => memory !== winner && !isConfirmedByUser(memory)
+  // The model says which ones are the same. What the user confirmed or said twice stays in any case, then what stands on
+  // the list of a session, and before a report what he said himself.
+  const winner = same.find(isConfirmedByUser) ?? same.find((memory) => sessionListGroup(memory) !== null) ?? same.find(isUsersOwn) ?? same[0];
+  const mayGo = same.filter((memory) => memory !== winner && !isConfirmedByUser(memory) && standsOnListLike(winner!, memory)
     && holdsFor(memory, winner!.path_scope) && !mergeConflict(winner!, memory.text));
+  const stays = winner && mayGo.length > 0 ? saidOtherwiseBetween(db, winner, mayGo, same) : new Set<MemoryItem>();
+  const losers = mayGo.filter((memory) => !stays.has(memory));
   if (!winner || losers.length === 0) return { audit_entry_id: null, target_id: winnerId, changed_fields: [] };
-  // A loser said in other words keeps the winner's date, so a statement said
-  // in between would look like the last word even though it came first.
-  // Such a loser stays, so the later statement is not hidden by the merge.
-  const mergeable = losers.filter((loser) => !hasInterveningStatement(db, winner!, loser, new Set(same.map((m) => m.id))));
-  if (mergeable.length === 0) return { audit_entry_id: null, target_id: winnerId, changed_fields: [] };
-  const losersToMerge = mergeable;
   // Better words are meant for the chosen one, and nothing of a report gets into the user's own.
-  const keepsItsWords = winner !== chosen || (isUsersOwn(winner) && !losersToMerge.every(isUsersOwn));
+  const keepsItsWords = winner !== chosen || (isUsersOwn(winner) && !losers.every(isUsersOwn));
 
   const now = new Date().toISOString();
   const changed: string[] = [];
   const actor = `maintenance:${task.claimed_by ?? "unknown"}`;
-  const before = winner;
 
   // Where it holds is what the user said. Joining two sentences does not change that, so winner_scope is not used.
-  const text = result.winner_text && !keepsItsWords ? betterWords(winner, result.winner_text, losersToMerge) : winner.text;
-  let winnerChanged = false;
+  const text = result.winner_text && !keepsItsWords ? betterWords(winner, result.winner_text, losers) : winner.text;
   if (text !== winner.text) {
     db.update(memories)
       .set({
@@ -273,52 +265,19 @@ export function applyMergeDuplicates(
       .where(eq(memories.id, winner.id))
       .run();
     queueMemoryEmbeddingSync(db, winner.id);
-    winnerChanged = true;
   }
+  takeOver(db, winner, losers, byAgent);
+  const isConfirmed = !byAgent && confirmWhenSaidAgain(db, winner.id, getRepoQualityProfile(db, winner.repo ?? undefined).repeat_sessions_required);
 
-  // The loser's evidence comes to the winner, so two sessions in which the
-  // user said it count as two, not one. A report stays a report.
-  const knownSessions = new Set(
-    before.evidence.filter((entry) => entry.type === "session_correction").map((entry) => entry.session),
-  );
-  let newSessions = 0;
-  for (const loser of losersToMerge) {
-    for (const entry of loser.evidence.filter(isUserWritten)) {
-      if (entry.type === "session_correction" && !knownSessions.has(entry.session)) {
-        knownSessions.add(entry.session);
-        newSessions += 1;
-      }
-      appendEvidence(db, winner.id, byAgent ? asReports([entry])[0]! : entry);
-    }
-  }
-  if (newSessions > 0) {
-    db.update(memories)
-      .set({ repetition_count: before.repetition_count + newSessions, updated_at: now })
-      .where(eq(memories.id, winner.id))
-      .run();
-    winnerChanged = true;
-  }
-  const afterEvidence = getMemory(db, winner.id);
-  if (afterEvidence && afterEvidence.evidence.length > before.evidence.length) winnerChanged = true;
-
-  const promoted = promoteIfRepeated(db, winner.id, { byAgent });
-  let winnerAuditId: string | null = null;
-  if (winnerChanged || promoted) {
-    const after = getMemory(db, winner.id);
-    winnerAuditId = recordAuditWithSnapshot(
-      db,
-      winner.id,
-      promoted ? "promoted" : "edited",
-      actor,
-      `merged_winner:${task.id}`,
-      before,
-      after ?? null,
-    );
-    changed.push(`winner:${winner.id}`);
-  }
+  const after = getMemory(db, winner.id) ?? null;
+  const isChanged = JSON.stringify(after) !== JSON.stringify(winner);
+  const auditId = isChanged
+    ? recordAuditWithSnapshot(db, winner.id, isConfirmed ? "promoted" : "edited", actor, `merged_winner:${task.id}`, winner, after)
+    : null;
+  if (isChanged) changed.push(`winner:${winner.id}`);
 
   // Reject losers with supersedes=winner.
-  for (const loser of losersToMerge) {
+  for (const loser of losers) {
     db.update(memories)
       .set({
         status: "rejected",
@@ -344,53 +303,27 @@ export function applyMergeDuplicates(
   }
 
   return {
-    audit_entry_id: winnerAuditId,
+    audit_entry_id: auditId,
     target_id: winner.id,
     changed_fields: changed,
   };
 }
 
-function userWrittenTimes(memory: MemoryItem): number[] {
-  return memory.evidence
-    .filter(isUserWritten)
-    .map((entry) => Date.parse(entry.timestamp))
-    .filter((time) => Number.isFinite(time));
+/** Nothing on the list of a session gives way to one that cannot stand there. One that was only put away comes back. */
+function standsOnListLike(winner: MemoryItem, loser: MemoryItem): boolean {
+  return sessionListGroup(loser) === null || sessionListGroup({ ...winner, auto_inject: true }) !== null;
 }
 
-function dot(a: Float32Array, b: Float32Array): number {
-  let sum = 0;
-  for (let i = 0; i < a.length; i++) sum += a[i] * b[i];
-  return sum;
-}
-
-function hasInterveningStatement(
-  db: RecallDb,
-  winner: MemoryItem,
-  loser: MemoryItem,
-  sameIds: ReadonlySet<string>,
-): boolean {
-  const config = loadEmbeddingConfigFromEnv();
-  if (!config) return false;
-  const winnerTimes = userWrittenTimes(winner);
-  const loserTimes = userWrittenTimes(loser);
-  if (winnerTimes.length === 0 || loserTimes.length === 0) return false;
-  const earliest = Math.min(...winnerTimes, ...loserTimes);
-  const latest = Math.max(...winnerTimes, ...loserTimes);
-  if (latest <= earliest) return false;
-  const rows = db.select().from(memories).all();
-  const vectors = loadStoredVectors(db, rows, config);
-  const winnerVector = vectors.get(winner.id);
-  const loserVector = vectors.get(loser.id);
-  if (!winnerVector || !loserVector) return false;
-  return rows.map(rowToMemory).filter((other) =>
-    !sameIds.has(other.id) && other.status !== "rejected" && other.repo === winner.repo && isUsersOwn(other),
-  ).some((other) => {
-    const times = userWrittenTimes(other);
-    const latestOther = times.length > 0 ? Math.max(...times) : undefined;
-    if (latestOther === undefined || latestOther <= earliest || latestOther >= latest) return false;
-    const vector = vectors.get(other.id);
-    return Boolean(vector) && (dot(vector!, winnerVector) >= 0.8 || dot(vector!, loserVector) >= 0.8);
-  });
+/** When and where the user said the others is what he said of the winner now. So two sessions count as two, also in other words. */
+function takeOver(db: RecallDb, winner: MemoryItem, losers: readonly MemoryItem[], byAgent: boolean): void {
+  const known = new Set(winner.evidence.flatMap((entry) => entry.type === "session_correction" ? [entry.session] : []));
+  for (const entry of losers.flatMap(({ evidence }) => evidence.filter(isUserWritten))) {
+    appendEvidence(db, winner.id, byAgent ? asReports([entry])[0]! : entry);
+    if (entry.type !== "session_correction" || known.has(entry.session)) continue;
+    known.add(entry.session);
+    incrementMemoryRepetition(db, winner.id);
+  }
+  if (losers.some(({ auto_inject }) => auto_inject)) restoreAutoInject(db, winner.id);
 }
 
 /** Store a written note unless the memory gained one meanwhile; never overwrite. */
