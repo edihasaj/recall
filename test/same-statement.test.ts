@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { changedDetail, changedWord, lostInRewording } from "../src/capture/same-statement.js";
+import { normalizeDedupeText } from "../src/models/dedupe.js";
 
 const bothWays = (a: string, b: string): Array<string | null> => [changedWord(a, b), changedWord(b, a)];
 
@@ -44,6 +45,12 @@ describe("the same said again", () => {
     ["Never deploy on a Friday", "Never deploy on Fridays"],
     ["Mos e prek databazën", "mos e prek databazën!"],
     ["The team has eight members", "The team has 8 members."],
+    ["Just use pnpm", "Use pnpm"],
+    ["We just push to main", "We push to main"],
+    ["Just so you know, the api is in Go", "So you know, the api is in Go"],
+    ["It just works with uv", "It works with uv"],
+    ["The key was just moved to the vault", "The key was moved to the vault"],
+    ["Use pnpm, just", "Use pnpm"],
   ])("%j and %j", (a, b) => expect(bothWays(a, b)).toEqual([null, null]));
 });
 
@@ -130,6 +137,11 @@ describe("something else in nearly the same words", () => {
     ["who asks", "Never ask Drita", "Drita never asks"],
     ["out with it and not", "Don't print the token", "Print the token out"],
     ["only he", "Arben may merge to main", "Just Arben may merge to main"],
+    ["only he, typed in small letters", "arben may merge to main", "just arben may merge to main"],
+    ["only for that", "Use Docker for tests", "Use Docker just for tests"],
+    ["only that one", "Use pnpm", "Use just pnpm"],
+    ["only these things", "Run tests on main", "Run just tests on main"],
+    ["only so many", "Keep 5 rows", "Keep just 5 rows"],
     ["would and do", "We would deploy on Fridays", "We deploy on Fridays"],
     ["what the part at the beginning belongs to", "In tests the worker needs the api key", "The api key in tests needs the worker"],
   ])("%s", (_, a, b) => expect(bothWays(a, b)).not.toContain(null));
@@ -148,11 +160,15 @@ describe("what overrules a model", () => {
     ["Use pnpm in this repo", "Use pnpm in that repo", "that"],
     ["The client asks the server", "The server asks the client", "server"],
     ["Invoices depend on the ledger", "In production the ledger depends on invoices", "invoices"],
+    ["We deploy on Fridays", "They deploy on Fridays", "We"],
+    ["Arben may merge to main", "Arben must merge to main", "may"],
+    ["Merge it when the tests pass", "Merge it unless the tests pass", "unless"],
     // It has read both, and these may well be the same.
     ["Use pytest here", "Use unittest here", null],
     ["Keep answers short", "Answers should be brief", null],
     ["Begin with the tests", "Start with the tests", null],
     ["Never share the key in public", "The key should never be shared in public", null],
+    ["Avoid force pushes", "Never force push", null],
   ])("two entries: %j and %j", (before, next, changed) => expect(changedDetail(before, next)).toBe(changed));
 
   it.each([
@@ -193,6 +209,16 @@ describe("what overrules a model", () => {
     ["we don't have a staging server", "There is no staging server.", null],
     ["use pnpm here", "Use pnpm in this repository.", null],
     ["it costs 5$ each time", "It costs 5 dollars each time.", null],
+    ["Drita owns the queue", "Mark and Drita own the queue", "Mark"],
+    ["Use pnpm", "Mark uses pnpm", "Mark"],
+    ["mark every change", "Mark every change.", null],
+    ["Deploy on Fridays", "They deploy on Fridays", "They"],
+    ["Deploy on Fridays", "She deploys on Fridays", "She"],
+    ["Deploy on Fridays", "We deploy on Fridays", null],
+    ["they deploy on fridays", "They deploy only on demand, and on Fridays", "only"],
+    ["ask her first, she owns the queue", "Ask her first. She owns the queue.", null],
+    ["Use Docker just for tests", "Use Docker for tests", "just"],
+    ["just use docker for tests", "Use Docker for tests.", null],
   ])("better words for %j: %j", (said, reworded, lost) => expect(lostInRewording(said, reworded)).toBe(lost));
 
   it("may take a name or a number from what was said around it", () => {
@@ -200,19 +226,34 @@ describe("what overrules a model", () => {
     expect(lostInRewording("she owns the queue and nobody else", "Drita owns the queue, nobody else.", around)).toBeNull();
     expect(lostInRewording("she owns the queue and nobody else", "Drita owns the queue, nobody else.")).toBe("Drita");
     expect(lostInRewording("ask her before a release", "Ask Ines before a release.", "Ines is back.")).toBeNull();
+    expect(lostInRewording("she owns the queue", "The intern owns the queue.", "Ask the intern first.")).toBeNull();
+    expect(lostInRewording("she owns the queue", "The intern owns the queue.")).toBe("intern");
+    expect(lostInRewording("deploy on fridays", "They deploy on Fridays.", "How does their team do it?")).toBeNull();
     expect(lostInRewording("use the old port again", "Use the old port 4000 again.", around)).toBeNull();
     expect(lostInRewording("use the old port again", "Use the old port 5000 again.", around)).toBe("5000");
   });
 
-  it("stays fast on a 100,000 character text", () => {
-    for (const piece of ["The billing database at Acme is led by Arben this quarter. ", "twenty ", "hundred ", "1,", "a'b", "ings", "not ", "she ", "when it is over "]) {
-      const text = piece.repeat(Math.ceil(100_000 / piece.length));
-      const start = performance.now();
-      expect(changedWord(text, text)).toBeNull();
-      expect(changedWord(text, `${text} x`)).toBe("x");
-      expect(changedDetail(text, `x ${text}`)).toBeNull();
-      expect(lostInRewording(text, `${text} never x`, text)).toBeNull();
-      expect(performance.now() - start).toBeLessThan(1_000);
-    }
+});
+
+// It takes well below a second. Read again from every word on, a text like these takes ten and more. The limits lie
+// between the two, so a busy machine does not fail them.
+describe("a very long text", () => {
+  it.each([
+    "The billing database at Acme is led by Arben this quarter. ", "twenty ", "hundred ", "1,", "a'b", "ings", "not ", "she ", "when it is over ",
+  ])("is compared in little time: %j", (piece) => {
+    const text = piece.repeat(Math.ceil(100_000 / piece.length));
+    const start = performance.now();
+    expect(changedWord(text, text)).toBeNull();
+    expect(changedWord(text, `${text} x`)).toBe("x");
+    expect(changedDetail(text, `x ${text}`)).toBeNull();
+    expect(lostInRewording(text, `${text} never x`, text)).toBeNull();
+    expect(performance.now() - start).toBeLessThan(8_000);
+  });
+
+  it("is read once for its last sign", () => {
+    const text = `${"!".repeat(200_000)}x`;
+    const start = performance.now();
+    expect(normalizeDedupeText(`${text} . ;`)).toBe(text);
+    expect(performance.now() - start).toBeLessThan(8_000);
   });
 });

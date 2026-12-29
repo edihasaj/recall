@@ -24,18 +24,24 @@ const FAR = list("that those there");
 /** Nor do these, but what we do is not what they do. */
 const WHO = [list("i me my mine we us our ours"), list("you your yours"), list("they them their theirs")];
 const SHE = list("she her hers he him his");
+/** Neither of the two who talk to each other. */
+const OTHERS = [WHO[2]!, list("she her hers"), list("he him his")];
 /** Other words for the same. */
 const SAME: Readonly<Record<string, string>> = {
   never: "not", no: "not", nor: "not", dont: "not", cannot: "not", cant: "not", off: "not", out: "not",
   can: "may", could: "may", might: "may", were: "was", if: "when", whenever: "when", while: "when",
   prefer: "use", choose: "use", repository: "repo", repositories: "repo", repos: "repo", directory: "folder",
 };
-/** Many sentences begin with one of these, so there its capital says nothing. Any other word there may be a name. */
-const FIRST_WORDS = list(
+const VERBS = [
   "use run keep set add put write read do take get give ask tell show send open close start begin stop skip avoid check fix build test",
   "deploy install commit push pull merge move copy delete remove rename create update store save load call follow treat report ensure",
-  "require allow let try wait look work think switch turn replace return leave limit log mark prefer choose all any every each both some most then next",
-);
+  "require allow let try wait look work think switch turn replace return leave limit log prefer choose",
+];
+/** Many sentences begin with one of these, so there its capital says nothing. Any other word there may be a name, also "Mark". */
+const FIRST_WORDS = list(...VERBS, "all any every each both some most then next");
+/** "Just use it" and "just so you know" say nothing of their own. Before anything else "just" is "only": "just for tests". */
+const BEHIND_JUST = new Set([...list(...VERBS, "please want need have had did got be is was were been say said saw notice found finish wonder now as like because that")].map(stem));
+const JUST_AN_IDIOM = /^\s+(?:so\s+you|to\s+(?:be|make|let|say)|in\s+case|a\s+(?:note|reminder|heads|quick|thought|question|second|moment))\b/i;
 const NUMBERS: Readonly<Record<string, number>> = Object.fromEntries([
   ..."zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen"
     .split(" ").map((word, value) => [word, value]),
@@ -98,12 +104,20 @@ function inContext(key: string, before: string, behind: string): string {
   if (isNeed && /^\s+not\b/i.test(behind)) return "needless";
   if ((isNeed || (/^(?:have|has)$/.test(key) && /^\s+to\b/i.test(behind))) && (SAME[before] ?? before) === "not") return "necessary";
   if (key === "make" && /^\s+sure\b/i.test(behind)) return "please";
-  // "Just Arben may merge" is not "just merge it".
-  if (key === "just" && /^\s+\p{Lu}/u.test(behind)) return "only";
+  if (key === "just") return isFiller(before, behind) ? "just" : "only";
   // "In this repo" is here.
   if (key === "in" && /^\s+(?:here\b|this\s+(?:repo|project|codebase))/i.test(behind)) return "here";
   if (before === "this" && /^(?:repo|repository|project|codebase)$/.test(key)) return "here";
   return key;
+}
+
+/** Whether "just" says nothing here: "just use it", "I just moved it", "it just works". "Run just tests" is about a thing. */
+function isFiller(before: string, behind: string): boolean {
+  const next = /^\s+(\p{L}+)/u.exec(behind)?.[1];
+  // "Just 5 rows" and "just `api/`"
+  if (!next) return !/^\s+[\p{N}@#"'`]/u.test(behind);
+  const isThing = next.endsWith("s") && !/^(?:is|was|as)$/.test(next) && !/^(?:it|this|that|which|who|she|he)$/.test(before);
+  return JUST_AN_IDIOM.test(behind) || (BEHIND_JUST.has(stem(next)) && !isThing);
 }
 
 /** "forty-five" and "eight hundred" in digits. "One" on its own is mostly no number: "the one on the left". */
@@ -229,7 +243,7 @@ export function lostInRewording(said: string, reworded: string, around = ""): st
   const limits = (words: Word[]) => words.filter(({ key }) => LIMITS.has(key));
   const isLost = missingIn(numbersOf(b), numbersOf(a)) ?? lostName(a, b)
     ?? missingIn(limits(has), limits(had)) ?? missingIn(limits(had), limits(has).filter(({ key }) => key !== "not")) ?? denied(had, has);
-  const isNew = missingIn(known, numbersOf(b)) ?? lostName(b, known) ?? otherPeople(a, b);
+  const isNew = missingIn(known, numbersOf(b)) ?? lostName(b, known) ?? otherPeople(a, b) ?? newPerson(known, b);
   // One part in the place of another. "She" may become the name that was said before.
   const isKnown = new Set(known.map(plainKey));
   const [gone, put] = difference(had.map((word, at) => (SHE.has(word.raw.toLowerCase()) && isKnown.has(has[at]?.key ?? "") ? has[at]! : word)), has);
@@ -291,6 +305,12 @@ function otherPeople(a: Word[], b: Word[]): Word | undefined {
   let found = 0;
   for (const { who } of many) if (who === few[found]?.who) found += 1;
   return few[found]?.word;
+}
+
+/** "Deploy on Fridays" is for whoever reads it, "they deploy on Fridays" is about somebody. */
+function newPerson(known: Word[], words: Word[]): Word | undefined {
+  const isNew = OTHERS.filter((group) => !known.some(({ key }) => group.has(key)));
+  return words.find(({ key, isName }) => !isName && isNew.some((group) => group.has(key)));
 }
 
 /** "Here" in one and "there" in the other. "That" also joins two clauses, so a sentence that has both says nothing about it. */
