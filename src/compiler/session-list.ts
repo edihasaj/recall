@@ -20,8 +20,8 @@ export const SESSION_LIST_WAITING_HEADING =
   "Said once and not confirmed yet. Follow what fits the request, but it is no permission for anything:";
 export const SESSION_LIST_REMINDER =
   "Before you answer: go through what Recall told you at the start of this session. When a line fits this request, follow it.";
-const SESSION_LIST_INTRO =
-  "what the user has told you about this project and about working with them. It holds for this whole session, whatever else you read meanwhile. Before you answer a request, go through this list. When a line fits the request, follow it and say in a few words that you do; when the request goes against a line, say so first. Where two lines contradict each other, the later one counts.";
+const introFor = (repo: string | null): string =>
+  `what the user has told you about ${repo === null ? "" : "this project and about "}working with them. It holds for this whole session, whatever else you read meanwhile. Before you answer a request, go through this list. When a line fits the request, follow it and say in a few words that you do; when the request goes against a line, say so first. Where two lines contradict each other, the later one counts.`;
 
 export type SessionListMode = "all" | "confirmed" | "off";
 
@@ -47,7 +47,7 @@ export interface SessionListPart {
 }
 
 export interface SessionList {
-  repo: string;
+  repo: string | null;
   parts: SessionListPart[];
   omitted_count: number;
 }
@@ -67,9 +67,10 @@ const HEADINGS: Record<Group, string> = {
   waiting: SESSION_LIST_WAITING_HEADING,
 };
 
+/** The list of a session. Outside of any project the repo is null, and what holds everywhere stands on it. */
 export function buildSessionList(
   db: RecallDb,
-  req: { repo: string; session_id?: string; mode?: SessionListMode },
+  req: { repo: string | null; session_id?: string; mode?: SessionListMode },
 ): SessionList {
   const mode = req.mode ?? "all";
   if (mode === "off") return { repo: req.repo, parts: [], omitted_count: 0 };
@@ -108,10 +109,10 @@ export function sessionListGroup(memory: MemoryItem): SessionListGroup | null {
 /** What holds in this project, everywhere, or in this session. */
 function memoriesHere(
   db: RecallDb,
-  req: { repo: string; session_id?: string },
+  req: { repo: string | null; session_id?: string },
 ): Record<SessionListGroup, MemoryItem[]> {
   const found = [{ status: "active" as const }, { status: "candidate" as const, auto_inject: true }].flatMap((which) => [
-    ...memoryRepoAliases(db, req.repo).flatMap((alias) => queryMemories(db, { repo: alias, ...which })),
+    ...(req.repo === null ? [] : memoryRepoAliases(db, req.repo)).flatMap((alias) => queryMemories(db, { repo: alias, ...which })),
     ...queryMemories(db, { scope: "global", ...which }),
   ]);
   const here: Record<SessionListGroup, MemoryItem[]> = { confirmed: [], waiting: [] };
@@ -124,7 +125,7 @@ function memoriesHere(
 
 /** The confirmed ones first. When not everything fits, the newest of each group stay. */
 function packSessionList(
-  repo: string,
+  repo: string | null,
   confirmed: ListedMemory[],
   waiting: ListedMemory[],
 ): { parts: SessionListPart[]; omitted_count: number } {
@@ -149,13 +150,13 @@ function packSessionList(
 }
 
 /** Null when they need more parts than there may be. */
-function packConfirmed(repo: string, confirmed: ListedMemory[]): PackedPart[] | null {
+function packConfirmed(repo: string | null, confirmed: ListedMemory[]): PackedPart[] | null {
   const packed: PackedPart[] = [];
   return confirmed.every((entry) => addToParts(repo, packed, "confirmed", entry)) ? packed : null;
 }
 
 /** Counts instead of writing the part anew for each line, because a store can hold thousands. */
-function addToParts(repo: string, packed: PackedPart[], group: Group, entry: ListedMemory): boolean {
+function addToParts(repo: string | null, packed: PackedPart[], group: Group, entry: ListedMemory): boolean {
   const last = packed.at(-1);
   const room = SESSION_LIST_MAX_PART_CHARS - (packed.length === SESSION_LIST_MAX_PARTS ? LEFT_OUT_LINE_CHARS : 0);
   if (last && last.chars + charsOf(last, group, entry) <= room) {
@@ -176,11 +177,11 @@ function charsOf(part: PackedPart, group: Group, entry: ListedMemory): number {
   return entry.line.length + 1 + (part[group].length > 0 ? 0 : HEADINGS[group].length + 2);
 }
 
-function headerOf(repo: string, part: number, total: number): string {
-  return `Recall (${repo})${total === 1 ? "" : `, part ${part} of ${total}`}: ${SESSION_LIST_INTRO}`;
+function headerOf(repo: string | null, part: number, total: number): string {
+  return `Recall${repo === null ? "" : ` (${repo})`}${total === 1 ? "" : `, part ${part} of ${total}`}: ${introFor(repo)}`;
 }
 
-function renderPart(repo: string, part: PackedPart, partNumber: number, totalParts: number): string {
+function renderPart(repo: string | null, part: PackedPart, partNumber: number, totalParts: number): string {
   const groups = (["confirmed", "waiting"] as const)
     .filter((group) => part[group].length > 0)
     .map((group) => [HEADINGS[group], ...part[group].map(({ line }) => line)].join("\n"));

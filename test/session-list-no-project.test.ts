@@ -1,0 +1,73 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { handlePromptHook, handleSessionListHook, handleSessionStartHook } from "../src/cli/hook.js";
+import { closeDb, initStandaloneDb } from "../src/db/client.js";
+import { createMemory, type CreateMemoryInput } from "../src/models/memory.js";
+import { SESSION_LIST_REMINDER, SESSION_LIST_WAITING_HEADING } from "../src/compiler/session-list.js";
+
+// A chat does not have to be about a project. What the user told agents about working with them holds there as well.
+
+let db: ReturnType<typeof initStandaloneDb>;
+beforeEach(() => {
+  vi.stubEnv("RECALL_EMBEDDINGS_DISABLED", "true");
+  for (const name of ["RECALL_SESSION_LIST", "RECALL_HOOK_INJECT_CONTEXT", "RECALL_HOOK_INJECT_PROMPT"]) vi.stubEnv(name, undefined);
+  db = initStandaloneDb(join(mkdtempSync(join(tmpdir(), "recall-no-project-")), "test.db"));
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+  closeDb();
+});
+
+const said = (session: string) => ({ type: "session_correction" as const, session, timestamp: "2027-01-04T09:00:00.000Z", context: "typed" });
+function tell(text: string, more: Partial<CreateMemoryInput> = {}): void {
+  createMemory(db, { type: "rule", text, scope: "global", source: "user_correction", confidence: 0.5, evidence: [said("a")], ...more });
+}
+const everywhere = (): void => {
+  tell("Answer in short sentences.", { confidence: 0.9, evidence: [said("a"), said("b")] });
+  tell("Ask before you send a mail.");
+  tell("Use tabs in the shop.", { scope: "repo", repo: "acme/shop" });
+  tell("Run the seed script first.", { capture_context: { scope_unresolved: true, scope_reason: "tool name" } });
+};
+const start = async (more: { repo?: string; source?: string } = {}) =>
+  (await handleSessionStartHook({ session_id: "s1", agent: "claude-code", ...more }, { db })).injection?.text;
+const nextMessage = async () => (await handlePromptHook({ session_id: "s1", agent: "claude-code", text: "what is left for today" }, { db })).injection?.text;
+
+describe("a session outside of any project", () => {
+  it("gets what holds everywhere, and nothing of a project", async () => {
+    everywhere();
+    const [intro, ...groups] = (await start())!.split("\n\n");
+    expect(intro).toMatch(/^Recall: what the user has told you about working with them\. .* the later one counts\.$/);
+    expect(groups).toEqual(["Confirmed:\nAnswer in short sentences.", `${SESSION_LIST_WAITING_HEADING}\nAsk before you send a mail.`]);
+    expect(await nextMessage()).toBe(SESSION_LIST_REMINDER);
+  });
+
+  it("gets nothing, and no reminder of it, when nothing holds everywhere", async () => {
+    tell("Use tabs in the shop.", { scope: "repo", repo: "acme/shop" });
+    expect(await start()).toBeUndefined();
+    expect(await nextMessage()).toBeUndefined();
+  });
+
+  it("gets it once, and the list of a project when it goes on in one", async () => {
+    everywhere();
+    expect(await start()).toContain("Ask before you send a mail.");
+    expect(await start({ source: "resume" })).toBeUndefined();
+    const inShop = await start({ source: "resume", repo: "acme/shop" });
+    expect(inShop).toMatch(/^Recall \(acme\/shop\): what the user has told you about this project and about working with them\./);
+    expect(inShop).toContain("Use tabs in the shop.");
+  });
+
+  it("gets a long list in parts", async () => {
+    for (let i = 0; i < 90; i += 1) tell(`Rule ${i}: ${"word ".repeat(25)}`);
+    expect(await start()).toMatch(/^Recall, part 1 of 2: /);
+    const second = await handleSessionListHook({ session_id: "s1", agent: "claude-code", part: 2 }, { db });
+    expect(second).toMatchObject({ repo: null, part: 2, total_parts: 2, text: expect.stringMatching(/^Recall, part 2 of 2: /) });
+  });
+
+  it("gets none when the list is switched off", async () => {
+    vi.stubEnv("RECALL_SESSION_LIST", "off");
+    everywhere();
+    expect(await start()).toBeUndefined();
+  });
+});
