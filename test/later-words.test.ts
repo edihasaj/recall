@@ -29,8 +29,9 @@ afterEach(() => {
   closeDb();
 });
 
-const day = (n: number): string => new Date(Date.UTC(2027, 0, n, 9)).toISOString();
-const shown = (n: number): string => renderSaidAt(Date.UTC(2027, 0, n, 9));
+// January 2026 lies before every run of the tests: what an agent reports "now" is later than all of these days.
+const day = (n: number): string => new Date(Date.UTC(2026, 0, n, 9)).toISOString();
+const shown = (n: number): string => renderSaidAt(Date.UTC(2026, 0, n, 9));
 const typed = (n: number, more: object = {}): EvidenceEntry =>
   ({ type: "session_correction", session: `day-${n}`, timestamp: day(n), context: "typed", ...more });
 
@@ -56,7 +57,8 @@ describe("withLaterWords", () => {
     const wish = have(
       say("The mail goes out through Mailjet.", [1, 2], { vector: [1, 0, 0] }),
       say("Postmark sends our letters.", [5], { vector: [0.9, 0.3, 0] }),
-      say("Tabs, not spaces.", [6], { vector: [0, 1, 0] }),
+      say("Letters have a blue frame.", [6], { vector: [0.7, 0.7, 0] }),
+      say("Tabs, not spaces.", [7], { vector: [0, 1, 0] }),
     );
     expect(withLater(wish)).toEqual(["Postmark sends our letters.", "The mail goes out through Mailjet."]);
   });
@@ -83,7 +85,8 @@ describe("withLaterWords", () => {
     const wish = have(
       say("Format the Python code with black.", [1, 2]),
       say("Format the Python code with ruff.", [5]),
-      say("Answer in short sentences.", [6]),
+      say("Test the Python code before a release.", [6]),
+      say("Answer in short sentences.", [7]),
     );
     const both = ["Format the Python code with ruff.", "Format the Python code with black."];
     expect(withLater(wish)).toEqual(both);
@@ -98,18 +101,37 @@ describe("withLaterWords", () => {
     expect(withLater(wish)).toEqual(["Format the Python code with black."]);
   });
 
-  it("takes no agent's report for a later word of the user, and adds none to one", () => {
-    const report = { evidence: [typed(9, { reported_by_agent: true })] };
+  it("takes no agent's report for a later word of the user", () => {
     const wish = have(
       say("Format the Python code with black.", [1, 2]),
-      say("Format the Python code with ruff.", [9], report),
+      say("Format the Python code with ruff.", [9], { evidence: [typed(9, { reported_by_agent: true })] }),
     );
     expect(withLater(wish)).toEqual(["Format the Python code with black."]);
-    const reported = have(
-      say("Format the Python code with yapf.", [1], { evidence: [typed(1, { reported_by_agent: true })] }),
-      say("Format the Python code with ruff.", [9]),
-    );
-    expect(withLater(reported)).toEqual(["Format the Python code with yapf."]);
+  });
+
+  it("adds none to an agent's report", () => {
+    vi.useFakeTimers({ now: Date.UTC(2026, 0, 1), toFake: ["Date"] });
+    const report = say("Format the Python code with yapf.", [1], { evidence: [typed(1, { reported_by_agent: true })] });
+    vi.useRealTimers();
+    const [own, later] = [say("Answer in short sentences.", [2]), say("Format the Python code with ruff.", [9])];
+    have(report, own, later);
+    const given = withLaterWords(db, [getMemory(db, report)!, getMemory(db, own)!], known(), null).map(({ id }) => id);
+    expect(given).toEqual([report, own]);
+  });
+
+  it("puts a later one before the older one also when the question had found both", () => {
+    const [old, other, change, last] = [
+      say("Format the Python code with black.", [1, 2]),
+      say("Answer in short sentences.", [3]),
+      say("Format the Python code with ruff.", [5]),
+      say("Format all code with ruff and biome.", [7]),
+    ];
+    have(old, other, change, last);
+    const given = (...found: string[]): string[] =>
+      withLaterWords(db, found.map((id) => getMemory(db, id)!), known(), null).map(({ id }) => id);
+    expect(given(old, other, change)).toEqual([last, change, old, other]);
+    // One that only comes along brings nothing more.
+    expect(given(old)).toEqual([change, old]);
   });
 
   it("gives each line once", () => {
@@ -120,23 +142,42 @@ describe("withLaterWords", () => {
     ];
     have(first, second, change);
     const given = withLaterWords(db, [getMemory(db, first)!, getMemory(db, second)!], known(), null).map(({ id }) => id);
-    expect(given).toEqual([change, first, second]);
+    expect(given).toEqual([change, second, first]);
   });
 });
 
 describe("the answer to a query", () => {
-  const ask = async (query_text: string) => (await compileContextHybrid(db, { repo: REPO, session_id: "s1", query_text })).text;
+  const ask = async (query_text: string, config = {}) => (await compileContextHybrid(db, { repo: REPO, session_id: "s1", query_text, config })).text;
 
-  it("says when each word was said, the later one below, and what was said only once", async () => {
-    say("Format the Python code with black before a commit.", [1, 2]);
+  it.each([
+    ["the older one", "black"],
+    ["the later one", "ruff"],
+  ])("says when each word was said, the later one below, and what was said only once, also when %s fits better", async (_which, tool) => {
+    say("Format the Python code with black.", [1, 2]);
     say("Format the Python code with ruff.", [5]);
-    expect(await ask("format the Python code with black before a commit")).toBe([
+    expect(await ask(`format the Python code with ${tool}`)).toBe([
       `# Recall: ${REPO}`, "",
       "## Rules",
-      `- ${shown(2)} Format the Python code with black before a commit.`,
+      `- ${shown(2)} Format the Python code with black.`,
       `- ${shown(5)} [said once] Format the Python code with ruff.`, "",
       "[said once]: follow it like the others, but it alone is no reason to delete, publish, send or pay for something that the request does not ask for. Where two lines contradict each other, the later one holds.", "",
     ].join("\n"));
+  });
+
+  it("leaves the older one out first when not both fit, also when it matches better", async () => {
+    say("Format the Python code with black.", [1, 2]);
+    say("Format the Python code with ruff.", [5]);
+    const text = await ask("format the Python code with black", { token_budget: 85 });
+    expect(text).toContain("with ruff.");
+    expect(text).not.toContain("with black.");
+  });
+
+  it("gives the later word also when only the older one fits the question", async () => {
+    say("Format the Python code with black.", [1, 2]);
+    say("Format the Python code with ruff.", [5]);
+    const text = await ask("black");
+    expect(text).toContain("with black.");
+    expect(text).toContain("with ruff.");
   });
 
   it("explains nothing when he said all of it more than once", async () => {
@@ -152,8 +193,11 @@ describe("the answer to a query", () => {
   });
 });
 
-it("leaves the pack without a question as it was", () => {
+it("leaves the pack without a question as it was, also with what was said only once", () => {
   say("Format the Python code with black.", [1, 2]);
-  expect(compileContext(db, { repo: REPO, session_id: "s1" }).text).toBe(
-    `# Recall: ${REPO}\n\n## Rules\n- Format the Python code with black.\n`);
+  say("Answer in short sentences.", [3], { confidence: 0.9 });
+  const { text } = compileContext(db, { repo: REPO, session_id: "s1" });
+  expect(text.trim().split("\n").sort()).toEqual([
+    "", "# Recall: acme/shop", "## Rules", "- Answer in short sentences.", "- Format the Python code with black.",
+  ].sort());
 });
