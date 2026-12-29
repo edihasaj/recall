@@ -66,6 +66,19 @@ describe("what stands on the list is not put away because no message matched it"
     expect(isListed(db)).toBe(true);
   });
 
+  it.each([5, 70, 200])("also one that he confirmed on another computer, after %i days", (days) => {
+    const db = freshDb();
+    const id = said(db, days);
+    // The sync brings it over as a candidate, whatever it is there.
+    db.update(memories).set({ status: "candidate" }).where(eq(memories.id, id)).run();
+    prune(db);
+    expect(isListed(db)).toBe(true);
+    db.update(memories).set({ auto_inject: false }).where(eq(memories.id, id)).run();
+    expect(isListed(db)).toBe(true);
+    db.update(memories).set({ type: "command" }).where(eq(memories.id, id)).run();
+    expect(isListed(db)).toBe(false);
+  });
+
   it("but not a command that was switched off because nobody follows it", () => {
     const db = freshDb();
     const id = said(db, 5, { type: "command" });

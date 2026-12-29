@@ -1,7 +1,7 @@
 import type { RecallDb } from "../db/client.js";
 import { CONFIDENCE, type MemoryItem } from "../types.js";
 import { queryMemories } from "../models/memory.js";
-import { hasNonDurableProvenance, isConfirmedByUser, isUsersOwn, lastSaidAt } from "../capture/provenance.js";
+import { hasNonDurableProvenance, hasUsersYes, isConfirmedByUser, isUsersOwn, lastSaidAt } from "../capture/provenance.js";
 import { isHighRiskRule } from "../capture/correction.js";
 import { changesAmong, lastChangeOf } from "../capture/outdated.js";
 import { memoryRepoAliases } from "../repo/aliases.js";
@@ -96,13 +96,14 @@ export function buildSessionList(
  */
 export function sessionListGroup(memory: MemoryItem): SessionListGroup | null {
   if (!isUsersOwn(memory) || hasNonDurableProvenance(memory)) return null;
+  // Other ones were switched off because nothing matched them. A command was, because nobody follows it.
+  const isUnused = memory.type === "command" && !memory.auto_inject;
   if (memory.status === "active") {
     if (memory.confidence + CONFIDENCE_EPSILON < CONFIDENCE.ACTIVE_MIN) return null;
-    // Other ones were switched off because nothing matched them. A command was, because nobody follows it.
-    const isUnused = memory.type === "command" && !memory.auto_inject;
     if (isConfirmedByUser(memory)) return isUnused ? null : "confirmed";
   } else if (memory.status !== "candidate") return null;
-  return memory.auto_inject
+  // What he confirmed on another computer arrives here as a candidate. His yes keeps it on the list of this one too.
+  return (memory.auto_inject || (hasUsersYes(memory) && !isUnused))
     && memory.capture_context?.scope_unresolved !== true
     && !isHighRiskRule(memory.text)
     ? "waiting"
@@ -117,7 +118,7 @@ interface ListRequest {
 
 /** What holds in this project, everywhere, or in this session. */
 export function memoriesOnList(db: RecallDb, req: ListRequest): MemoryItem[] {
-  const found = [{ status: "active" as const }, { status: "candidate" as const, auto_inject: true }].flatMap((which) => [
+  const found = [{ status: "active" as const }, { status: "candidate" as const }].flatMap((which) => [
     ...(req.repo === null ? [] : memoryRepoAliases(db, req.repo)).flatMap((alias) => queryMemories(db, { repo: alias, ...which })),
     ...queryMemories(db, { scope: "global", ...which }),
   ]);

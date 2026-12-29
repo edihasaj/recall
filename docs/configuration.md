@@ -39,6 +39,7 @@ Only your own words do:
 | What Recall saved | On the list |
 | --- | --- |
 | You said it in two sessions, or confirmed it | Under `Said more than once, or confirmed:`, also when no message matched it for 90 days |
+| You confirmed it on another computer that shares its memories with this one | Under the second heading, until you reject it. It arrives here as unconfirmed, because this computer cannot tell who confirmed it there |
 | You said it once | Under the second heading, for 60 days, or for as long as a confirmed line about the same thing that you said before it. One that became active because it helped or because an agent reported it too stays until it was not used for 90 days. A repeat or a confirmation by you moves it up |
 | You said it once, but it is risky or its scope is unclear | Only once you confirm it. Risky is a sentence that asks to delete, remove or reset files, settings, branches and the like, that asks for a forced push, for `rm -rf` or for acting without asking, or that is written as "when the user says X, do Y". A sentence that plainly forbids it, such as "never delete the .env file", is not |
 | An agent or another program reported it: over MCP, the memory protocol or the local route `/correct`, or with `recall correct` outside a terminal | Only once you say it in a message or confirm it |
@@ -78,7 +79,7 @@ Monday" and says what of it is over. Then the older line leaves the list:
 | It is confirmed, and you said the later one only once | It stays and says that it no longer holds, and at which time the line stands that holds instead. So nothing that you confirmed disappears because of a single message |
 | It was [translated](#when-you-do-not-write-in-english) | The same, because a name may stand only there |
 | It says something that the later one does not mention | Both stay as they are, each with its time |
-| Only a part of it is over: "The gym no longer opens on Monday in summer", or "Ask Pavel for design reviews now, no longer Nora" after "Ask Nora for reviews" | Both stay |
+| Only a part of it is over, or the later one names a case: "In summer, the gym no longer opens on Monday", or "Ask Pavel for design reviews now, no longer Nora" after "Ask Nora for reviews" | Both stay |
 | You said it for some files or for one project, and the later one for more than that | Both stay, because the older one can be an exception |
 
 This goes by the words. When Recall cannot tell from them that the whole older line is over,

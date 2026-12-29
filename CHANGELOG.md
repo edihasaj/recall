@@ -13,6 +13,8 @@
   apple", and an agent did not find the rule about it.
 - What you said once no longer leaves the list after 60 days while an older, confirmed line
   about the same thing stays. Before, the older one held again without a word.
+- What you confirmed on one computer now stays on the list of the others that share its
+  memories. It arrived there as unconfirmed, and left the list after 60 days or never stood on it.
 
 ## 2.2.1 - 2026-12-29
 
