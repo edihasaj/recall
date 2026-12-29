@@ -1,6 +1,9 @@
 # Changelog
 
-## 2.2.0 - 2026-12-29
+## 2.2.1 - 2026-12-29
+
+2.2.0 was tagged but never published. 2.2.1 is the same version with one newer package: `adm-zip` 0.6.3,
+which fixes security problems in unpacking archives.
 
 After the update run `recall setup` again: a long list comes from several hooks, and `recall doctor`
 says when one of them is missing.
