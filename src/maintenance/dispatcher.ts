@@ -21,6 +21,7 @@ import {
 import { resolveLlmProvider } from "../credentials/keychain.js";
 import { MaintenanceTaskKind as MaintenanceTaskKindSchema } from "../types/maintenance.js";
 import { buildPrompt, type Prompt } from "./dispatcher-prompts.js";
+import { secondLook } from "./second-look.js";
 import { blankNamedSecrets, secretQuestion } from "./secret-check.js";
 
 export { buildPrompt } from "./dispatcher-prompts.js";
@@ -234,8 +235,11 @@ async function runSingle(
     }
 
     const llmResult = await ask(prompt, claimed.kind);
-    const parsed = parseJson(llmResult.text);
+    let parsed = parseJson(llmResult.text);
     if (!parsed) return unusable(llmResult, "llm did not return valid JSON");
+    // Each call to a paid model costs. The own one is asked again.
+    const again = provider === "own" ? secondLook(claimed, prompt, parsed) : null;
+    if (again) parsed = parseJson((await ask(again, "look_again")).text) ?? parsed;
 
     const submit = submitTask(db, claimed.id, DISPATCH_AGENT, parsed);
     if (submit.status !== "applied") waitAfterBadAnswer(db, provider, claimed.id);
