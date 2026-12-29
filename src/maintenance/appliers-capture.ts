@@ -135,7 +135,7 @@ export function applyExtractRulesFromPrompt(
     const memoryType = (rule.type as MemoryType) ?? "rule";
     // Similar is not the same: a rule that contradicts its match is a new
     // memory, and the contradiction is flagged rather than reinforced.
-    const { memory: duplicate, conflict } = closestStatement(findSimilar(db, decision, { ...rule, type: memoryType }, isRisky), rule.text) ?? {};
+    const { memory: duplicate, conflict } = closestStatement(findSimilar(db, decision, { ...rule, type: memoryType }, isRisky), { ...decision, text: rule.text }) ?? {};
     if (duplicate && !conflict) {
       const before = getMemory(db, duplicate.id);
       if (note && !before?.note) setMemoryNote(db, duplicate.id, note);

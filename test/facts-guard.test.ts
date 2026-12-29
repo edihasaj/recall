@@ -139,7 +139,7 @@ describe("capture keeps a changed detail as its own memory", () => {
   it("takes the same words for the same, with or without a capital", () => {
     const db = freshDb();
     const memory = getMemory(db, ordinary(db, "US customers pay in dollars"))!;
-    expect(closestStatement([memory], "us customers pay in dollars")).toEqual({ memory, conflict: null });
+    expect(closestStatement([memory], { ...memory, text: "us customers pay in dollars" })).toEqual({ memory, conflict: null });
   });
 
   it.each([
@@ -162,6 +162,8 @@ describe("capture keeps a changed detail as its own memory", () => {
     await say(db, "s5", "Use tabs for the tables", "decision", "packages/api");
     expect(now().map(([path]) => path).sort()).toEqual([null, null, "packages/api"].sort());
     expect(now().map(([, count]) => count).sort()).toEqual([0, 1, 1]);
+    await say(db, "s6", "Use staging", "rule", "packages/api");
+    expect(now().map(([, count]) => count).sort()).toEqual([0, 1, 2]);
   });
 
   it("does not take what holds for one session, or what a reviewer wants, for what the user says", async () => {

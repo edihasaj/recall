@@ -72,10 +72,14 @@ export interface ClosestStatement {
   conflict: MergeConflict | null;
 }
 
-/** Of several similar ones, the most similar first, the one that says the same. Without one, the first with its conflict. */
-export function closestStatement(similar: readonly MemoryItem[], text: string): ClosestStatement | undefined {
-  const judged = similar.map((memory) => ({ memory, conflict: repeatConflict(memory, text) }));
-  return judged.find(({ conflict }) => !conflict) ?? judged[0];
+/**
+ * Of several similar ones, the most similar first, the one that says the same, and rather for the same place than for
+ * the whole repo. Without one, the first with its conflict.
+ */
+export function closestStatement(similar: readonly MemoryItem[], said: Pick<MemoryItem, "text" | "path_scope">): ClosestStatement | undefined {
+  const judged = similar.map((memory) => ({ memory, conflict: repeatConflict(memory, said.text) }));
+  const same = judged.filter(({ conflict }) => !conflict);
+  return same.find(({ memory }) => memory.path_scope === said.path_scope) ?? same[0] ?? judged[0];
 }
 
 function conflictAbout(changed: string | null): MergeConflict | null {
