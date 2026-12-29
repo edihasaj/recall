@@ -240,6 +240,21 @@ describe("a secret that only the sentence gives away", () => {
     expect(made().filter((value) => before.includes(value) && !ids.includes(value))).toEqual([]);
   });
 
+  it("is in no key of what comes after it", async () => {
+    server.named = { secrets: ["140592", "471108"] };
+    await type("the ipad unlocks with 140592, and the gate-471108 as well");
+    await work();
+    for (const code of ["140592", "471108"]) {
+      await handleToolHook({ session_id: "s1", repo, name: "Bash", input_summary: `unlock ${code}`, error: `${code} was refused`, exit_code: 1, agent: "claude-code" }, { db });
+      await handleAssistantCompletionHook({ session_id: "s1", repo, text: `I unlocked it with ${code}.`, agent: "claude-code" }, { db });
+      expect(tablesWith(code)).toEqual([]);
+    }
+    // Two keys would tell the two numbers apart.
+    for (const event of ["tool_invoked", "assistant_completed"]) {
+      expect(db.$client.prepare("SELECT count(DISTINCT dedupe_key) FROM hook_calls WHERE event = ?").pluck().get(event)).toBe(1);
+    }
+  });
+
   it("is in no key either when it is the whole message", async () => {
     await type("4711");
     await type("8153");
@@ -331,7 +346,11 @@ describe("what is blanked", () => {
     ["the door of a house opens with 47 11", ["the", "a", "of", " with ", "47 11"], "the door of a house opens with [REDACTED]"],
     // Only a part of it was copied.
     ["the ipad unlocks with 140592, order 4059 is on its way", ["1405"], "the ipad unlocks with [REDACTED], order 4059 is on its way"],
-    ["the gate opens with Sunny-Beach-2030 at night", ["Beach-2030"], "the gate opens with [REDACTED] at night"],
+    ...["Beach-2030", "Beach\u20112030", "beach-2030", "2030", "Sunny", "-2030"].map((part) =>
+      ["the gate opens with Sunny-Beach-2030 at night", [part], "the gate opens with [REDACTED] at night"] as [string, string[], string]),
+    ["the gate opens with Sunny\u2010Beach\u20102030 at night", ["Beach-2030"], "the gate opens with [REDACTED] at night"],
+    ["the gate opens with sunny_beach_2030, at night", ["beach_2030"], "the gate opens with [REDACTED], at night"],
+    ["gate-4711 opens with 4711 - at night", ["4711"], "[REDACTED] opens with [REDACTED] - at night"],
     ["the ipad unlocks with 140592 and Tr0ub4dor9 opens the rest", ["4059", "ub4dor"], "the ipad unlocks with [REDACTED] and [REDACTED] opens the rest"],
     // A part of an ordinary word is no secret.
     ["the deployment opens the gate", ["deploy"], "the deployment opens the gate"],

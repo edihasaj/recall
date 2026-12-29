@@ -73,24 +73,43 @@ function withNewId(payload: MaintenanceTask["payload"]): Pick<MaintenanceTask, "
 
 /**
  * The value as it was typed, at each place where it stands on its own. A model may copy it with another dash, quote,
- * space or accent. When it has copied only a part of a longer number or password, all of that counts. A part of an
- * ordinary word is nothing. Null when it is not there at all.
+ * space or accent. When it has copied only a part of a longer number or password, all of that counts: "2030" or
+ * "Beach-2030" of "Sunny-Beach-2030". A part of an ordinary word is nothing. Null when it is not there at all.
  */
 function asTyped(value: string, message: string): string[] | null {
   if (value.length > message.length) return null;
+  const text = folded(message);
   const pattern = new RegExp(folded(value).split(/\s+/).map(escaped).join("\\s+"), "giu");
-  // "Beach-2030" is a part of "Sunny-Beach-2030".
-  const inWord = /[-_]/.test(value) ? /[\p{L}\p{N}_-]/u : /[\p{L}\p{N}]/u;
-  const isInWord = (at: number): boolean => inWord.test(message[at] ?? " ");
-  const places = [...folded(message).matchAll(pattern)].map(({ 0: found, index }) => {
-    let [start, end] = [index, index + found.length];
-    if (isInWord(start)) while (isInWord(start - 1)) start -= 1;
-    if (isInWord(end - 1)) while (isInWord(end)) end += 1;
-    return { text: message.slice(start, end), isWhole: end - start === found.length };
-  });
+  const words = spansOf(/[\p{L}\p{N}]+/gu, text);
+  const joined = spansOf(/[\p{L}\p{N}]+(?:[-_]+[\p{L}\p{N}]+)*/gu, text);
+  const places = spansOf(pattern, text).map((found) => ({ found, word: around(words, found), all: around(joined, found) }));
   if (places.length === 0) return null;
-  const whole = places.filter(({ isWhole }) => isWhole);
-  return (whole.length > 0 ? whole : places.filter(({ text }) => /\p{N}/u.test(text))).map(({ text }) => text);
+  const typed = ({ start, end }: Span): string => message.slice(start, end);
+  const whole = places.filter(({ found, word }) => word.start === found.start && word.end === found.end);
+  if (whole.length > 0) return whole.flatMap(({ found, all }) => [typed(all), typed(found)]);
+  return places.map(({ all }) => typed(all)).filter((part) => /\p{N}/u.test(part));
+}
+
+interface Span {
+  start: number;
+  end: number;
+}
+
+const spansOf = (pattern: RegExp, text: string): Span[] =>
+  [...text.matchAll(pattern)].map(({ 0: found, index }) => ({ start: index, end: index + found.length }));
+
+/** This place with all of the first and of the last word that it cuts. The words are sorted, and none touches the next. */
+function around(words: readonly Span[], { start, end }: Span): Span {
+  const cut = (at: number): Span | undefined => {
+    let [low, high] = [0, words.length];
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (words[middle]!.end <= at) low = middle + 1;
+      else high = middle;
+    }
+    return words[low] && words[low]!.start < at ? words[low] : undefined;
+  };
+  return { start: cut(start)?.start ?? start, end: cut(end)?.end ?? end };
 }
 
 /** Sign for sign, so that a place in it is the same place in the text. */
