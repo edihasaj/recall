@@ -64,7 +64,7 @@ describe("two sentences in two sessions, one merge", () => {
     expect(memories.map((m) => getMemory(db, m.id)!.status).sort()).toEqual(["active", "rejected"]);
     const list = (await handleSessionStartHook({ session_id: "s3", repo, agent: "claude-code" }, { db })).injection?.text ?? "";
     const confirmed = list.split(`${SESSION_LIST_CONFIRMED_HEADING}\n`)[1] ?? "";
-    expect(confirmed).toContain(first);
-    expect(confirmed.match(/Use pnpm for installs/g)).toHaveLength(1);
+    expect(confirmed).toContain(second);
+    expect(list).not.toContain(first);
   });
 });
