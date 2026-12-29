@@ -48,6 +48,25 @@
   or has no verb of a short fixed list. That hit most facts and many rules, such as
   "Never put customer names in screenshots", a day after they had been saved. It also
   no longer rejects a memory because the message it came from asked something as well.
+- Recall no longer keeps the passwords, PINs, keys and tokens you type. Before, it knew six
+  forms, such as `sk-…` keys and `--password x`, and "the wifi pass is sommer24" stood in the
+  database. Now rules blank them the way people write them, in English, Albanian and the usual
+  German words, before anything is stored. Your own model is also asked which words of a
+  message are secrets, because "the ipad unlocks with 140592" has no word that a rule could go
+  by. A sentence about a password is not saved as a memory, and an agent is not shown one that
+  an older version saved. The rest of a text stays as you typed it.
+- What you changed is no longer lost. In a longer sentence, one other name, number or tool
+  counted as the old sentence said again, and what you said last disappeared. Now it makes a
+  memory of its own, and so does any new word or a direction turned round.
+- Merging near-duplicates: the model now says which of them really say the same thing, and
+  the others are kept. Before, it had to pick one, and all others were dropped. Half of the
+  pairs were never looked at at all, because the task was made only when the older of the two
+  also had the smaller id. What you confirmed or said yourself stays, whichever one the model
+  picks. Agents that work on a `merge_duplicates` task have to send `same_ids`.
+- A model that refines or checks a memory can no longer drop a name, change a number, or throw
+  out what you confirmed or said in two sessions.
+- "Do not add new dependencies to the orchard API without asking first" forbids something, so
+  it no longer waits for a confirmation. Only four words could stand before "without asking".
 - The notes that T3 Code sends after a restart or a Stop, and messages of guests, are
   no longer taken for your words. When such a note stands in front of your message,
   only the message is read.

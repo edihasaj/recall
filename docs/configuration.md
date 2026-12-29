@@ -267,10 +267,11 @@ A model judges what lasts. The patterns of path B only decide who is asked:
    plain words ("Drita owns the support queue now") is kept with your own model, or when
    an agent reports it.
 3. The message becomes an `extract_rules_from_prompt` task (priority 14, top of queue), and the hook calls `POST /dispatch/wake` on the local daemon (debounced 3 s) so the dispatcher fires within seconds instead of waiting for its scheduled tick.
-4. The LLM extracts zero or more durable rules and lasting facts from the prompt, in any language, and returns one canonical English sentence for each with confidence and scope. How things are at this moment, guesses and plans that are not decided are left out. Empty list is a valid answer ("nothing worth saving here").
-5. The applier creates one candidate memory per rule with semantic dedup against existing same-repo memories. A similar memory counts as a duplicate only when the new rule restates it: if the rule endorses a host, account, path or tool that the match excludes (or the reverse), it becomes a separate candidate, and a contradiction is recorded for `recall contradictions` review. Duplicate hook deliveries for the same prompt share one extraction task, and near-identical high-risk candidates are deduped even when the LLM varies the rule type. Promotion still flows through repetition or explicit confirm — the LLM judges, never auto-activates.
-6. History snippets can supplement prompt-time memory only when they have a lexical match or clear vector relevance. Weak semantic matches are dropped so stale summaries do not steer unrelated turns.
-7. Strong normalized lexical matches remain eligible when embeddings are
+4. Your own model is first asked which words of the message are passwords, PINs, keys or tokens, when the message may hold one. They are blanked before anything else happens with it. See [Passwords, PINs and keys](#passwords-pins-and-keys).
+5. The LLM extracts zero or more durable rules and lasting facts from the prompt, in any language, and returns one canonical English sentence for each with confidence and scope. How things are at this moment, guesses and plans that are not decided are left out. Empty list is a valid answer ("nothing worth saving here").
+6. The applier creates one candidate memory per rule, unless a similar one of the same repo already says the same. It counts as said again only when nothing in it is new: another name, number, day, place or tool, a new word, or a direction turned round ("A depends on B", "B depends on A") makes a memory of its own, and a fact needs the same words in the same order. So a sentence that only looks alike never disappears. When two memories say the same after all, a [merge](#merging-near-duplicates) can join them later. If the new rule contradicts the similar one, for example because it endorses a host, account, path or tool that the other one excludes, the contradiction is recorded for `recall contradictions` review. Duplicate hook deliveries for the same prompt share one extraction task, and near-identical high-risk candidates are deduped even when the LLM varies the rule type. Promotion still flows through repetition or explicit confirm — the LLM judges, never auto-activates.
+7. History snippets can supplement prompt-time memory only when they have a lexical match or clear vector relevance. Weak semantic matches are dropped so stale summaries do not steer unrelated turns.
+8. Strong normalized lexical matches remain eligible when embeddings are
    enabled, including global memories outside the repo-filtered vector slice.
    Exact short tool queries such as `uv`, `pnpm`, and `shotport` count as
    strong lexical matches; Recall keeps a wider retrieval window before
@@ -283,6 +284,28 @@ Same regex extractor + `qualityReasons` filter as before. Captures `always|never
 - You haven't set an LLM credential yet.
 - You're running tests (vitest pins this path on automatically).
 - You explicitly want the cheap zero-cost path on a particular shell.
+
+### Passwords, PINs and keys
+
+Recall keeps none of them. A message is stored with `[REDACTED]` in their place:
+
+1. **By rules, before anything is stored**, whatever model you use. They know keys and
+   tokens by their form, passwords in addresses and commands, private keys, settings such
+   as `DB_PASSWORD=…`, and the way people type them: "wifi pass: sommer24", "the door
+   code is 4711", "ndrrova passwordin ne …", in English, Albanian and the usual German words.
+2. **By your own model**, for what no rule can see. "The ipad unlocks with 140592" has no
+   word for it. When a message has a number of three digits or more, a word that may
+   announce a secret, or an odd word, the model is asked which words in it are secrets.
+   Recall then blanks them in the task and in the activity entries of that session, and
+   only after that asks what lasts in the message. When the answer names something that does
+   not stand in the message, nothing is saved, and the message is tried again later.
+
+A sentence that is about a password is not kept as a memory. What stands beside it is. What
+Recall shows to an agent goes through the rules as well, so a password that an older version
+saved does not get there.
+
+Two limits: until your own model has looked at a message, what only the model can see stands
+in the local database. Without one it stays there, as one message among the stored activity.
 
 ### Repo resolution when the session has no repo
 
@@ -463,15 +486,21 @@ Each message is tried on its own, so one that keeps failing does not hold back t
 |---|---|---|
 | The server cannot be used now: no connection, too slow, 401, 403, 404, 408, 429, 5xx, a refused address, or broken settings | No | After 15 minutes. The round ends there, so the server is asked once. |
 | The server refuses this message (any other 4xx, for example 400 for a text that is too long) | Yes | After 1 day. Given up after `max_attempts` (3), with the status as the reason. The text is not stored in the reason. |
-| The answer is not usable (not JSON, or the wrong shape) | Yes | After 1 hour. |
+| The answer is not usable (not JSON, the wrong shape, or a secret that does not stand in the message) | Yes | After 1 hour. |
 
-A message that waits is kept for 14 days at most, then it is given up. One call may take up to 2 minutes. A retry after a 400 makes a second call, and while a message is being tried it is claimed for 5 minutes.
+A message that waits is kept for 14 days at most, then it is given up. One call may take up to 2 minutes. A message that may hold a password needs two calls, and while a message is being tried it is claimed for 5 minutes.
 
 `recall doctor` shows the selected provider and the own server state: it answered, it answered without listing its models (a 404 on `/models` still means the server is there), it refused the key, or it could not be reached. `recall doctor` ends with exit code 1 when the own server cannot be reached or refuses the key.
 
 ### Path 2 — Delegated fallback (no API key)
 
 If no key is configured, the daemon still enqueues tasks and dispatches them to zero. Instead, the pending backlog surfaces in the SessionStart context of the next agent session. The active agent can pick a task up and run it against its own LLM — no extra cost because that agent was already running.
+
+#### Merging near-duplicates
+
+When the embeddings of memories of one repo and type are nearly the same, a `merge_duplicates` task asks a model which of them say the same thing. It picks one and lists the others that say the same in `same_ids`. Only those give way to it, and every other one is kept. An agent that takes such a task has to send `same_ids` too.
+
+Three things do not depend on the model. Memories in which a name or a number differs, or which contradict each other, are not merged. What you confirmed stays, and after that what you said yourself, even when the model picks another one. And a better wording is taken only when it keeps every name and number; this also holds when a memory is refined or checked. A model cannot throw out a memory that you confirmed or said in two sessions.
 
 The dispatcher handles all LLM-needing task kinds: `extract_rules_from_prompt` (capture, priority 14), `verify_capture` (priority 12), `refine_candidate`, `merge_duplicates`, `summarize_history`, `summarize_session`, `synthesize_repo`. Capture tasks are top-priority so the user sees fresh memories within seconds of a `/dispatch/wake` ping (see the Capture path section above).
 
