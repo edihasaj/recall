@@ -42,6 +42,7 @@ Only your own words do:
 | You said it once | Under the second heading, for 60 days. One that became active because it helped or because an agent reported it too stays until it was not used for 90 days. A repeat or a confirmation by you moves it up |
 | You said it once, but it is risky or its scope is unclear | Only once you confirm it. Risky is a sentence that asks to delete, remove or reset files, settings, branches and the like, that asks for a forced push, for `rm -rf` or for acting without asking, or that is written as "when the user says X, do Y". A sentence that plainly forbids it, such as "never delete the .env file", is not |
 | An agent or another program reported it: over MCP, the memory protocol or the local route `/correct`, or with `recall correct` outside a terminal | Only once you say it in a message or confirm it |
+| It stood in a text of 2,000 characters or more, and [nobody knows](reliability.md#agent-authored-prompts) whether a person typed it | The same |
 | An agent changed your words or where they hold while it worked through Recall's queue, or read your message there because no model is set up | The same |
 | It came from your team, or from another computer of yours | The same |
 | Recall found it in the files of the project, in a review or after a failed command | Only once you confirm it |
@@ -262,7 +263,7 @@ A model judges what lasts. The patterns of path B only decide who is asked:
 
    | Model | Reads |
    |---|---|
-   | Your own (`own`) | Every message you type with at least 8 characters outside code fences, in any language, also one that asks something. A fact often stands beside a question. Of a shorter one it is only asked whether it holds a secret. |
+   | Your own (`own`) | Every message with at least 8 characters outside code fences, except one that a [program](reliability.md#agent-authored-prompts) wrote, in any language, also one that asks something. A fact often stands beside a question. Of a shorter one it is only asked whether it holds a secret. |
    | Anthropic, Azure OpenAI, OpenAI | A message in which the patterns of path B find a rule, because each call costs. |
 
    What an agent reports with `capture_correction` goes to either of them. So a fact in

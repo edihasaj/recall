@@ -18,7 +18,8 @@
   a later word of yours comes with the older one that it changed. Only your own words stand there: what an agent, another
   program or your team sent is marked as a report, and is left out until you say it
   yourself or confirm it. The same holds when an agent changed your words or where they
-  hold. A confirmed memory stays, also when no message matched it for 90 days. A session outside
+  hold, and for a text of 2,000 characters or more when nobody knows who wrote it. A confirmed memory
+  stays, also when no message matched it for 90 days. A session outside
   of any project gets what holds everywhere. The list costs
   about 9,000 tokens at most, the reminder about 45 for each message. Being on the
   list neither confirms nor weakens a memory. `RECALL_SESSION_LIST=confirmed` leaves
@@ -85,7 +86,11 @@
   the first time and a decision the second time, or writes another sign at its end.
 - "Do not add new dependencies to the orchard API without asking first" forbids something, so
   it no longer waits for a confirmation. Only four words could stand before "without asking".
-- The notes that T3 Code sends after a restart or a Stop, and messages of guests, are
+- What a script tells an agent is no longer taken for your words: prompts of `claude -p`, and of
+  each Claude Code and Codex session that is not saved. A task that a program gave in two
+  sessions counted as something you had said twice.
+- The notes that T3 Code sends after a restart or a Stop, its word that a pull request was
+  merged, what Claude Code's `/loop` asks by itself, and messages of guests, are
   no longer taken for your words. When such a note stands in front of your message,
   only the message is read.
 - `recall explain "part of a sentence"` says what became of something you told an

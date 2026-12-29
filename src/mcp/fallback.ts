@@ -20,6 +20,8 @@ export interface CaptureCorrectionInput {
   recent_tool_calls?: readonly RecentToolCall[];
   /** What the correction affects, written by the capturing agent; stored as memories.note. */
   affects?: string;
+  /** Only the prompt hook knows it, never an agent that calls. */
+  typed?: boolean;
 }
 
 export interface CaptureCorrectionResult {
@@ -88,6 +90,7 @@ export async function captureCorrectionFallback(
     force_semantic_capture: true,
     affects: input.affects,
     reported_by_agent: source.startsWith("mcp"),
+    typed: input.typed === true,
   });
   attachNote(db, ids, input.affects);
 

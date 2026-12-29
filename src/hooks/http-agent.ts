@@ -10,6 +10,7 @@ import {
 } from "../cli/hook.js";
 import { toolOutcomeFromPayload } from "../feedback/tool-outcomes.js";
 import { extractCodexSessionId, resolveCodexSessionEndSessionId } from "../cli/hook-codex-payload.js";
+import { codexPromptWriter, writtenBy } from "./prompt-writer.js";
 
 export const HTTP_HOOK_EVENTS = [
   "SessionStart", "UserPromptSubmit", "PostToolUse", "PostToolUseFailure", "Stop", "SessionEnd",
@@ -45,7 +46,8 @@ export async function handleAgentHttpHook(
     case "UserPromptSubmit": {
       const prompt = text(payload, "prompt") ?? text(payload, "user_prompt");
       if (!prompt) throw new Error("prompt required");
-      result = await handlePromptHook({ ...common, text: prompt }, { db, source: "daemon" });
+      const writer = agent === "codex" ? codexPromptWriter(payload.transcript_path) : null;
+      result = await handlePromptHook({ ...common, text: prompt, ...writtenBy(writer) }, { db, source: "daemon" });
       break;
     }
     case "PostToolUse":

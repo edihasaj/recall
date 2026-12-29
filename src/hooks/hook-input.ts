@@ -3,7 +3,6 @@ import type { RecentToolCall } from "../agents/types.js";
 import { toolOutcomeFromPayload } from "../feedback/tool-outcomes.js";
 import { redactSensitiveText } from "../security/redaction.js";
 import { resolveCodexSessionIdOrExit } from "../cli/hook-codex-payload.js";
-import { isAutomatedCodexThread } from "../cli/codex-thread-origin.js";
 import {
   MAX_TOOL_INPUT_SUMMARY_LENGTH,
   type ClaudeCodeHookPayload,
@@ -27,6 +26,7 @@ import {
   executeSessionStartHook,
   executeToolHook,
 } from "./hook-client.js";
+import { claudePromptWriter, codexPromptWriter, writtenBy } from "./prompt-writer.js";
 
 export function parseRecentToolCallsOption(value?: string): RecentToolCall[] | undefined {
   if (!value) return undefined;
@@ -85,7 +85,7 @@ async function readPromptInputFromStdin(agent: "claude-code" | "codex"): Promise
     repo_path: payload.cwd,
     session_id: payload.session_id,
     text: requireNonEmpty(payload.prompt ?? "", "prompt"),
-    ...(agent === "codex" && isAutomatedCodexThread(payload.transcript_path) ? { automated: true } : {}),
+    ...writtenBy(agent === "codex" ? codexPromptWriter(payload.transcript_path) : claudePromptWriter(process.env)),
   };
 }
 

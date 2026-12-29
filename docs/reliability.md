@@ -78,11 +78,24 @@ over-broad rules that are injected where they never apply.
 
 ## Agent-authored prompts
 
-Codex records each thread's origin in the first rollout line. Prompts in
-`exec`, subagent, and `mcp` threads are written by another agent or a script.
-Recall still injects memory into those threads, but it never learns
-corrections or outcomes from their prompts. The prompt event is recorded with
-`automated: true`. An unreadable rollout is treated as an interactive thread.
+A script and an agent use the same hooks as you do. Recall still injects memory
+into their sessions, but it never learns corrections or outcomes from their
+prompts. The prompt event is recorded with `automated: true`.
+
+| Session | Who writes the prompts |
+| --- | --- |
+| Codex `exec`, a subagent, `codex mcp-server` | A program. Codex says so in the first line of the rollout |
+| `claude -p`, Claude Code's MCP server and GitHub action | A program. Claude Code says so in `CLAUDE_CODE_ENTRYPOINT` |
+| One that is not saved, such as `codex exec --ephemeral`, `claude -p --no-session-persistence`, or what the Codex app asks by itself | A program, because nobody can come back to it |
+| The terminal, VS Code and JetBrains, the desktop apps of Claude and Codex, T3 Code | You. T3 Code marks what other agents send, and those messages are left out |
+| The Agent SDKs, any other agent or app, an unreadable rollout, everything that an older version saved | Nobody knows |
+
+When nobody knows, a short text counts as yours. One of 2,000 characters or more does
+not: it is usually a task that a program wrote or a pasted document. Recall keeps what
+it finds there as a report, which does not stand on the
+[list at the start of a session](configuration.md#what-stands-on-the-list) until you say
+it in a message or confirm it. A `claude -p` that an agent starts in the shell of an app
+can carry the name of that app; then its prompts look like yours.
 
 Rules captured before this check existed are removed by the daemon's cleanup
 tick (`reject_agent_authored`). A rule is rejected only when every piece of its
