@@ -129,8 +129,9 @@ describe("the hook of the Mac App Store edition", () => {
       .replace("\\(runtime.origin)", `http://127.0.0.1:${(server.address() as AddressInfo).port}`)
       .replace("\\(agent)", "claude-code")
       .replace("\\(event)", "UserPromptSubmit");
+    // Claude Code hands the line from its settings to a shell.
     const send = (session_id: string, env: NodeJS.ProcessEnv) => new Promise((done) =>
-      spawn("/bin/sh", ["-c", command], { env, stdio: ["pipe", "ignore", "ignore"] }).on("close", done)
+      spawn("/bin/sh", ["-c", 'eval "$HOOK"'], { env: { ...env, HOOK: command }, stdio: ["pipe", "ignore", "ignore"] }).on("close", done)
         .stdin!.end(JSON.stringify({ session_id, cwd: dir, repo: REPO, prompt: REMARK })));
     await send("a", { CLAUDE_CODE_ENTRYPOINT: "sdk-cli" });
     await send("b", { CLAUDE_CODE_ENTRYPOINT: "t3-code", CLAUDE_CODE_STARTER_SAVES_NOTHING: "1" });
