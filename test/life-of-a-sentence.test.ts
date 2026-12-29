@@ -46,7 +46,7 @@ function messagesRead(): string[] {
 }
 
 const type = (db: RecallDb, text: string, session_id = "s1") =>
-  handlePromptHook({ session_id, repo, text, agent: "claude-code" }, { db });
+  handlePromptHook({ session_id, repo, text, agent: "claude-code", typed: true }, { db });
 
 /** What the service does by itself, once a day. */
 async function aDayOfTheService(db: RecallDb): Promise<void> {
