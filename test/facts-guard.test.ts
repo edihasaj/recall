@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { eq } from "drizzle-orm";
 import { initStandaloneDb } from "../src/db/client.js";
 import { memories, memoryMaintenanceTasks } from "../src/db/schema.js";
-import { confirmMemory, createMemory, getMemory, queryMemories, rejectMemory } from "../src/models/memory.js";
+import { confirmMemory, createMemory, getMemory, incrementMemoryRepetition, queryMemories, rejectMemory } from "../src/models/memory.js";
 import { processCorrection, processReviewFeedback } from "../src/capture/correction.js";
 import { findDuplicateMemory } from "../src/capture/correction-rejected.js";
 import { closestStatement } from "../src/capture/merge-guard.js";
@@ -140,6 +140,36 @@ describe("capture keeps a changed detail as its own memory", () => {
     const db = freshDb();
     const memory = getMemory(db, ordinary(db, "US customers pay in dollars"))!;
     expect(closestStatement([memory], "us customers pay in dollars")).toEqual({ memory, conflict: null });
+  });
+
+  it.each([
+    ["a model", (db: ReturnType<typeof freshDb>, session: string, text: string, type: "rule" | "decision", path_scope: string | null) =>
+      applyExtractRulesFromPrompt(db, extractTask(session), { rules: [{ text, type, scope: path_scope ? "path" : "repo", path_scope, confidence: 0.9, durability: "durable" }] })],
+    ["the search for a typed one", async (db: ReturnType<typeof freshDb>, _session: string, text: string, type: "rule" | "decision", path_scope: string | null) => {
+      const found = await findDuplicateMemory(db, { type, text, scope: path_scope ? "path" : "repo", path_scope, repo: "test/repo" }, 0.5);
+      if (found && !found.conflict) incrementMemoryRepetition(db, found.memory.id);
+      else createMemory(db, { type, text, scope: path_scope ? "path" : "repo", path_scope, repo: "test/repo", source: "user_correction", confidence: 0.5 });
+    }],
+  ] as const)("knows it again by what it says and where it holds, whatever kind it is called, with %s", async (_, say) => {
+    const db = freshDb();
+    const now = () => queryMemories(db, { repo: "test/repo" }).map(({ path_scope, repetition_count }) => [path_scope, repetition_count]);
+    await say(db, "s1", "Use staging.", "decision", null);
+    await say(db, "s2", "use staging!", "rule", null);
+    expect(now()).toEqual([[null, 1]]);
+    // For the whole repo it holds in the folder as well, but not the other way round.
+    await say(db, "s3", "Use tabs for the tables.", "rule", "packages/api");
+    await say(db, "s4", "Use tabs for the tables", "rule", null);
+    await say(db, "s5", "Use tabs for the tables", "decision", "packages/api");
+    expect(now().map(([path]) => path).sort()).toEqual([null, null, "packages/api"].sort());
+    expect(now().map(([, count]) => count).sort()).toEqual([0, 1, 1]);
+  });
+
+  it("does not take what holds for one session, or what a reviewer wants, for what the user says", async () => {
+    const db = freshDb();
+    const text = "Use tabs for the tables.";
+    createMemory(db, { type: "rule", text, scope: "session", repo: "test/repo", source: "user_correction", confidence: 0.5 });
+    createMemory(db, { type: "review_pattern", text, scope: "repo", repo: "test/repo", source: "user_reported_review", confidence: 0.5 });
+    await expect(findDuplicateMemory(db, { type: "rule", text, scope: "repo", repo: "test/repo" }, 0.5)).resolves.toBeUndefined();
   });
 
   it("saves nothing that another program wrote, whatever a model finds in it", () => {

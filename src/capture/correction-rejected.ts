@@ -4,8 +4,8 @@ import { auditTrail } from "../db/schema.js";
 import { findSemanticDuplicates, findSimilarRejectedExemplar, loadEmbeddingConfigFromEnv } from "../embeddings/embeddings.js";
 import { memoryDedupeKey } from "../models/dedupe.js";
 import { storedPlace, type CreateMemoryInput } from "../models/memory-create.js";
-import { getMemory, queryMemories } from "../models/memory.js";
-import { closestStatement, type ClosestStatement } from "./merge-guard.js";
+import { queryMemories } from "../models/memory.js";
+import { closestStatement, mayRepeat, type ClosestStatement } from "./merge-guard.js";
 import { isUmpSourceRecord } from "./provenance.js";
 
 // --- Text similarity (simple word overlap) ---
@@ -117,7 +117,7 @@ export async function findDuplicateMemory(
   // fresh memory the user has to reject again.
   const existing = queryMemories(db, repo ? { repo } : {})
     .filter((m) => (repo ? true : m.repo == null))
-    .filter((m) => m.status !== "rejected" && m.type === type)
+    .filter((m) => m.status !== "rejected" && mayRepeat(m, { type, path_scope: place.path_scope }))
     // A UMP source record is a protocol assertion, not a capture target:
     // merging a correction into it would overwrite its stored record.
     .filter((m) => !isUmpSourceRecord(m));
@@ -125,7 +125,7 @@ export async function findDuplicateMemory(
   // createMemory returns the existing memory when only case, spaces or the final
   // punctuation differ. That is a repeat too, and it has to be counted as one.
   const key = memoryDedupeKey({ type, text, ...place });
-  const same = existing.find((memory) => memoryDedupeKey(memory) === key);
+  const same = existing.find((memory) => memoryDedupeKey({ ...memory, type }) === key);
   if (same) return { memory: same, conflict: null };
 
   const alike = existing.map((memory) => ({ memory, score: textSimilarity(memory.text, text) }))
@@ -143,9 +143,7 @@ export async function findDuplicateMemory(
     text,
     config,
     threshold,
-    { repo, type, limit: 5 },
+    { repo, limit: 10 },
   );
-  const found = semantic.flatMap(({ id }) => getMemory(db, id) ?? [])
-    .filter((memory) => (repo || memory.repo == null) && !isUmpSourceRecord(memory));
-  return closestStatement(found, text);
+  return closestStatement(semantic.flatMap(({ id }) => existing.find((memory) => memory.id === id) ?? []), text);
 }

@@ -55,6 +55,17 @@ export function repeatConflict(existing: MemoryItem, candidateText: string): Mer
   return mergeConflict(existing, candidateText) ?? conflictAbout(changedWord(existing.text, candidateText));
 }
 
+/**
+ * Whether something said now can be the same as this memory. A model calls one sentence a rule today and a decision
+ * tomorrow, so that says nothing. But what holds only for a path or a session does not say it for the whole repo, and
+ * what a reviewer wants is not what the user said.
+ */
+export function mayRepeat(memory: MemoryItem, said: Pick<MemoryItem, "type" | "path_scope">): boolean {
+  return memory.scope !== "session"
+    && (memory.type === "review_pattern") === (said.type === "review_pattern")
+    && (memory.path_scope === null || memory.path_scope === said.path_scope);
+}
+
 export interface ClosestStatement {
   memory: MemoryItem;
   /** Null when it says the same. */

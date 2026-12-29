@@ -15,7 +15,8 @@ import {
 import { recordAuditWithSnapshot } from "../audit/trail.js";
 import { applySupersession } from "../contradictions/supersession.js";
 import { recordContradiction } from "../contradictions/detector.js";
-import { closestStatement } from "../capture/merge-guard.js";
+import { closestStatement, mayRepeat } from "../capture/merge-guard.js";
+import { normalizeDedupeText } from "../models/dedupe.js";
 import type { CaptureContext, EvidenceEntry, MaintenanceTask, MemoryItem, MemoryType } from "../types.js";
 import type { RecentToolCall } from "../agents/types.js";
 import { isHighRiskRule } from "../capture/correction.js";
@@ -25,7 +26,7 @@ import { decideCaptureScope } from "../capture/scope.js";
 import { isUmpSourceRecord } from "../capture/provenance.js";
 import { getRepoQualityProfile, seedCandidateConfidence } from "../repo/quality.js";
 import { withoutSecret } from "../security/redaction.js";
-import type { ExtractedRule, ExtractRulesFromPromptResult } from "./tasks.js";
+import type { ExtractRulesFromPromptResult } from "./tasks.js";
 import type { ApplyOutcome } from "./appliers-types.js";
 
 // LLM-primary capture applier. The LLM extracted zero or more rules from the
@@ -131,9 +132,10 @@ export function applyExtractRulesFromPrompt(
         : {}),
     };
     const isRisky = rule.is_destructive_risky || isHighRiskRule(rule.text);
+    const memoryType = (rule.type as MemoryType) ?? "rule";
     // Similar is not the same: a rule that contradicts its match is a new
     // memory, and the contradiction is flagged rather than reinforced.
-    const { memory: duplicate, conflict } = closestStatement(findSimilar(db, ruleRepo, rule, isRisky), rule.text) ?? {};
+    const { memory: duplicate, conflict } = closestStatement(findSimilar(db, decision, { ...rule, type: memoryType }, isRisky), rule.text) ?? {};
     if (duplicate && !conflict) {
       const before = getMemory(db, duplicate.id);
       if (note && !before?.note) setMemoryNote(db, duplicate.id, note);
@@ -185,7 +187,6 @@ export function applyExtractRulesFromPrompt(
       continue;
     }
 
-    const memoryType = (rule.type as MemoryType) ?? "rule";
     const id = createMemory(db, {
       type: memoryType,
       text: rule.text,
@@ -256,29 +257,26 @@ function isRicherCaptureContext(
 // the repeat as evidence instead of dropping it.
 function findSimilar(
   db: RecallDb,
-  repo: string | null,
-  rule: ExtractedRule,
+  { repo, path_scope }: Pick<MemoryItem, "repo" | "path_scope">,
+  { text, type }: Pick<MemoryItem, "text" | "type">,
   isRisky: boolean,
 ): MemoryItem[] {
   // No-repo (global-scope) rules dedup against the other no-repo memories.
   // Bailing out here let every paraphrase of a global rule pile up as a new
   // candidate the user had to reject again.
-  const candidates = queryMemories(db, {
-    repo: repo ?? undefined,
-    ...(isRisky ? {} : { type: rule.type as MemoryType }),
-  })
+  const candidates = queryMemories(db, { repo: repo ?? undefined })
     .filter((memory) => (repo ? true : memory.repo == null))
-    .filter((memory) => memory.status !== "rejected")
+    .filter((memory) => memory.status !== "rejected" && mayRepeat(memory, { type, path_scope }))
     // Never reinforce a UMP source record from a capture: the overwrite would
     // drop its stored protocol record.
     .filter((memory) => !isUmpSourceRecord(memory));
-  const normalized = rule.text.toLowerCase().trim();
+  const normalized = normalizeDedupeText(text);
   return candidates.filter((memory) => {
-    if (memory.text.toLowerCase().trim() === normalized) return true;
+    if (normalizeDedupeText(memory.text) === normalized) return true;
     if (isRisky && isHighRiskRule(memory.text)) {
-      return containmentOverlap(memory.text, rule.text) >= 0.65;
+      return containmentOverlap(memory.text, text) >= 0.65;
     }
-    return jaccard(memory.text, rule.text) >= 0.85;
+    return jaccard(memory.text, text) >= 0.85;
   });
 }
 
