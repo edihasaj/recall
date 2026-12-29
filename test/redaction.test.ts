@@ -101,6 +101,17 @@ describe("a value that stands there twice", () => {
     expect(redactSensitiveText("The wifi pass is sommer24. The room is sommer245.")).toBe("The wifi pass is [REDACTED]. The room is sommer245.");
   });
 
+  it.each([
+    ["one word before a long list", `password is Qx8!mzPw9 ${"Qx8!mzPw9 ".repeat(20_000)}`],
+    ["a word before each value", "password Qx8!mzPw9 ".repeat(10_000)],
+    ["many words before a long list", "password ".repeat(10_000) + "Qx8!mzPw9 ".repeat(10_000)],
+    ["codes in a list", `recovery codes: ${"ab12-cd34 ".repeat(20_000)}`],
+  ])("does not take longer and longer: %s", (_, text) => {
+    const start = performance.now();
+    expect(redactSensitiveText(text)).not.toMatch(/Qx8|ab12/);
+    expect(performance.now() - start).toBeLessThan(2_000);
+  });
+
   it("does not stop a long text full of them", () => {
     const shown = redactSensitiveText("password k7Qm2xV9pL4w ".repeat(5000));
     expect(shown).toBe("password [REDACTED] ".repeat(5000));
@@ -112,7 +123,11 @@ describe("redactTypedMessage", () => {
     expect(redactTypedMessage(message)).toBe(message.replace(message.trim(), () => "[REDACTED]"));
   });
 
-  it.each(["continue", "phase2", "v2.1.0", "README.md", "8f14e45fceea167a5a36dedd4bea2543c1d2e3f4", "/Users/mira/notes-2027", "https://acme.test/a1b2c3"])("but not %j", (message) => {
+  it.each(["4711", "2580#", " 47 11 12 "])("takes the number %j for a code that an agent asked for", (message) => {
+    expect(redactTypedMessage(message).trim()).toBe("[REDACTED]");
+  });
+
+  it.each(["8", "120", "2026-12-29", "10:30", "continue", "phase2", "v2.1.0", "README.md", "8f14e45fceea167a5a36dedd4bea2543c1d2e3f4", "/Users/mira/notes-2027", "https://acme.test/a1b2c3"])("but not %j", (message) => {
     expect(redactTypedMessage(message)).toBe(message);
   });
 
@@ -133,6 +148,9 @@ describe("withoutSecret", () => {
     expect(withoutSecret("The tests use postgres://app:s3cr3t@localhost:5433/test.")).toBe("The tests use postgres://app:[REDACTED]@localhost:5433/test.");
     expect(withoutSecret("Always use pnpm, never npm.")).toBe("Always use pnpm, never npm.");
     expect(withoutSecret("The staging password is Tr0ub4dor-Q8x. Mira owns the server.\nAsk her!")).toBe("Mira owns the server. Ask her!");
+    expect(withoutSecret("The wifi pass is sommer24; deploys go through Jenkins.")).toBe("deploys go through Jenkins.");
+    expect(withoutSecret("Codes change, e.g. the pin is 4711. Mira owns the kitchen.")).toBe("Mira owns the kitchen.");
+    expect(withoutSecret('Call it with curl -u "$USER:$TOKEN" https://api.test')).toBe('Call it with curl -u "$USER:$TOKEN" https://api.test');
   });
 });
 

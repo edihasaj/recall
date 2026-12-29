@@ -1,19 +1,23 @@
 import { defineOwn } from "./object.js";
 import { redactSecretPhrases } from "./secret-phrases.js";
-import { isPin, isScrambled } from "./secret-values.js";
+import { isFunctionWord, isPin, isScrambled, strengthOf } from "./secret-values.js";
 
 export const REDACTED = "[REDACTED]";
 
-const SECRET_PATTERNS: Array<[RegExp, string]> = [
-  [/\b(Authorization\s*:\s*(?:Bearer|Basic|Token)\s+)[^\s"'\\]+/gi, "$1[REDACTED]"],
-  [/\b(api-key\s*:\s*)[^\s"'\\]+/gi, "$1[REDACTED]"],
-  [/\b((?:OPENAI|ANTHROPIC|AZURE|RECALL|AWS|GITHUB|GH|NPM|PYPI|SLACK|STRIPE|DATABASE)[A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD)\s*=\s*)(?:"[^"]*"|'[^']*'|[^\s"'\\]+)/gi, "$1[REDACTED]"],
-  [/\b(--(?:api-?key|token|secret|password)\s+)(?:"[^"]*"|'[^']*'|[^\s"'\\]+)/gi, "$1[REDACTED]"],
-  [/\b(sk-[A-Za-z0-9_-]{12,})\b/g, "[REDACTED]"],
-  [/\b(gh[pousr]_[A-Za-z0-9_]{12,})\b/g, "[REDACTED]"],
+/** What stands before a secret, and the secret. */
+const NAMED_VALUES: readonly RegExp[] = [
+  /\b(Authorization\s*:\s*(?:Bearer|Basic|Token)\s+)([^\s"'\\]+)/gi,
+  /\b(api-key\s*:\s*)([^\s"'\\]+)/gi,
+  /\b((?:OPENAI|ANTHROPIC|AZURE|RECALL|AWS|GITHUB|GH|NPM|PYPI|SLACK|STRIPE|DATABASE)[A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD)\s*=\s*)("[^"]*"|'[^']*'|[^\s"'\\]+)/gi,
+  /((?<![\w-])--(?:api-?key|token|secret|password)\s+)("[^"]*"|'[^']*'|[^\s"'\\]+)/gi,
+];
+
+const KEYS: readonly RegExp[] = [
+  /\b(sk-[A-Za-z0-9_-]{12,})\b/g,
+  /\b(gh[pousr]_[A-Za-z0-9_]{12,})\b/g,
   // Whoever knows such an address may post there.
-  [/(?<=\/\/hooks\.slack\.com\/(?:services|workflows|triggers)\/)[^\s"'`<>]+/gi, "[REDACTED]"],
-  [/(?<=\bdiscord(?:app)?\.com\/api\/webhooks\/\d+\/)[\w-]+/gi, "[REDACTED]"],
+  /(?<=\/\/hooks\.slack\.com\/(?:services|workflows|triggers)\/)[^\s"'`<>]+/gi,
+  /(?<=\bdiscord(?:app)?\.com\/api\/webhooks\/\d+\/)[\w-]+/gi,
 ];
 
 /** Keys that show by their beginning whose they are. Each is held against one whole word. */
@@ -67,6 +71,26 @@ function endOfMatch(pattern: RegExp, text: string, at: number): number {
 }
 
 const SAMPLE_PASSWORD = /^(?:pass|password|passwd|pwd|pw|secret|test|example|x+|\$\{?\w+\}?|<[^<>]*>|\{+\w+\}+|\*+)$/i;
+
+/** "$TOKEN", "$(gh auth token)" and "<password>" only stand for a password. */
+function isPlaceholder(value: string): boolean {
+  return SAMPLE_PASSWORD.test(value) || /^(?:\$[({]|[<{`*%…])/.test(value);
+}
+
+/** In "docker login -p is deprecated" and "the --token flag is required" there is no password at all. */
+function isProse(value: string, behind: string): boolean {
+  if (!/^\p{L}[\p{L}-]*$/u.test(value)) return false;
+  return (value.length > 3 && strengthOf(value) === 0) || isFunctionWord(value) || isFunctionWord(/^["'`]?\s+(\p{L}+)/u.exec(behind)?.[1] ?? "");
+}
+
+function redactNamedValues(text: string, pattern: RegExp): string {
+  return text.replace(pattern, (whole: string, name: string, value: string, at: number) => {
+    const bare = value.replace(/^["']+|["'.,;:)]+$/g, "");
+    const end = at + whole.length;
+    return isPlaceholder(bare) || (/\s$/.test(name) && isProse(bare, text.slice(end, end + 40))) ? whole : `${name}${REDACTED}`;
+  });
+}
+
 const URL_START = /[^\s"'`<>]{1,500}/y;
 
 /** "postgres://app:secret@db": the address stays, its password goes. */
@@ -90,23 +114,23 @@ function redactUrlPasswords(text: string): string {
   return out + text.slice(at);
 }
 
-/** Switches of common commands that take a password. */
+/** Common commands, and behind which switch of theirs a password stands. A number behind some of them is a port. */
+const COMMAND_PASSWORDS: ReadonlyArray<readonly [command: RegExp, password: RegExp]> = [
+  [/\bcurl\b|\bwget\b|\bhttp\b/, /(\s(?:-u|--user)[ =]["']?[^\s:"']{1,64}:)((?!\d+\b)[^\s"']+)/g],
+  [/\bmysql|\bmariadb/, /(\s-p)((?![\s=-])[^\s"']+)/g],
+  [/\b(?:docker|podman|registry|az|oc)\s+login\b/, /(\s-p[ =]?["']?)((?!\d+\b)[^\s"'=`-][^\s"']*)/g],
+  [/\bredis-cli\b/, /(\s(?:-a|--pass)\s+["']?)([^\s"']+)/g],
+  [/\bsshpass\b/, /(\bsshpass\s+-p\s*)("[^"]*"|'[^']*'|[^\s"']+)/g],
+];
+
 function redactCommandPasswords(text: string): string {
-  let out = text;
-  if (/\bcurl\b|\bwget\b|\bhttp\b/.test(out)) {
-    out = out.replace(/(\s(?:-u|--user)[ =]["']?[^\s:"']{1,64}:)(?!\d+\b)[^\s"']+/g, `$1${REDACTED}`);
-  }
-  if (/\bmysql|\bmariadb/.test(out)) out = out.replace(/(\s-p)(?![\s=-])[^\s"']+/g, `$1${REDACTED}`);
-  if (/\b(?:docker|podman|registry|az|oc)\s+login\b/.test(out)) out = out.replace(/(\s-p[ =]?["']?)(?!\d+\b)[^\s"'=-][^\s"']*/g, `$1${REDACTED}`);
-  if (/\bredis-cli\b/.test(out)) out = out.replace(/(\s(?:-a|--pass)\s+)[^\s"']+/g, `$1${REDACTED}`);
-  if (/\bsshpass\b/.test(out)) out = out.replace(/(\bsshpass\s+-p\s*)(?:"[^"]*"|'[^']*'|[^\s"']+)/g, `$1${REDACTED}`);
-  return out;
+  return COMMAND_PASSWORDS.reduce((out, [command, password]) => (command.test(out) ? redactNamedValues(out, password) : out), text);
 }
 
 /** Passwords, PINs, keys and tokens become "[REDACTED]", everything else stays as it was typed. */
 export function redactSensitiveText(text: string): string {
-  let current = redactUrlPasswords(redactPrivateKeys(text));
-  for (const [pattern, replacement] of SECRET_PATTERNS) current = current.replace(pattern, replacement);
+  let current = NAMED_VALUES.reduce(redactNamedValues, redactUrlPasswords(redactPrivateKeys(text)));
+  for (const key of KEYS) current = current.replace(key, REDACTED);
   return redactSecretPhrases(redactCommandPasswords(redactKnownKeys(current)));
 }
 
@@ -127,7 +151,7 @@ export function withoutSecret(text: string): string | null {
   const clean = redactSensitiveText(text);
   const isAboutOne = (part: string): boolean => part.replaceAll(`:${REDACTED}@`, "").includes(REDACTED);
   if (!isAboutOne(clean)) return clean;
-  return clean.split(/(?<=[.!?])\s+(?!\[)|\n+/).filter((sentence) => !isAboutOne(sentence)).join(" ").trim() || null;
+  return clean.split(/(?<=[.!?;])(?<!\b(?:e\.g|i\.e|z\.b|p\.sh|approx|ca|nr|no|vs)\.)\s+(?!\[)|\n+/i).filter((sentence) => !isAboutOne(sentence)).join(" ").trim() || null;
 }
 
 export function redactSensitiveValue<T>(value: T): T {

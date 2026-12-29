@@ -135,13 +135,14 @@ export class SecretReader {
 
   private describe(start: number, end: number, after: number, value = this.text.slice(start, end), quoted = value.length < end - start): Word {
     // Behind a closing quote the full stop stands outside the word.
-    const trailing = quoted ? /^[.,;:?!)]*/.exec(this.text.slice(after, after + 4))![0] : this.text.slice(end, after);
+    const trailing = quoted ? /^[.,;:?!)}\]]*/.exec(this.text.slice(after, after + 4))![0] : this.text.slice(end, after);
     const behind = this.text.slice(after, after + 40);
     const next = /^[ \t]+(\p{L}+)/u.exec(behind)?.[1];
     const stops = (/[.?]/.test(trailing) && !ABBREVIATION.test(value)) || (value.endsWith("!") && /^\s+\p{Lu}/u.test(behind));
-    const closes = stops || trailing.length > 0 || value.endsWith("!") || /^[ \t]*(?:[\r\n,;:|&()/–—-]|$)/.test(behind)
+    // `{ password: formData }`: without quotes it is mostly a variable.
+    const closes = stops || trailing.length > 0 || value.endsWith("!") || /^[ \t]*(?:[\r\n,;:|&()/–—-]|$)/.test(behind) || (quoted && /^[ \t]*[}\]]/.test(behind))
       || (next !== undefined && AND_WORDS.has(plainForm(next)));
-    const breaks = stops || /[,;)]/.test(trailing) || /^[ \t]*[,;()–—-]/.test(behind);
+    const breaks = stops || /[,;)}\]]/.test(trailing) || /^[ \t]*[,;()}\]–—-]/.test(behind);
     return { text: value, start, end, after, quoted, stops, breaks, closes };
   }
 

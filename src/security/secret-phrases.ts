@@ -91,20 +91,26 @@ function besideSecretWords(reader: SecretReader): Span[] {
   const { text } = reader;
   const found: Span[] = [];
   const before: string[] = [];
+  // The values that lie ahead, in their order. A long list of codes has many, so none is looked at twice.
   let ahead: Span[] = [];
+  let next = 0;
+  let coveredTo = 0;
   for (const { 0: name, index: start } of text.matchAll(NAME)) {
     // A secret word inside a value is a part of it. Between two values it has one of its own.
-    ahead = ahead.filter((span) => span.end > start);
-    if (ahead.some((span) => span.start <= start)) continue;
+    for (; next < ahead.length && ahead[next]!.start <= start; next++) coveredTo = Math.max(coveredTo, ahead[next]!.end);
+    if (coveredTo > start) continue;
     const end = start + name.length;
     const kind = isReference(text, start, end) ? null : secretKind(name, before, () => reader.names(end));
     if (kind) {
       const term: Term = { name, kind, start, end, before: [...before] };
       const spans = kind === "login" || kind === "account"
         ? pairAfter(reader, term)
-        : [...valuesBefore(reader, term), ...valuesAfter(reader, term)];
-      found.push(...spans);
-      ahead.push(...spans);
+        : valuesBefore(reader, term).concat(valuesAfter(reader, term));
+      if (spans.length > 0) {
+        for (const span of spans) found.push(span);
+        ahead = ahead.slice(next).concat(spans).sort((a, b) => a.start - b.start);
+        next = 0;
+      }
     }
     before.push(joinedForm(name));
     if (before.length > 6) before.shift();
@@ -149,7 +155,7 @@ function valuesAfter(reader: SecretReader, term: Term): Span[] {
       at += fence.length;
       continue;
     }
-    const word = term.kind === "pin" ? reader.pin(at) : reader.word(at);
+    const word = term.kind === "pin" || isPasscode(term) ? reader.pin(at) : reader.word(at);
     if (!word) return found;
     const goesOn = place.shape !== "" && shapeOf(word.text) === place.shape;
     // The value may stand on the next line, but only when this one ends with its name, or when it stands there alone.
@@ -212,6 +218,7 @@ function holdsValue(text: string, term: Term, place: Place, word: Word, reader: 
   const value = word.text;
   if (term.kind === "pin") return isPinHere(reader, term, place, word) || (place.cue === "near" && isScrambled(value));
   if (term.kind === "any-key") return place.cue !== "near" && isLongKey(value);
+  if (isPasscode(term) && isPinHere(reader, term, place, word)) return true;
   // SMTP_PASS=sommer, `smtp_pass: sommer`: a setting holds its value and nothing else.
   const isSetting = place.signed && place.cue === "named" && place.count === 0
     && (term.name.includes("_") || (term.kind !== "pass" && /^[A-Z]{4,}$/.test(term.name)));
@@ -226,6 +233,11 @@ function holdsValue(text: string, term: Term, place: Place, word: Word, reader: 
   }
   const strength = strengthOf(value);
   return strength > 0 && strength >= neededAt(text, term, place, word, reader, isSetting);
+}
+
+/** Mostly digits, but it may be a word as well. */
+function isPasscode({ name }: Term): boolean {
+  return /passcode$/i.test(name);
 }
 
 /** How much a word has to look like a password at this place, as strengthOf() counts it. */
@@ -321,7 +333,8 @@ function pairAfter(reader: SecretReader, term: Term): Span[] {
     return word && strengthOf(word.text) >= 2 && !looksLikeAReference(word.text) ? [word] : [];
   }
   for (let count = 0; count < MOST_WORDS; count++) {
-    at += reader.sign(at).length;
+    const sign = reader.sign(at);
+    at += sign.length;
     const breaks = reader.breaks(at);
     if (breaks && count > 0) return [];
     at += (breaks || reader.gap(at)).length;
@@ -340,6 +353,8 @@ function pairAfter(reader: SecretReader, term: Term): Span[] {
       return [{ start: word.start + cut + 1, end: word.end }];
     }
     if (term.kind === "login" && isScrambled(word.text)) return [word];
+    // "wifi: Sunny-Beach-2030"
+    if (count === 0 && /[:=]/.test(sign) && /(?:wi-?fi|wlan)$/i.test(term.name) && strengthOf(word.text) >= 3) return [word];
     if (isUserName(user) && strengthOf(word.text) >= 2 && !looksLikeAReference(word.text)) return [word];
     if (word.stops) return [];
     user = word.text;

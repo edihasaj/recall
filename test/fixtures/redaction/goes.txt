@@ -205,3 +205,19 @@ sommer24 & kiwi#42	"Use the wifi password sommer24 for tests" and "Never use the
 123456	one-time code: 123456
 123456	The 2FA code is 123456.
 correct horse battery staple	The passphrase is correct horse battery staple. I typed correct horse battery staple twice.
+opensesame	{"user": "app", "password": "opensesame"}
+opensesame	{"password": "opensesame"}
+sunflower	{"db": {"password": "sunflower"}}
+sunflower	config = {'password': 'sunflower'}
+opensesame	login({ password: 'opensesame' })
+hunter2	{ password: hunter2 }
+Sunny-Beach-2030	guest wifi: Sunny-Beach-2030
+778899	iphone passcode 778899
+77 88 99	passcode: 77 88 99
+sommer	the passcode is sommer
+sunflower	docker login -u me -p sunflower r.io
+sunflower	redis-cli -a sunflower ping
+sunflower	mysqldump --password sunflower shop
+my secret pass	sshpass -p 'my secret pass' ssh deploy@10.0.0.9
+sunflower	curl -u admin:sunflower https://api.test
+abcdef	curl -H "Authorization: Bearer abcdef" https://api.test

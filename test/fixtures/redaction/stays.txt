@@ -262,3 +262,23 @@ mysql -p 3306
 `isReady` becomes true when `passwordField` is empty
 the flag `mayLogin` became false after the token expired
 the session becomes invalid once the password changes
+curl -u "$USER:$TOKEN" https://api.test
+curl -u admin:${ADMIN_PW} https://api.test
+curl -H "Authorization: Bearer $API_TOKEN" https://api.test
+curl -H "Authorization: Bearer $(cat token)" https://api.test
+mysql -p$MYSQL_PWD app
+mysql -p<password> app
+redis-cli -a $REDIS_PASSWORD ping
+sshpass -p "$PASS" ssh deploy@10.0.0.9
+docker login -u me -p $TOKEN r.io
+docker login -u me -p <token>
+docker login -p in CI is deprecated, use --password-stdin
+docker login -p flag is deprecated
+Run `docker login -p` never in a script
+export GITHUB_TOKEN=$(gh auth token)
+the --token flag is required
+mysqldump --password prompt
+api-key: <your key>
+{ password: formData }
+wifi: Acme-Guest
+a passcode of 6 digits
