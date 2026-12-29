@@ -26,7 +26,10 @@ describe("systemd daemon install", () => {
     vi.stubEnv("XDG_CONFIG_HOME", join(home, "config"));
     vi.stubGlobal("process", { ...process, platform: "linux" });
     const options = { label: "recall-test", dataDir: join(home, "data"), nodePath: "/runtime/node", daemonScript: "/runtime/daemon.js" };
-    const unit = () => readFileSync(installSystemdUnit(options).unitPath, "utf8");
+    const unit = () => {
+      installSystemdUnit(options);
+      return readFileSync(join(home, "config", "systemd", "user", "recall-test.service"), "utf8");
+    };
     vi.stubEnv("RECALL_SESSION_LIST", "confirmed");
     expect(unit()).toContain('Environment="RECALL_SESSION_LIST=confirmed"');
     vi.stubEnv("RECALL_SESSION_LIST", undefined);

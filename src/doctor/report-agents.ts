@@ -168,12 +168,12 @@ function inspectCodexHome(codexHome: string) {
     // Codex >= 0.137 renamed the flag to `hooks` and rewrites config.toml with
     // the canonical name; accept either spelling.
     const featureFlagSet = /^\s*(?:codex_)?hooks\s*=\s*true\b/m.test(raw);
-    const managedHooksJson =
-      existsSync(hooksPath) && readFileSync(hooksPath, "utf-8").includes("recall:managed:codex");
+    const hooksJson = existsSync(hooksPath) ? readFileSync(hooksPath, "utf-8") : "";
+    const managedHooksJson = hooksJson.includes("recall:managed:codex");
     hooks = featureFlagSet && managedHooksJson;
     if (managedHooksJson) {
       try {
-        const missing = missingCodexTrustKeys(raw, hooksPath, JSON.parse(readFileSync(hooksPath, "utf-8")));
+        const missing = missingCodexTrustKeys(raw, hooksPath, JSON.parse(hooksJson));
         if (missing.length) {
           hookTrustMissing = true;
           notes.push(`${missing.length} Recall hooks lack trust for this profile path. Review them with Codex /hooks; setup does not grant trust.`);
@@ -195,7 +195,7 @@ function inspectCodexHome(codexHome: string) {
     }
     if (!featureFlagSet) notes.push("hooks = true (or legacy codex_hooks = true) missing from [features]");
     if (!managedHooksJson) notes.push(`No Recall-managed entries in ${hooksPath}`);
-    else if (!readFileSync(hooksPath, "utf-8").includes("session-list")) {
+    else if (!hooksJson.includes("session-list")) {
       notes.push("Recall hooks predate the session list — run `recall setup` again to add the rest of the session list parts");
     }
   } else if (detected) {
