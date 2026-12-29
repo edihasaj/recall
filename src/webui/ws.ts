@@ -10,6 +10,7 @@ import { createHash } from "node:crypto";
 import type { IncomingMessage } from "node:http";
 import type { Socket } from "node:net";
 import { onAny, type EventEnvelope } from "../daemon/events.js";
+import { isTrustedLocalRequest } from "../daemon/http-security.js";
 
 const WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 
@@ -22,18 +23,9 @@ const clients = new Set<Client>();
 let pingTimer: NodeJS.Timeout | null = null;
 let busUnsubscribe: (() => void) | null = null;
 
-export function isLocalRequest(req: IncomingMessage): boolean {
-  const addr = req.socket.remoteAddress ?? "";
-  return (
-    addr === "127.0.0.1" ||
-    addr === "::1" ||
-    addr === "::ffff:127.0.0.1" ||
-    addr === "localhost"
-  );
-}
-
 export function handleUpgrade(req: IncomingMessage, socket: Socket): void {
-  if (!isLocalRequest(req)) {
+  // A browser lets any page open a socket to any address, so the page has to be the dashboard itself.
+  if (!isTrustedLocalRequest(req)) {
     socket.destroy();
     return;
   }

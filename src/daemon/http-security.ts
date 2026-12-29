@@ -28,6 +28,25 @@ export function isAllowedBrowserOrigin(origin: string): boolean {
 }
 
 /**
+ * The name a client asked for has to be this machine. A web page can point its
+ * own domain at 127.0.0.1 (DNS rebinding); the browser then treats the daemon as
+ * that page's server and sends no Origin with a GET, so only Host tells it apart.
+ */
+export function isLoopbackHostHeader(host: string | undefined): boolean {
+  if (host === undefined) return false;
+  const match = /^(\[[^\]]*\]|[^:]*)(?::\d{1,5})?$/.exec(host);
+  return match !== null && LOOPBACK_HOSTS.has(match[1].toLowerCase());
+}
+
+/** A request from this machine, for this machine, and not on behalf of a page from elsewhere. */
+export function isTrustedLocalRequest(req: IncomingMessage): boolean {
+  const { origin, host } = req.headers;
+  return isLoopbackAddress(req.socket.remoteAddress)
+    && isLoopbackHostHeader(host)
+    && (origin === undefined || isAllowedBrowserOrigin(origin));
+}
+
+/**
  * The daemon is a privileged, single-user API. Non-browser local clients do
  * not send Origin; browser clients must come from the loopback WebUI.
  */
@@ -38,17 +57,13 @@ export function authorizeLocalRequest(
   res.setHeader("Cache-Control", "no-store");
   res.setHeader("X-Content-Type-Options", "nosniff");
 
-  if (!isLoopbackAddress(req.socket.remoteAddress)) {
+  if (!isTrustedLocalRequest(req)) {
     deny(res);
     return false;
   }
 
   const origin = req.headers.origin;
   if (origin !== undefined) {
-    if (typeof origin !== "string" || !isAllowedBrowserOrigin(origin)) {
-      deny(res);
-      return false;
-    }
     res.setHeader("Access-Control-Allow-Origin", origin);
     res.setHeader("Vary", "Origin");
     res.setHeader("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS");
