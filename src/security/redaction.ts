@@ -110,12 +110,14 @@ export function redactSensitiveText(text: string): string {
 }
 
 /**
- * A sentence for the store, or null when it says nothing without its password.
- * "The tests use postgres://app:…@localhost" still tells where to look.
+ * What of it may be stored. A sentence that is about a password says nothing without it, so it is left out, and null
+ * means that there was nothing else. "The tests use postgres://app:…@localhost" still tells where to look.
  */
 export function withoutSecret(text: string): string | null {
   const clean = redactSensitiveText(text);
-  return clean.replaceAll(`:${REDACTED}@`, "").includes(REDACTED) ? null : clean;
+  const isAboutOne = (part: string): boolean => part.replaceAll(`:${REDACTED}@`, "").includes(REDACTED);
+  if (!isAboutOne(clean)) return clean;
+  return clean.split(/(?<=[.!?])\s+(?!\[)|\n+/).filter((sentence) => !isAboutOne(sentence)).join(" ").trim() || null;
 }
 
 export function redactSensitiveValue<T>(value: T): T {

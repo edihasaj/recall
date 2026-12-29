@@ -273,6 +273,7 @@ describe("tier-2 maintenance tasks — phase 4 (merge / session / repo)", () => 
     claimTask(db, taskId, "claude-code");
     const outcome = submitTask(db, taskId, "claude-code", {
       winner_id: w,
+      same_ids: [l1, l2],
       winner_text: "always use uv, never pip",
       winner_scope: "repo",
       rationale: "consolidated phrasing",
@@ -317,6 +318,7 @@ describe("tier-2 maintenance tasks — phase 4 (merge / session / repo)", () => 
     const bogus = randomUUID();
     const outcome = submitTask(db, taskId, "claude-code", {
       winner_id: bogus,
+      same_ids: [a, b],
     });
     expect(outcome.status).toBe("rejected");
     expect((outcome as any).abandoned).toBe(true);

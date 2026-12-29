@@ -2,9 +2,9 @@ import { eq } from "drizzle-orm";
 import type { RecallDb } from "../db/client.js";
 import { memories } from "../db/schema.js";
 import { getMemory, setMemoryNote } from "../models/memory.js";
-import { asReports, isUmpSourceRecord, isUsersOwn } from "../capture/provenance.js";
+import { asReports, isConfirmedByUser, isUmpSourceRecord, isUsersOwn } from "../capture/provenance.js";
 import { mergeConflict } from "../capture/merge-guard.js";
-import { changedDetail } from "../capture/same-statement.js";
+import { lostDetail } from "../capture/same-statement.js";
 import { recordAuditWithSnapshot } from "../audit/trail.js";
 import { queueMemoryEmbeddingSync } from "../embeddings/embeddings.js";
 import type { MaintenanceTask, MemoryItem } from "../types.js";
@@ -18,6 +18,11 @@ import { ApplyError } from "./appliers-types.js";
 import type { ApplyOutcome } from "./appliers-types.js";
 
 type Wording = Pick<MemoryItem, "text" | "scope" | "path_scope">;
+
+/** A model may put it in better words. Without a name, or with another number, it is not what was said. */
+function sameDetails(said: string, reworded: string): string {
+  return lostDetail(said, reworded) === null ? reworded : said;
+}
 
 /** What a memory says and where it holds from now on. After an agent's change it is a report. */
 function reworded(before: MemoryItem, next: Wording, byAgent: boolean): Wording & { evidence?: any } {
@@ -39,11 +44,14 @@ export function applyRefineCandidate(
   const actor = `maintenance:${task.claimed_by ?? "unknown"}`;
 
   if (result.verdict === "reject") {
+    // What the user confirmed or said twice is not for a model to throw out.
+    if (isConfirmedByUser(before)) return { audit_entry_id: null, target_id: memoryId, changed_fields: [] };
     return rejectMemoryFromTask(db, task, memoryId, before, actor, result.rationale);
   }
 
   const changed: string[] = [];
-  if (before.text !== result.refined_text) changed.push("text");
+  const newText = sameDetails(before.text, result.refined_text);
+  if (before.text !== newText) changed.push("text");
   if (before.scope !== result.scope) changed.push("scope");
   const newPathScope = result.path_scope ?? null;
   if (before.path_scope !== newPathScope) changed.push("path_scope");
@@ -55,7 +63,7 @@ export function applyRefineCandidate(
   const now = new Date().toISOString();
   db.update(memories)
     .set({
-      ...reworded(before, { text: result.refined_text, scope: result.scope, path_scope: newPathScope }, byAgent),
+      ...reworded(before, { text: newText, scope: result.scope, path_scope: newPathScope }, byAgent),
       updated_at: now,
       last_validated_at: now,
     })
@@ -111,7 +119,7 @@ export function applyVerifyCapture(
   }
 
   // verdict === "rewrite"
-  const newText = result.cleaned_text ?? before.text;
+  const newText = sameDetails(before.text, result.cleaned_text ?? before.text);
   const newScope = result.scope ?? before.scope;
   const newPathScope = result.path_scope ?? before.path_scope;
 
@@ -210,35 +218,31 @@ export function applyMergeDuplicates(
     throw new ApplyError(`winner_id ${winnerId} not in candidates`, "invalid-state");
   }
 
-  const winner = getMemory(db, winnerId);
-  if (!winner) throw new ApplyError(`winner ${winnerId} not found`, "target-missing");
+  const chosen = getMemory(db, winnerId);
+  if (!chosen) throw new ApplyError(`winner ${winnerId} not found`, "target-missing");
   // Editing or superseding a UMP source record from an LLM merge would alter
   // or tombstone the stored protocol record. Producers already keep UMP rows
   // out of clusters; this guards tasks enqueued before that exclusion.
-  if (isUmpSourceRecord(winner)) {
+  if (isUmpSourceRecord(chosen)) {
     throw new ApplyError(`winner ${winnerId} is a UMP source record`, "invalid-state");
   }
-  const others = candidates
-    .flatMap(({ id }) => (id === winnerId ? [] : getMemory(db, id) ?? []))
-    .filter(({ status }) => status !== "rejected");
-  // The user's own words do not give way to what an agent reported, and nothing of a report gets into them.
-  if (!isUsersOwn(winner) && others.some(isUsersOwn)) {
-    throw new ApplyError(`winner ${winnerId} is not what the user said`, "invalid-state");
-  }
-  const keepsItsWords = isUsersOwn(winner) && !others.every(isUsersOwn);
+  const others = candidates.filter(({ id }) => id !== winnerId && result.same_ids.includes(id));
+  const same = [chosen, ...others.flatMap(({ id }) => getMemory(db, id) ?? [])]
+    .filter((memory) => memory.status !== "rejected" && !isUmpSourceRecord(memory));
+  // The model says which ones are the same. What the user confirmed stays, and before a report what he said himself.
+  const winner = same.find(isConfirmedByUser) ?? same.find(isUsersOwn) ?? same[0];
+  const losers = same.filter((memory) => memory !== winner && !mergeConflict(winner!, memory.text));
+  if (!winner || losers.length === 0) return { audit_entry_id: null, target_id: winnerId, changed_fields: [] };
+  // Better words are meant for the chosen one, and nothing of a report gets into the user's own.
+  const keepsItsWords = winner !== chosen || (isUsersOwn(winner) && !losers.every(isUsersOwn));
 
   const now = new Date().toISOString();
   const changed: string[] = [];
   const actor = `maintenance:${task.claimed_by ?? "unknown"}`;
 
-  // A new wording that changes a detail is not the winner's statement.
-  const winnerText = result.winner_text
-    && !changedDetail(winner.text, result.winner_text, "rule")
-    ? result.winner_text
-    : winner.text;
   // Update winner if requested.
   const next: Wording = keepsItsWords ? winner : {
-    text: winnerText,
+    text: result.winner_text ? sameDetails(winner.text, result.winner_text) : winner.text,
     scope: (result.winner_scope as MemoryItem["scope"] | undefined) ?? winner.scope,
     path_scope: result.winner_path_scope !== undefined ? (result.winner_path_scope ?? null) : winner.path_scope,
   };
@@ -254,63 +258,52 @@ export function applyMergeDuplicates(
         updated_at: now,
         last_validated_at: now,
       })
-      .where(eq(memories.id, winnerId))
+      .where(eq(memories.id, winner.id))
       .run();
-    queueMemoryEmbeddingSync(db, winnerId);
+    queueMemoryEmbeddingSync(db, winner.id);
 
-    const after = getMemory(db, winnerId);
+    const after = getMemory(db, winner.id);
     recordAuditWithSnapshot(
       db,
-      winnerId,
+      winner.id,
       "edited",
       actor,
       `merged_winner:${task.id}`,
       winner,
       after ?? null,
     );
-    changed.push(`winner:${winnerId}`);
+    changed.push(`winner:${winner.id}`);
   }
 
   // Reject losers with supersedes=winner.
-  for (const cand of candidates) {
-    if (cand.id === winnerId) continue;
-    const loser = getMemory(db, cand.id);
-    if (!loser) continue;
-    if (loser.status === "rejected") continue;
-    // A UMP source record is never a merge loser: rejecting it would read as
-    // a UMP tombstone and retention would delete the protocol record.
-    if (isUmpSourceRecord(loser)) continue;
-    // Older tasks can still hold pairs the guard now holds apart; such a
-    // loser says something different and stays as it is.
-    if (mergeConflict(winner, loser.text)) continue;
-
+  for (const loser of losers) {
     db.update(memories)
       .set({
         status: "rejected",
-        supersedes: winnerId,
+        supersedes: winner.id,
         dedupe_key: null,
         updated_at: now,
       })
-      .where(eq(memories.id, cand.id))
+      .where(eq(memories.id, loser.id))
       .run();
-    queueMemoryEmbeddingSync(db, cand.id);
+    queueMemoryEmbeddingSync(db, loser.id);
 
-    const afterLoser = getMemory(db, cand.id);
+    const afterLoser = getMemory(db, loser.id);
     recordAuditWithSnapshot(
       db,
-      cand.id,
+      loser.id,
       "rejected",
       actor,
-      `merged_into:${winnerId}:${task.id}`,
+      `merged_into:${winner.id}:${task.id}`,
       loser,
       afterLoser ?? null,
     );
-    changed.push(`loser:${cand.id}`);
+    changed.push(`loser:${loser.id}`);
   }
 
   return {
     audit_entry_id: null,
-    target_id: winnerId,
+    target_id: winner.id,
     changed_fields: changed,
   };
 }

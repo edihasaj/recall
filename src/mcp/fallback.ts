@@ -1,5 +1,6 @@
 import type { RecallDb } from "../db/client.js";
 import { processCorrection } from "../capture/correction.js";
+import type { CaptureReason } from "../capture/outcome.js";
 import { recordFeedback, getMemory, setMemoryNote } from "../models/memory.js";
 import { createActivityEvent } from "../models/activity.js";
 import { endSessionLifecycle } from "../session/lifecycle.js";
@@ -27,6 +28,8 @@ export interface CaptureCorrectionResult {
   pendingTaskId?: string;
   /** Captures skipped because they resembled a human-rejected memory. */
   blockedByRejectedExemplar?: number;
+  /** Why the capture ended the way it did. */
+  reason_code: CaptureReason;
 }
 
 export interface SignalOutcomeInput {
@@ -113,6 +116,7 @@ export async function captureCorrectionFallback(
     session_id: sessionId,
     pendingTaskId,
     blockedByRejectedExemplar,
+    reason_code,
   };
 }
 

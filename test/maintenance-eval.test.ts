@@ -100,6 +100,7 @@ describe("phase 7 — maintenance eval metrics", () => {
       claimTask(db, taskId, "claude-code");
       submitTask(db, taskId, "claude-code", {
         winner_id: w,
+        same_ids: [l],
         winner_text: `winner-${i} merged`,
         winner_scope: "repo",
       });

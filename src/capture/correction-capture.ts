@@ -7,7 +7,7 @@ import { appendEvidence, countDistinctCorrectionSessions, createMemory, getMemor
 import type { CreateMemoryInput } from "../models/memory.js";
 import { normalizeDedupeText } from "../models/dedupe.js";
 import { getRepoQualityProfile, seedCandidateConfidence } from "../repo/quality.js";
-import { redactSensitiveText } from "../security/redaction.js";
+import { redactSensitiveText, withoutSecret } from "../security/redaction.js";
 import type { RecentToolCall } from "../agents/types.js";
 import type { CaptureContext, EvidenceEntry } from "../types.js";
 import { recordAuditWithSnapshot } from "../audit/trail.js";
@@ -16,7 +16,7 @@ import { recordContradiction } from "../contradictions/detector.js";
 import { isAgentAuthoredPrompt } from "./agent-authored.js";
 import { isMachinePrompt, isNonUserCaptureContext } from "./context.js";
 import { decideCaptureScope, inferScope } from "./scope.js";
-import { mergeConflict } from "./merge-guard.js";
+import { repeatConflict } from "./merge-guard.js";
 import { detectCorrections, ensureSentence, isEligibleForOwnCapture, isHighRiskRule, isPromptWorthLLM, truncateOwnCaptureText } from "./correction-detect.js";
 import { findDuplicateMemory, isSimilarToRejectedFragmentSemantic } from "./correction-rejected.js";
 import { skipReason, type CaptureReason } from "./outcome.js";
@@ -181,7 +181,11 @@ export async function processCorrection(
   let blockedByRejectedExemplar = 0;
   let created = 0;
 
-  for (const correction of corrections) {
+  for (const found of corrections) {
+    const kept = withoutSecret(found.text);
+    if (kept !== found.text) unsaved.add("holds_secret");
+    if (kept === null) continue;
+    const correction = { ...found, text: kept };
     // Phase D + D.next: skip captures that closely match something the user
     // previously rejected. Lexical Jaccard is the fast pre-pass; semantic
     // cosine via embeddings catches paraphrases when a provider is configured.
@@ -244,7 +248,7 @@ export async function processCorrection(
     // A similar memory is only a duplicate when the capture restates it. A
     // capture that contradicts it becomes its own memory, and real
     // contradictions are flagged for review.
-    const conflict = duplicate ? mergeConflict(duplicate, correction.text) : null;
+    const conflict = duplicate ? repeatConflict(duplicate, correction.text) : null;
 
     if (duplicate && !conflict) {
       const before = getMemory(db, duplicate.id);
@@ -330,7 +334,7 @@ export async function processCorrection(
     ids.push(id);
   }
 
-  const nothingSaved = blockedByRejectedExemplar > 0 ? "similar_to_rejected" : "session_only";
+  const nothingSaved = (["similar_to_rejected", "session_only"] as const).find((code) => unsaved.has(code)) ?? "holds_secret";
   const reason_code = created > 0 ? "stored" : ids.length > 0 ? "repeated" : nothingSaved;
   unsaved.delete(reason_code);
   return {

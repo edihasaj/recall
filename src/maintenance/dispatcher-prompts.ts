@@ -207,7 +207,9 @@ function buildMergeDuplicatesPrompt(task: MaintenanceTask): Prompt {
   };
   const system = [
     "You pick the best memory among near-duplicates in a coding-agent memory store.",
-    "Choose the single winning id. You may also rewrite the winner's text for clarity, and tighten its scope if evidence supports it.",
+    "Choose the single winning id, and list in same_ids the other ones that say the same thing as the winner. Only those give way to it, and every other one is kept.",
+    "One does not say the same thing when a name, number, day, time, place, tool, reason or direction in it is another one, or when one forbids what the other allows. When none says the same, same_ids is empty.",
+    "You may also rewrite the winner's text for clarity, and tighten its scope if evidence supports it.",
     JSON_ONLY,
   ].join(" ");
   const user = [
@@ -215,7 +217,7 @@ function buildMergeDuplicatesPrompt(task: MaintenanceTask): Prompt {
     `Cluster:`,
     JSON.stringify(payload.candidates ?? [], null, 2),
     "",
-    'Return JSON: {"winner_id": uuid, "winner_text"?: string, "winner_scope"?: "session"|"path"|"repo"|"team", "winner_path_scope"?: string|null, "rationale"?: string}',
+    'Return JSON: {"winner_id": uuid, "same_ids": [uuid], "winner_text"?: string, "winner_scope"?: "session"|"path"|"repo"|"team", "winner_path_scope"?: string|null, "rationale"?: string}',
   ].join("\n");
   return { system, user };
 }

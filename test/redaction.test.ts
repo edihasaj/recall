@@ -98,11 +98,13 @@ describe("withoutSecret", () => {
   it("drops a sentence that says nothing without its password", () => {
     expect(withoutSecret("The staging password is Tr0ub4dor-Q8x.")).toBeNull();
     expect(withoutSecret("The staging password is [REDACTED].")).toBeNull();
+    expect(withoutSecret("Log in with a key, e.g. sk-abcdefghijklmnop1234.")).toBeNull();
   });
 
   it("keeps an address without the password in it, and everything harmless", () => {
     expect(withoutSecret("The tests use postgres://app:s3cr3t@localhost:5433/test.")).toBe("The tests use postgres://app:[REDACTED]@localhost:5433/test.");
     expect(withoutSecret("Always use pnpm, never npm.")).toBe("Always use pnpm, never npm.");
+    expect(withoutSecret("The staging password is Tr0ub4dor-Q8x. Mira owns the server.\nAsk her!")).toBe("Mira owns the server. Ask her!");
   });
 });
 

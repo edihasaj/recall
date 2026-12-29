@@ -9,6 +9,7 @@ import {
 import { recordAudit } from "../../audit/trail.js";
 import { compileContext, compileContextHybrid } from "../../compiler/context.js";
 import { processReviewFeedback } from "../../capture/correction.js";
+import { CAPTURE_REASONS } from "../../capture/outcome.js";
 import { ensureRepoBootstrapped } from "../../repo/discovery.js";
 import { createActivityEvent } from "../../models/activity.js";
 import { captureCorrectionFallback } from "../fallback.js";
@@ -295,7 +296,9 @@ export function registerMemoryTools({ db, tool, mcpSource }: ToolContext): void 
           content: [
             {
               type: "text" as const,
-              text: "No correction pattern detected. Use this when the user is explicitly correcting prior behavior or stating a durable repo rule.",
+              text: result.reason_code === "holds_secret"
+                ? `${CAPTURE_REASONS.holds_secret} Capture the rule without it.`
+                : "No correction pattern detected. Use this when the user is explicitly correcting prior behavior or stating a durable repo rule.",
             },
           ],
         };

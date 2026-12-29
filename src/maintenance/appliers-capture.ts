@@ -15,7 +15,7 @@ import {
 import { recordAuditWithSnapshot } from "../audit/trail.js";
 import { applySupersession } from "../contradictions/supersession.js";
 import { recordContradiction } from "../contradictions/detector.js";
-import { mergeConflict } from "../capture/merge-guard.js";
+import { mergeConflict, repeatConflict } from "../capture/merge-guard.js";
 import type { CaptureContext, EvidenceEntry, MaintenanceTask, MemoryType } from "../types.js";
 import type { RecentToolCall } from "../agents/types.js";
 import { isHighRiskRule } from "../capture/correction.js";
@@ -130,10 +130,12 @@ export function applyExtractRulesFromPrompt(
         ? { scope_unresolved: true, scope_reason: decision.scope_unresolved }
         : {}),
     };
-    const duplicate = findSimilar(db, ruleRepo, rule);
+    const isRisky = rule.is_destructive_risky || isHighRiskRule(rule.text);
+    const duplicate = findSimilar(db, ruleRepo, rule, isRisky);
     // Similar is not the same: a rule that contradicts its match is a new
-    // memory, and the contradiction is flagged rather than reinforced.
-    const conflict = duplicate ? mergeConflict(duplicate, rule.text) : null;
+    // memory, and the contradiction is flagged rather than reinforced. Two that
+    // destroy something wait for a yes anyway, so one of nearly the same is enough.
+    const conflict = duplicate ? (isRisky ? mergeConflict : repeatConflict)(duplicate, rule.text) : null;
     if (duplicate && !conflict) {
       const before = getMemory(db, duplicate.id);
       if (note && !before?.note) setMemoryNote(db, duplicate.id, note);
@@ -218,7 +220,7 @@ export function applyExtractRulesFromPrompt(
     // High-risk rules never auto-promote, even if LLM gives high confidence.
     // All first captures remain candidates; this branch documents the stricter
     // explicit-confirm requirement for high-risk rules.
-    if (rule.is_destructive_risky || isHighRiskRule(rule.text)) {
+    if (isRisky) {
       // No-op; candidate stays candidate until explicit confirm.
     }
   }
@@ -258,14 +260,14 @@ function findSimilar(
   db: RecallDb,
   repo: string | null,
   rule: ExtractedRule,
+  isRisky: boolean,
 ): ReturnType<typeof getMemory> | undefined {
   // No-repo (global-scope) rules dedup against the other no-repo memories.
   // Bailing out here let every paraphrase of a global rule pile up as a new
   // candidate the user had to reject again.
-  const ruleIsHighRisk = rule.is_destructive_risky || isHighRiskRule(rule.text);
   const candidates = queryMemories(db, {
     repo: repo ?? undefined,
-    ...(ruleIsHighRisk ? {} : { type: rule.type as MemoryType }),
+    ...(isRisky ? {} : { type: rule.type as MemoryType }),
   })
     .filter((memory) => (repo ? true : memory.repo == null))
     .filter((memory) => memory.status !== "rejected")
@@ -275,7 +277,7 @@ function findSimilar(
   const normalized = rule.text.toLowerCase().trim();
   return candidates.find((memory) => {
     if (memory.text.toLowerCase().trim() === normalized) return true;
-    if (ruleIsHighRisk && isHighRiskRule(memory.text)) {
+    if (isRisky && isHighRiskRule(memory.text)) {
       return containmentOverlap(memory.text, rule.text) >= 0.65;
     }
     return jaccard(memory.text, rule.text) >= 0.85;

@@ -226,18 +226,12 @@ export async function produceMergeDuplicateTasks(
       .where(inArray(memories.id, peers.map((p) => p.id)))
       .all()
       .filter((row) => !isUmpSourceCaptureContext(row.capture_context))
-      // A peer the guard holds apart from the anchor says something
-      // different; it never joins the anchor's cluster.
+      // What is plainly different needs no question.
       .filter((row) => !mergeConflict(mem as unknown as MemoryItem, row.text));
     if (peerRows.length === 0) continue;
 
+    // Whoever of them comes first asks for all, and then they count as seen.
     const cluster = [mem.id, ...peerRows.map((r) => r.id)].sort();
-    // Dedupe symmetric clusters: only act from the anchor.
-    if (cluster[0] !== mem.id) {
-      for (const id of cluster) visited.add(id);
-      continue;
-    }
-
     const clusterRows = db.select().from(memories)
       .where(inArray(memories.id, cluster))
       .all();
@@ -252,7 +246,8 @@ export async function produceMergeDuplicateTasks(
 
     const id = insertTaskIdempotent(db, {
       kind: "merge_duplicates",
-      target: cluster[0],
+      // All of them, so that a new one that says the same is a new question. Some may have been kept apart before.
+      target: cluster.join(","),
       repo: mem.repo,
       payload: {
         repo: mem.repo,

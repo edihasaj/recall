@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { eq } from "drizzle-orm";
 import { recordAudit } from "../src/audit/trail.js";
 import { processCorrection } from "../src/capture/correction-capture.js";
+import { processReviewFeedback } from "../src/capture/correction-review.js";
 import { captureStories } from "../src/capture/explain.js";
 import { initStandaloneDb, type RecallDb } from "../src/db/client.js";
 import { activityEvents, memories, memoryMaintenanceTasks } from "../src/db/schema.js";
@@ -68,6 +69,20 @@ describe("what became of a sentence", () => {
     await say(db, text);
     expect(captureStories(db, { text })).toMatchObject([{ reason, text, repo, memories: [] }]);
     expect(queryMemories(db, {})).toHaveLength(0);
+  });
+
+  it("keeps no rule with a password in it, and says so", async () => {
+    const db = freshDb();
+    await say(db, "always use the password sommer24 on staging. Always use pnpm there.");
+    const [story] = captureStories(db);
+    expect(story).toMatchObject({ reason: "stored", text: "always use the password [REDACTED] on staging. Always use pnpm there." });
+    expect(story!.memories.map(({ text }) => text)).toEqual(["Always use pnpm there."]);
+    expect(story!.explanation).toContain("It is about a password or key, and Recall keeps none.");
+
+    await say(db, "always use the password sommer24 on staging", "s2");
+    expect(captureStories(db)[0]).toMatchObject({ reason: "holds_secret", memories: [] });
+    expect(await processReviewFeedback(db, "Always log in with the password sommer24.", { sessionId: "s3", repo })).toEqual([]);
+    expect(await processReviewFeedback(db, "the password sommer24 stands in the code", { sessionId: "s3", repo })).toEqual([]);
   });
 
   it("says that an automated prompt teaches nothing", async () => {

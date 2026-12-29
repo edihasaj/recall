@@ -17,6 +17,7 @@ export const CAPTURE_REASONS = {
   pasted_text: "Not saved. It looks like pasted output.",
   no_rule_signal: "Not saved. Nothing in the wording marks a lasting rule.",
   low_quality: "Not saved. It looked like a rule, but it was too unclear to keep.",
+  holds_secret: "Not saved. It is about a password or key, and Recall keeps none.",
   session_only: "Not saved. It was meant for that session only.",
   similar_to_rejected: "Not saved. It is too close to something you rejected.",
   queued: "Handed to a model, which decides whether to save it.",

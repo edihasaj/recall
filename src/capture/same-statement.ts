@@ -1,142 +1,172 @@
 import type { MemoryType } from "../types.js";
 
-// A near-duplicate that swaps one name, number or date says something
-// different. This finds the first such detail, or null when the two
-// texts say the same thing.
+// Two sentences that look alike can still say something different: one name, number or tool is another one. Here is
+// what tells them apart without a model. It rather keeps two entries than lose what the user said last.
 
-const LETTER = /^[\p{L}\p{M}]$/u;
-const UPPER = /^[\p{Lu}]$/u;
+const list = (...words: string[]): ReadonlySet<string> => new Set(words.join(" ").split(" "));
 
-interface Token {
-  kind: "word" | "number";
+/** They carry no fact of their own. "Always" is one: "use pnpm" is meant to last as well. */
+const FILLERS = list(
+  "a an the this that these those it its is are was were be been being am has have had do does did",
+  "i me my we us our you your they them their of in on at with for and as so also just there here now currently",
+  "always please must should shall will would can could may might need needs sure make note remember",
+);
+/** What stands right behind these belongs to them, wherever they stand in the sentence. */
+const RELATIONS = list("not from to before after over under than into by until without except behind of in on at with for");
+/** Without one of these a sentence says something else. */
+const LIMITS = list("not only without except until unless");
+/** Other words for the same. */
+const SAME: Readonly<Record<string, string>> = {
+  never: "not", no: "not", nor: "not", dont: "not", cannot: "not", cant: "not", off: "not", out: "not",
+  prefer: "use", choose: "use", repository: "repo", repositories: "repo", repos: "repo", directory: "folder",
+};
+const NUMBERS: Readonly<Record<string, number>> = Object.fromEntries([
+  ..."zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen"
+    .split(" ").map((word, value) => [word, value]),
+  ..."twenty thirty forty fifty sixty seventy eighty ninety".split(" ").map((word, index) => [word, (index + 2) * 10]),
+]);
+const SCALES: Readonly<Record<string, number>> = { hundred: 100, thousand: 1000 };
+
+interface Word {
   raw: string;
-  /** Numbers lose grouping commas; words are lower-cased. */
   key: string;
-  /** A name-like word needs a capital that is not just sentence case. */
+  isNumber: boolean;
+  /** A capital that is not just the beginning of a sentence. */
   isName: boolean;
 }
 
-const STOPWORDS = new Set([
-  "a", "an", "the", "is", "are", "was", "were", "be", "been", "has", "have",
-  "had", "of", "to", "in", "on", "at", "by", "for", "from", "with", "and",
-  "that", "this", "it", "its", "as", "now", "currently", "also", "s",
-]);
+const WORD = /\p{Nd}+(?:[.,:]\p{Nd}+)*|\p{L}[\p{L}\p{M}]*(?:['’]\p{L}+)?/gu;
 
-function isDigit(char: string): boolean {
-  return char >= "0" && char <= "9";
-}
-
-const SENTENCE_END = new Set([".", "!", "?", ":", ";", "\n", "\r"]);
-// Between a sentence end and its first word, these do not end the sentence.
-const KEEP_SENTENCE_START = new Set([
-  " ", "\t", "\v", "\f", "'", '"', "`", "‘", "’", "“", "”",
-  "(", ")", "[", "]", "{", "}", "<", ">", "*", "-",
-]);
-
-function tokenize(text: string): Token[] {
-  const tokens: Token[] = [];
-  let atSentenceStart = true;
-  let i = 0;
-  while (i < text.length) {
-    const char = String.fromCodePoint(text.codePointAt(i)!);
-    if (isDigit(char)) {
-      let raw = char;
-      i += char.length;
-      while (i < text.length && isDigit(text[i])) {
-        raw += text[i];
-        i += 1;
-      }
-      // Keep separators only when a digit follows, so 2.1.0 and 10:30 stay
-      // one number while a trailing dot ends it.
-      while (i < text.length && (text[i] === "." || text[i] === "," || text[i] === ":")) {
-        const next = i + 1 < text.length ? text[i + 1] : "";
-        if (!isDigit(next)) break;
-        raw += text[i] + next;
-        i += 2;
-        while (i < text.length && isDigit(text[i])) {
-          raw += text[i];
-          i += 1;
-        }
-      }
-      tokens.push({ kind: "number", raw, key: raw.replace(/,/g, ""), isName: false });
-      atSentenceStart = false;
+function wordsOf(text: string): Word[] {
+  const words: Word[] = [];
+  let end = 0;
+  for (const { 0: raw, index } of text.matchAll(WORD)) {
+    const isFirst = end === 0 || /[.!?:;\n\r]/.test(text.slice(end, index));
+    end = index + raw.length;
+    if (/^\p{Nd}/u.test(raw)) {
+      words.push({ raw, key: /^\d{1,3}(?:,\d{3})+$/.test(raw) ? raw.replaceAll(",", "") : raw, isNumber: true, isName: false });
       continue;
     }
-    if (LETTER.test(char)) {
-      let raw = char;
-      let hasUpper = UPPER.test(char);
-      let upperAfterFirst = false;
-      let firstUpper = hasUpper;
-      i += char.length;
-      while (i < text.length) {
-        const next = String.fromCodePoint(text.codePointAt(i)!);
-        if (!LETTER.test(next)) break;
-        if (UPPER.test(next)) {
-          hasUpper = true;
-          upperAfterFirst = true;
-        }
-        raw += next;
-        i += next.length;
-      }
-      // "Always" at a sentence start is just sentence case, not a name.
-      const sentenceCaseOnly = atSentenceStart && firstUpper && !upperAfterFirst;
-      tokens.push({ kind: "word", raw, key: raw.toLowerCase(), isName: hasUpper && !sentenceCaseOnly });
-      atSentenceStart = false;
+    const plain = raw.toLowerCase().replaceAll("’", "'");
+    // "can't" and "won't" forbid, "Mira's" is Mira.
+    const key = plain.endsWith("n't") ? "not" : plain.replace(/'\p{L}+$/u, "");
+    const last = words.at(-1);
+    // "9am" and "9 am" are one number, and "9 pm" is another one.
+    if (last?.isNumber && (key === "am" || key === "pm")) words[words.length - 1] = { ...last, raw: `${last.raw} ${raw}`, key: last.key + key };
+    else words.push({ raw, key, isNumber: false, isName: /\p{Lu}/u.test(isFirst ? raw.slice(1) : raw) });
+  }
+  return withNumbers(words);
+}
+
+/** "forty-five" and "eight hundred" in digits. "One" on its own is mostly no number: "the one on the left". */
+function withNumbers(words: Word[]): Word[] {
+  const out: Word[] = [];
+  const read = (table: Readonly<Record<string, number>>, at: number): number | undefined =>
+    (words[at] && Object.hasOwn(table, words[at].key) ? table[words[at].key] : undefined);
+  for (let at = 0; at < words.length;) {
+    const first = at;
+    let part = read(NUMBERS, at);
+    if (part === undefined ? read(SCALES, at) === undefined : part === 1 && read(SCALES, at + 1) === undefined) {
+      out.push(words[at++]!);
       continue;
     }
-    if (SENTENCE_END.has(char)) atSentenceStart = true;
-    else if (!KEEP_SENTENCE_START.has(char)) atSentenceStart = false;
-    i += char.length;
+    // "A hundred" is one of them.
+    if (part === undefined) part = 1;
+    else at += 1;
+    let sum = 0;
+    for (; at < words.length; at++) {
+      const scale = read(SCALES, at);
+      const value = read(NUMBERS, at);
+      if (scale === 1000) [sum, part] = [sum + part * scale, 0];
+      else if (scale) part *= scale;
+      else if (value !== undefined && ((value < 10 && part >= 20 && part % 10 === 0) || (part >= 100 && part % 100 === 0) || (sum > 0 && part === 0))) part += value;
+      else if (words[at]!.key !== "and" || sum + part < 100 || read(NUMBERS, at + 1) === undefined) break;
+    }
+    out.push({ raw: words.slice(first, at).map(({ raw }) => raw).join(" "), key: String(sum + part), isNumber: true, isName: false });
   }
-  return tokens;
+  return out;
 }
 
-function firstMissing(before: Token[], next: Token[], keep: (token: Token) => boolean): string | null {
-  const nextKeys = new Set(next.filter(keep).map((token) => token.key));
-  const beforeTokens = before.filter(keep);
-  for (const token of beforeTokens) {
-    if (!nextKeys.has(token.key)) return token.raw;
+/** "Tests", "testing" and "tested" are one word here. */
+function stem(key: string): string {
+  let word = key;
+  for (let next = word; ; word = next) {
+    next = word.replace(/(?:ing|ed|es|ly|s|e)$/, "");
+    if (next === word || next.length < 2) return word.replace(/([^aeiou])\1$/, "$1");
   }
-  const beforeKeys = new Set(beforeTokens.map((token) => token.key));
-  for (const token of next.filter(keep)) {
-    if (!beforeKeys.has(token.key)) return token.raw;
-  }
-  return null;
 }
 
-export function changedDetail(before: string, next: string, type: MemoryType): string | null {
-  const beforeTokens = tokenize(before);
-  const nextTokens = tokenize(next);
+function plainKey({ key, isNumber }: Word): string {
+  if (Object.hasOwn(SAME, key)) return SAME[key]!;
+  return isNumber || RELATIONS.has(key) || LIMITS.has(key) ? key : stem(key);
+}
 
-  const numberChange = firstMissing(
-    beforeTokens, nextTokens, (token) => token.kind === "number",
-  );
-  if (numberChange !== null) return numberChange;
+function contentOf(words: Word[]): Word[] {
+  return words.filter(({ key, isName }) => isName || !FILLERS.has(key)).map((word) => ({ ...word, key: plainKey(word) }));
+}
 
-  // A name is changed only when the other text does not hold the word at
-  // all, even where sentence case would hide it.
-  const allWords = (tokens: Token[]) => new Set(tokens.filter((t) => t.kind === "word").map((t) => t.key));
-  const nextWords = allWords(nextTokens);
-  const beforeWords = allWords(beforeTokens);
-  const nameChange = beforeTokens.find((t) => t.kind === "word" && t.isName && !nextWords.has(t.key))?.raw
-    ?? nextTokens.find((t) => t.kind === "word" && t.isName && !beforeWords.has(t.key))?.raw
-    ?? null;
-  if (nameChange !== null) return nameChange;
+/** The first of these that the others do not have. */
+function missingIn(others: Word[], words: Word[]): Word | undefined {
+  const keys = new Set(others.map(({ key }) => key));
+  return words.find(({ key }) => !keys.has(key));
+}
 
-  if (type !== "decision") return null;
+/** A number that only one of the two has, or a name that is gone from the second one. */
+export function lostDetail(before: string, next: string): string | null {
+  const [a, b] = [wordsOf(before), wordsOf(next)];
+  const numbers = (words: Word[]) => words.filter(({ isNumber }) => isNumber);
+  // Where a sentence begins with it, its capital does not show that it is a name. So any word will do there.
+  const names = a.filter(({ isName }) => isName);
+  return (missingIn(numbers(b), numbers(a)) ?? missingIn(numbers(a), numbers(b)) ?? missingIn(b, names))?.raw ?? null;
+}
 
-  // Decisions keep word order: who reports to whom matters. Small words
-  // carry no fact, so moving "now" around does not change the decision.
-  const content = (tokens: Token[]) =>
-    tokens.filter((token) => token.kind === "number" || !STOPWORDS.has(token.key));
-  const beforeContent = content(beforeTokens);
-  const nextContent = content(nextTokens);
-  const length = Math.max(beforeContent.length, nextContent.length);
-  for (let index = 0; index < length; index += 1) {
-    const beforeToken = beforeContent[index];
-    const nextToken = nextContent[index];
-    if (beforeToken?.key === nextToken?.key) continue;
-    return nextToken?.raw ?? beforeToken!.raw;
+/** A number or a name that only one of the two has. That is plain enough to overrule a model. */
+export function changedDetail(before: string, next: string): string | null {
+  return lostDetail(next, before) ?? lostDetail(before, next);
+}
+
+/**
+ * The word that makes the next sentence another statement, or null when it only says the same again. A rule is another
+ * one when it has a new word, or the same words the other way round. A fact has to have the same words in the same
+ * order, because "Drita replaced Arben" is not "Arben replaced Drita".
+ */
+export function changedWord(before: string, next: string, type: MemoryType): string | null {
+  const detail = changedDetail(before, next);
+  if (detail !== null) return detail;
+  const [a, b] = [wordsOf(before), wordsOf(next)];
+  const [had, has] = [contentOf(a), contentOf(b)];
+  if (type === "decision") {
+    for (let index = 0; index < Math.max(had.length, has.length); index += 1) {
+      if (had[index]?.key !== has[index]?.key) return (has[index] ?? had[index])!.raw;
+    }
+    return null;
   }
-  return null;
+  return (missingIn(had, has) ?? missingIn(has, had.filter(({ key }) => LIMITS.has(key))) ?? turnedRound(a, b))?.raw ?? null;
+}
+
+/** "Use A instead of B" and "use B instead of A", "A depends on B" and "B depends on A". */
+function turnedRound(a: Word[], b: Word[]): Word | undefined {
+  const [first, second] = [behindRelations(a), behindRelations(b)];
+  for (const [relation, words] of second) {
+    const before = first.get(relation) ?? [];
+    const [few, many] = words.length < before.length ? [words, before] : [before, words];
+    // "In the billing database" and "in the database for billing" may be the same, "the old server" and "the new server" not.
+    if (few.length > 0 && missingIn(many, few)) return words[0];
+  }
+  return undefined;
+}
+
+/** The one or two words behind each of them. "On 5 March" and "on March 5" have the same ones. */
+function behindRelations(words: Word[]): Map<string, Word[]> {
+  const found = new Map<string, Word[]>();
+  let current: Word[] = [];
+  for (const word of words) {
+    const key = plainKey(word);
+    if (RELATIONS.has(key)) {
+      current = [];
+      // Twice in one sentence, nobody can say which one is meant.
+      found.set(key, found.has(key) ? [] : current);
+    } else if (current.length < 2 && (word.isName || !FILLERS.has(word.key))) current.push({ ...word, key });
+  }
+  return found;
 }

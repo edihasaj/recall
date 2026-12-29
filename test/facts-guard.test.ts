@@ -5,10 +5,10 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { eq } from "drizzle-orm";
 import { initStandaloneDb } from "../src/db/client.js";
-import { memories } from "../src/db/schema.js";
-import { createMemory, getMemory, queryMemories } from "../src/models/memory.js";
+import { memories, memoryMaintenanceTasks } from "../src/db/schema.js";
+import { confirmMemory, createMemory, getMemory, queryMemories, rejectMemory } from "../src/models/memory.js";
 import { applyExtractRulesFromPrompt } from "../src/maintenance/appliers.js";
-import { applyMergeDuplicates } from "../src/maintenance/appliers-memory.js";
+import { applyMergeDuplicates, applyRefineCandidate, applyVerifyCapture } from "../src/maintenance/appliers-memory.js";
 import { produceMergeDuplicateTasks, produceRefineCandidateTasks } from "../src/maintenance/task-producers.js";
 import { listTasks } from "../src/maintenance/task-queue.js";
 import { DEFAULT_ENQUEUE_CONFIG } from "../src/maintenance/task-queue.js";
@@ -73,6 +73,19 @@ describe("capture keeps a changed detail as its own memory", () => {
     });
   }
 
+  it("keeps a rule about another tool, and counts the same rule in other words", () => {
+    const db = freshDb();
+    const say = (sessionId: string, text: string) => applyExtractRulesFromPrompt(db, extractTask(sessionId), {
+      rules: [{ text, type: "rule", scope: "repo", confidence: 0.9, durability: "durable" }],
+    });
+    say("s1", "Use pytest for all unit tests in the billing service and keep them next to the code they test");
+    say("s2", "Use unittest for all unit tests in the billing service and keep them next to the code they test");
+    say("s3", "Always use pytest for all unit tests in the billing service and keep them next to the code they test");
+    expect(queryMemories(db, { repo: "test/repo" }).map(({ text, repetition_count }) => [text.split(" ")[1], repetition_count]))
+      .toEqual(expect.arrayContaining([["pytest", 1], ["unittest", 0]]));
+    expect(queryMemories(db, { repo: "test/repo" })).toHaveLength(2);
+  });
+
   it("counts the same fact word for word in a second session as one repetition", () => {
     const db = freshDb();
     const text = "The billing database at Acme is led by Arben this quarter and next";
@@ -113,7 +126,7 @@ describe("merge step", () => {
     applyMergeDuplicates(db, mergeTask([
       { id: winner, text: "The service accepts 100 requests per minute from the client" },
       { id: loser, text: "The service accepts 200 requests per minute from the client" },
-    ]), { winner_id: winner });
+    ]), { winner_id: winner, same_ids: [loser] });
     expect(getMemory(db, loser)?.status).not.toBe("rejected");
     expect(getMemory(db, winner)?.text).toBe("The service accepts 100 requests per minute from the client");
   });
@@ -127,10 +140,58 @@ describe("merge step", () => {
       { id: loser, text: "The service accepts 100 requests per minute from the client" },
     ]), {
       winner_id: winner,
+      same_ids: [loser],
       winner_text: "The service accepts requests per minute from the client",
     });
     expect(getMemory(db, winner)?.text).toBe("The service accepts 100 requests per minute from the client");
     expect(getMemory(db, loser)?.status).toBe("rejected");
+  });
+
+  it("merges what the model calls the same and keeps the others", () => {
+    const db = freshDb();
+    const [winner, same, other] = ["Staging runs on the old box", "The old box is where staging runs", "Staging runs on the new box"]
+      .map((text) => ordinary(db, text)) as [string, string, string];
+    const task = mergeTask([winner, same, other].map((id) => ({ id, text: "" })));
+    applyMergeDuplicates(db, task, { winner_id: winner, same_ids: [] });
+    expect([same, other].map((id) => getMemory(db, id)!.status)).not.toContain("rejected");
+    applyMergeDuplicates(db, task, { winner_id: winner, same_ids: [same] });
+    expect([winner, same, other].map((id) => getMemory(db, id)!.status === "rejected")).toEqual([false, true, false]);
+  });
+
+  it("does not let something said once take the place of what the user confirmed", () => {
+    const db = freshDb();
+    const confirmed = ordinary(db, "Use pnpm for installs");
+    confirmMemory(db, confirmed);
+    const once = ordinary(db, "Use pnpm for every install");
+    const task = mergeTask([confirmed, once].map((id) => ({ id, text: "" })));
+    applyMergeDuplicates(db, task, { winner_id: once, same_ids: [confirmed], winner_text: "Use pnpm for all installs" });
+    expect(getMemory(db, confirmed)).toMatchObject({ status: "active", text: "Use pnpm for installs" });
+    expect(getMemory(db, once)!.status).toBe("rejected");
+  });
+
+  it("merges nothing into one that the user has rejected meanwhile", () => {
+    const db = freshDb();
+    const [gone, first, second] = ["Use pnpm for installs", "Use pnpm for every install", "Install with pnpm"].map((text) => ordinary(db, text)) as [string, string, string];
+    rejectMemory(db, gone);
+    applyMergeDuplicates(db, mergeTask([gone, first, second].map((id) => ({ id, text: "" }))), { winner_id: gone, same_ids: [first, second] });
+    expect([gone, first, second].map((id) => getMemory(db, id)!.status === "rejected")).toEqual([true, false, true]);
+  });
+
+  it("asks again when another one has joined, and not before", async () => {
+    const db = freshDb();
+    const texts = ["Use pnpm for installs", "Use pnpm for every install", "Install with pnpm"];
+    const ids = texts.slice(0, 2).map((text) => ordinary(db, text));
+    const embeddings = await import("../src/embeddings/embeddings.js");
+    vi.spyOn(embeddings, "loadEmbeddingConfigFromEnv").mockReturnValue({
+      provider: "nomic", model: "test-model", dimensions: 3, version: "test-v1", similarity_threshold: 0.9,
+    });
+    vi.spyOn(embeddings, "findSemanticDuplicates").mockImplementation(async () => ids.map((id, index) => ({ id, text: texts[index]!, similarity: 0.97 })));
+    const ask = () => produceMergeDuplicateTasks(db, { merge_similarity_threshold: 0.9 });
+    await expect(ask()).resolves.toBe(1);
+    db.update(memoryMaintenanceTasks).set({ status: "completed" }).run();
+    await expect(ask()).resolves.toBe(0);
+    ids.push(ordinary(db, texts[2]!));
+    await expect(ask()).resolves.toBe(1);
   });
 
   it("still merges a plain duplicate", () => {
@@ -140,7 +201,7 @@ describe("merge step", () => {
     applyMergeDuplicates(db, mergeTask([
       { id: winner, text: "Use pnpm for package installs" },
       { id: loser, text: "Use pnpm for package installs" },
-    ]), { winner_id: winner });
+    ]), { winner_id: winner, same_ids: [loser] });
     expect(getMemory(db, loser)?.status).toBe("rejected");
     expect(getMemory(db, winner)?.status).not.toBe("rejected");
   });
@@ -190,6 +251,28 @@ describe("merge step", () => {
 });
 
 describe("refine step", () => {
+  const about = (kind: MaintenanceTask["kind"], memory_id: string): MaintenanceTask => ({ ...mergeTask([{ id: memory_id, text: "" }]), kind, payload: { memory_id } });
+
+  it("does not throw out what the user confirmed", () => {
+    const db = freshDb();
+    const [confirmed, once] = [ordinary(db, "Use pnpm for installs"), ordinary(db, "Use pnpm, thing, installs")] as [string, string];
+    confirmMemory(db, confirmed);
+    for (const id of [confirmed, once]) applyRefineCandidate(db, about("refine_candidate", id), { refined_text: "x", scope: "repo", verdict: "reject" });
+    expect(getMemory(db, confirmed)!.status).toBe("active");
+    expect(getMemory(db, once)!.status).toBe("rejected");
+  });
+
+  it("takes better words, but not when a name is gone or a number is another one", () => {
+    const db = freshDb();
+    const said = "um ask Drita before you touch the 3 billing tables";
+    const [fine, noName, otherNumber] = [said, said, said].map((text) => ordinary(db, text)) as [string, string, string];
+    const reword = (id: string, refined_text: string) => applyRefineCandidate(db, about("refine_candidate", id), { refined_text, scope: "repo" });
+    reword(fine, "Ask Drita before touching the 3 billing tables in Postgres.");
+    reword(noName, "Ask before touching the 3 billing tables.");
+    applyVerifyCapture(db, about("verify_capture", otherNumber), { verdict: "rewrite", cleaned_text: "Ask Drita before touching the 4 billing tables." });
+    expect([fine, noName, otherNumber].map((id) => getMemory(db, id)!.text)).toEqual(["Ask Drita before touching the 3 billing tables in Postgres.", said, said]);
+  });
+
   it("makes no task for a repeated decision and still makes one for a repeated rule", () => {
     const db = freshDb();
     const decision = createMemory(db, {
