@@ -155,6 +155,15 @@ export function isConfirmedByUser(memory: MemoryItem): boolean {
     || new Set(own.map(({ session }) => session)).size > 1;
 }
 
+/** When the user last said it or said yes to it, in milliseconds. Of what he never said, when it was saved. */
+export function lastSaidAt(memory: Pick<MemoryItem, "evidence" | "created_at">): number {
+  const times = memory.evidence.flatMap((entry) =>
+    entry.type === "session_correction" && isUserWritten(entry)
+      ? [entry.timestamp, entry.said_again_at ?? ""].map((at) => Date.parse(at)).filter(Number.isFinite)
+      : []);
+  return times.length > 0 ? Math.max(...times) : Date.parse(memory.created_at) || 0;
+}
+
 /** Somebody else changed or sent them, so they are not the user's until he says or confirms them. */
 export function asReports(evidence: readonly EvidenceEntry[]): EvidenceEntry[] {
   return evidence.map((entry) =>
