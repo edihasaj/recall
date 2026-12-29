@@ -144,10 +144,13 @@ describe("buildSessionList selection", () => {
     expect(text.split("\n").filter((one) => one.includes("use tabs"))).toEqual([line("use tabs (only for src/api)"), line("use tabs")]);
   });
 
-  it("shows the same words of two memories as confirmed when one of them is, whichever was there first", () => {
+  // What Recall made active by itself is read first, also when the user said it only once.
+  it.each([["a waiting one", 0.5], ["one that Recall made active", 0.9]])("shows the same words of two memories as confirmed when one of them is, also beside %s", (_, confidence) => {
     const db = freshDb();
-    addCandidate(db, "same words in both", { scope: "global", repo: null });
-    const id = addActive(db, "same words in both");
+    addActive(db, "same words in both", { confidence, evidence: typed(SAID) });
+    const id = createMemory(db, {
+      type: "rule", text: "same words in both", scope: "global", source: "user_correction", confidence: 0.9, evidence: typed(SAID, SAID), dedupe: false,
+    } as never);
     const { text, memory_ids } = buildSessionList(db, { repo: "owner/widget" }).parts[0]!;
     expect(text).toContain(`${SESSION_LIST_CONFIRMED_HEADING}\n${line("same words in both")}`);
     expect(text).not.toContain(SESSION_LIST_WAITING_HEADING);
