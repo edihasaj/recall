@@ -71,6 +71,12 @@ describe("a later line takes an older one back", () => {
     ["Invoices are sent on Monday.", "The invoice is sent on Friday now, no longer on Monday."],
     ["The gym opens on Monday and closes on Friday.", "The gym opens on Sunday now and no longer on Monday, and closes on Friday."],
     ["Do deploys on Monday.", "No longer do deploys on Monday."],
+    ["Karin does the invoices, send her the export.", "Matti does the invoices now, send him the export, no longer Karin."],
+    ["Karin does the invoices.", "Jonas Weber and Priya Nair do the invoices now, no longer Karin."],
+    ["The app is iOS only.", "The app is iOS and Android now, no longer iOS only."],
+    ["The server uses HTTP.", "The server uses HTTPS now, no longer HTTP."],
+    ["The sale ends on the 20th of May.", "The sale ends on the 3rd of June now, no longer on the 20th of May."],
+    [MONDAY, "The gym no longer opens on Monday, it opens on Friday in summer."],
   ])("%s -> %s", (older, newer) => expect(instead(older, newer)).toBe(true));
 
   it.each<[string, string, string]>([
@@ -91,15 +97,31 @@ describe("a later line takes an older one back", () => {
     ["the later one holds for a part of the year", MONDAY, "The gym opens on Friday in summer now, no longer on Monday."],
     ["the later one holds in one case", "Reviews are done by Mira.", "Reviews are done by Ada when it is urgent, no longer by Mira."],
     ["nothing but a little word is over", "Pay by card.", "Pay with a card now, no longer by."],
+    ["the later one holds for a time only", MONDAY, "The gym opens on Friday this week, no longer on Monday."],
+    ["one word more says which of them are meant", "Ask Nora for reviews.", "Ask Pavel for design reviews now, no longer Nora."],
+    ["that word stands first", "Orders are packed by Mira.", "Large orders are packed by Tom now, no longer by Mira."],
+    ["that word stands last", "Mira packs the orders.", "Tom packs the orders abroad now, no longer Mira."],
+    ["that word is also the new value", "Answer customers in English.", "Answer German customers in German now, no longer in English."],
+    ["it is said in another order", "Mira packs the orders.", "Urgent orders are packed by Tom now, no longer Mira."],
+    ["it names what is over without the thing", "Use tabs.", "Go code has spaces in it now, no longer use tabs."],
   ])("but not when %s", (_, older, newer) => expect(instead(older, newer)).toBe(false));
 
   it.each<[string, object, object]>([
     ["the later one holds only for some files", {}, { scope: "path", path_scope: "src/gym" }],
     ["the older one is about some files", { scope: "path", path_scope: "src/gym" }, {}],
     ["the older one is about one project and the later one about all", {}, { scope: "global", repo: null }],
+    ["they are about two projects", {}, { repo: "acme/other" }],
+    ["two owners have a project of that name", { repo: "acme/app" }, { repo: "other/app" }],
   ])("and not when %s", (_, older, newer) => {
     const [a, b] = [said(MONDAY, 9, older), said(FRIDAY, 2, newer)].map((id) => getMemory(db, id)!);
     expect(lastChangeOf(a!, changesAmong([a!, b!]))).toBeNull();
+  });
+
+  it("also when the project was named without its owner once", () => {
+    const [a, b] = [said(MONDAY, 9, { repo: "acme/app" }), said(FRIDAY, 2, { repo: "app" })].map((id) => getMemory(db, id)!);
+    expect(lastChangeOf(a!, changesAmong([a!, b!]))?.id).toBe(b!.id);
+    const c = getMemory(db, said("The gym opens on Sunday now, no longer on Friday.", 1, { repo: "acme/app" }))!;
+    expect(lastChangeOf(b!, changesAmong([b!, c]))?.id).toBe(c.id);
   });
 
   it("but in one project for what holds in all of them", () => {

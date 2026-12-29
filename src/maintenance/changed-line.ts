@@ -32,7 +32,7 @@ const SYSTEM = [
   // Without this, 23 of 40 invented reports of a fault turned the note into its opposite. With it 4 did, and 98 of 100
   // changes were still found.
   "Take care with faults. When a program, a page, a setting, a server or somebody does something else than the note says, and he reports it or wants it repaired, then the note still holds, because it says how it has to be: 'the door sign says 9, fix that' or 'people came in on tuesday, find out why' changes nothing about the gym. It has changed when he himself has done it or wants it otherwise from now on, also when he asks about something else beside it: 'the door sign still says 8, we open at 9 now', 'we moved the gym to the second floor, is that why nobody comes?' Return such a fault under 'faults', with the number of the note and the exact words of the message that report it.",
-  "For each note that is different from now on, return its number, the exact words of the message that say so, and the note as it has to read now: one plain English sentence with the new value, with all else that the note says, and at its end what no longer holds. 'The gym opens on Monday at 8 and has 12 places.' becomes 'The gym opens on Friday at 8 now and has 12 places, no longer on Monday.' When something ends and nothing takes its place, say only that: 'The gym no longer has a sauna.' Write each name as the user wrote it.",
+  "For each note that is different from now on, return its number, the exact words of the message that say so, and the note as it has to read now: one plain English sentence with the new value, with all else that the note says, and at its end what no longer holds. 'The gym opens on Monday at 8 and has 12 places.' becomes 'The gym opens on Friday at 8 now and has 12 places, no longer on Monday.' When only some of the cases are different, the note holds for the others, so say both: 'Classes last an hour, except those for kids, which last 40 minutes now.' When something ends and nothing takes its place, say only that: 'The gym no longer has a sauna.' Write each name as the user wrote it.",
   "Most messages change nothing and report no such fault. When you are not sure, return empty lists.",
   "Respond with a single JSON object matching the required schema, no prose, no markdown fences.",
 ].join(" ");
@@ -134,7 +134,7 @@ export function readAboutLines(task: MaintenanceTask, lines: readonly MemoryItem
       const { type, scope, path_scope, note } = older;
       return [{ older, rule: { text: now, type, scope, path_scope, confidence: 0.8, durability: "durable" as const, durability_evidence: words.slice(0, 500), affects: note } }];
     }),
-    faults: listed(faults).filter(lineOf).map((one) => String(one?.words)),
+    faults: listed(faults).filter(lineOf).map((one) => String(one?.words ?? "")),
   };
 }
 
@@ -148,7 +148,7 @@ function isNewVersionOf(older: MemoryItem, now: string, message: string): boolea
   const known = new Set([...before, ...tellingWords(`${messageBehind(older) ?? ""} ${message}`)]);
   const words = [...tellingWords(now.replace(/\b(?:no longer|now)\b/gi, " "))];
   const others = words.filter((word) => !known.has(word)).length;
-  return (before.size === 0 || words.some((word) => before.has(word))) && others <= Math.max(2, words.length / 3);
+  return (before.size === 0 || words.some((word) => before.has(word))) && others <= Math.max(2, words.length / 2);
 }
 
 const listed = (value: unknown): Array<{ note?: unknown; words?: unknown; now?: unknown } | null> => (Array.isArray(value) ? value : []);

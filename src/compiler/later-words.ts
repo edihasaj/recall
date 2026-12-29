@@ -5,6 +5,7 @@ import type { RecallDb } from "../db/client.js";
 import { memoryEmbeddings } from "../db/schema.js";
 import { deserializeEmbedding } from "../embeddings/embeddings-store.js";
 import { cosineSimilarity } from "../embeddings/embeddings.js";
+import { isSameProject } from "../repo/aliases.js";
 import { textMatchScore } from "../text/match.js";
 import type { EmbeddingConfig, MemoryItem } from "../types.js";
 
@@ -76,11 +77,11 @@ export function saidAfter(
   const found = lines.filter((line) => {
     const at = lastSaidAt(line);
     return known.some(({ memory, said_at }) => said_at < at
-      && (memory.repo === null || line.repo === null || memory.repo === line.repo)
+      && (memory.repo === null || line.repo === null || isSameProject(memory.repo, line.repo))
       && likeness(memory, line, vectors, config) > 0);
   });
   const changes = changesAmong(lines);
-  const last = [...older, ...found].map((line) => lastChangeOf(line, changes.filter(({ memory }) => line.repo === null || memory.repo === line.repo)));
+  const last = [...older, ...found].map((line) => lastChangeOf(line, changes));
   return new Set([...found, ...last].flatMap((line) => (line ? [line.id] : [])));
 }
 

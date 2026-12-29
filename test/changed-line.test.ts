@@ -96,6 +96,7 @@ describe("a message that changes something in passing", () => {
   it.each([
     ["Deploy daily.", "deploy ab jetzt jeden zweiten freitag", "Deploy every second Friday now, no longer daily."],
     ["CI on m4.", "ci: m5 ab jetzt", "CI on m5 now, no longer on m4."],
+    ["The team meets in the small room.", "team meets: ab jetzt im grossen raum im dritten stock", "The team meets in the big room on the third floor now, no longer in the small room."],
     ["The weekly report for the bakery lists sales, returns and staff hours.", "the weekly bakery report: ab jetzt auch wetter, feiertage und lieferanten",
       "The weekly report for the bakery lists sales, returns, staff hours, weather, holidays and suppliers now, no longer only sales, returns and staff hours."],
   ])("takes a new value in other words than his, because he may write in another language: %s", async (older, message, now) => {

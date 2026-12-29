@@ -15,6 +15,12 @@ export function memoryRepoAliases(db: RecallDb, repo: string): string[] {
   return [...new Set([repo, basename, qualified[0]])];
 }
 
+/** "recall" and "acme/recall" are one project, "acme/recall" and "other/recall" are two. */
+export function isSameProject(one: string, other: string): boolean {
+  const [bare, full] = one.length < other.length ? [one, other] : [other, one];
+  return one === other || (!bare.includes("/") && full.endsWith(`/${bare}`));
+}
+
 // Mirrors isWorkspaceRootAlias in maintenance/cleanup.ts. Kept local so this
 // module (imported by the compiler) does not pull in the cleanup tier.
 const WORKSPACE_ROOT_ALIASES = new Set(["Projects"]);
