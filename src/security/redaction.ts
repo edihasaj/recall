@@ -12,8 +12,8 @@ const SECRET_PATTERNS: Array<[RegExp, string]> = [
   [/\b(sk-[A-Za-z0-9_-]{12,})\b/g, "[REDACTED]"],
   [/\b(gh[pousr]_[A-Za-z0-9_]{12,})\b/g, "[REDACTED]"],
   // Whoever knows such an address may post there.
-  [/(\/\/hooks\.slack\.com\/(?:services|workflows|triggers)\/)[^\s"'`<>]+/gi, "$1[REDACTED]"],
-  [/(\bdiscord(?:app)?\.com\/api\/webhooks\/\d+\/)[\w-]+/gi, "$1[REDACTED]"],
+  [/(?<=\/\/hooks\.slack\.com\/(?:services|workflows|triggers)\/)[^\s"'`<>]+/gi, "[REDACTED]"],
+  [/(?<=\bdiscord(?:app)?\.com\/api\/webhooks\/\d+\/)[\w-]+/gi, "[REDACTED]"],
 ];
 
 /** Keys that show by their beginning whose they are. Each is held against one whole word. */

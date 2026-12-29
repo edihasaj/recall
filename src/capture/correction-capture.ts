@@ -181,11 +181,12 @@ export async function processCorrection(
   let blockedByRejectedExemplar = 0;
   let created = 0;
 
-  for (const found of corrections) {
+  const storable = corrections.flatMap((found) => {
     const kept = withoutSecret(found.text);
     if (kept !== found.text) unsaved.add("holds_secret");
-    if (kept === null) continue;
-    const correction = { ...found, text: kept };
+    return kept === null ? [] : [{ ...found, text: kept }];
+  });
+  for (const correction of storable) {
     // Phase D + D.next: skip captures that closely match something the user
     // previously rejected. Lexical Jaccard is the fast pre-pass; semantic
     // cosine via embeddings catches paraphrases when a provider is configured.
