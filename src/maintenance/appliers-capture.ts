@@ -115,7 +115,8 @@ export function applyExtractRulesFromPrompt(
     const evidence: EvidenceEntry = {
       type: "session_correction",
       session: sessionId,
-      timestamp: new Date().toISOString(),
+      // When it was typed. A model can read it hours later, and what was said last holds.
+      timestamp: task.created_at,
       context: payload.raw_prompt ?? "",
       ...(byAgent || payload.reported_by_agent ? { reported_by_agent: true } : {}),
     };
