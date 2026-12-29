@@ -15,6 +15,7 @@ import { recordAuditWithSnapshot } from "../audit/trail.js";
 import { applySupersession } from "../contradictions/supersession.js";
 import { recordContradiction } from "../contradictions/detector.js";
 import { isAgentAuthoredPrompt } from "./agent-authored.js";
+import { whoSaidIt } from "./provenance.js";
 import { isMachinePrompt, isNonUserCaptureContext } from "./context.js";
 import { decideCaptureScope, inferScope } from "./scope.js";
 import { detectCorrections, ensureSentence, isEligibleForOwnCapture, isHighRiskRule, isPromptWorthLLM, truncateOwnCaptureText } from "./correction-detect.js";
@@ -39,6 +40,8 @@ export interface CorrectionContext {
   affects?: string;
   /** An agent or another program says it, not the user himself. */
   reported_by_agent?: boolean;
+  /** It comes from a terminal or an app in which a person types. */
+  typed?: boolean;
 }
 
 export interface ProcessCorrectionResult {
@@ -112,6 +115,7 @@ export async function processCorrection(
       recent_tool_calls: ctx.recent_tool_calls ?? null,
       affects: ctx.affects ?? null,
       reported_by_agent: ctx.reported_by_agent === true,
+      typed: ctx.typed === true,
       // Later another process may see other settings. It must not send this to anybody else.
       ...(selectedProvider === "own" ? { queued_for: "own" as const } : {}),
       ...(onlySecrets && !ctx.force_semantic_capture ? { only_secrets: true } : {}),
@@ -241,7 +245,7 @@ export async function processCorrection(
           session: ctx.sessionId,
           timestamp: new Date().toISOString(),
           context: text,
-          ...(ctx.reported_by_agent ? { reported_by_agent: true } : {}),
+          ...whoSaidIt(ctx),
         };
 
     const closest = await findDuplicateMemory(

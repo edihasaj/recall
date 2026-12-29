@@ -17,7 +17,6 @@ import {
 } from "./task-queue.js";
 import type { EnqueueConfig, EnqueueCounts } from "./task-queue.js";
 import type { MaintenanceTaskKind } from "../types.js";
-
 import { produceMergeDuplicateTasks } from "./merge-producer.js";
 export { produceMergeDuplicateTasks };
 
@@ -41,6 +40,7 @@ export function enqueueExtractRulesFromPrompt(
     recent_tool_calls?: unknown;
     affects?: string | null;
     reported_by_agent?: boolean;
+    typed?: boolean;
     queued_for?: "own";
     /** Nothing in it lasts. It is only asked which words are secrets. */
     only_secrets?: true;
@@ -61,6 +61,7 @@ export function enqueueExtractRulesFromPrompt(
       recent_tool_calls: payload.recent_tool_calls ?? null,
       affects: payload.affects ?? null,
       reported_by_agent: payload.reported_by_agent === true,
+      ...(payload.typed ? { typed: true } : {}),
       ...(payload.queued_for ? { queued_for: payload.queued_for } : {}),
       ...(payload.only_secrets ? { only_secrets: true } : {}),
     },

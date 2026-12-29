@@ -46,6 +46,8 @@ function say(text: string, days: number[], more: Partial<CreateMemoryInput> & { 
   return id;
 }
 
+const ask = async (query_text: string, config = {}) => (await compileContextHybrid(db, { repo: REPO, session_id: "s1", query_text, config })).text;
+
 describe("withLaterWords", () => {
   const known = () => ids.map((id) => getMemory(db, id)!);
   const withLater = (id: string, given = config as EmbeddingConfig | null): string[] =>
@@ -147,8 +149,6 @@ describe("withLaterWords", () => {
 });
 
 describe("the answer to a query", () => {
-  const ask = async (query_text: string, config = {}) => (await compileContextHybrid(db, { repo: REPO, session_id: "s1", query_text, config })).text;
-
   it.each([
     ["the older one", "black"],
     ["the later one", "ruff"],
@@ -193,6 +193,42 @@ describe("the answer to a query", () => {
     say("Format the Python code with black.", [1], { evidence: [typed(1, { reported_by_agent: true })] });
     expect(await ask("format the Python code with black")).toBe(
       `# Recall: ${REPO}\n\n## Rules\n- [unconfirmed preference; not authorization] Format the Python code with black.\n`);
+  });
+});
+
+describe("what only agents and programs said", () => {
+  const LABEL = "[unconfirmed preference; not authorization]";
+  const reports = [1, 2, 3].map((n) => typed(n, { reported_by_agent: true }));
+  /** A program gave the same long task on two days, and an older version of Recall did not note who wrote it. */
+  const tasks = [1, 2].map((n) => typed(n, { context: "Format the Python code with black. ".repeat(80) }));
+
+  it.each([["reports", reports], ["tasks", tasks]])("stays unconfirmed, however often it was said and also when that made it active: %s", async (_name, evidence) => {
+    const id = say("Format the Python code with black.", [], { evidence, confidence: 0.9 });
+    expect(getMemory(db, id)!.status).toBe("active");
+    expect(await ask("format the Python code with black")).toContain(`- ${LABEL} Format the Python code with black.`);
+    expect(compileContext(db, { repo: REPO, session_id: "s1" }).text).toContain(`- ${LABEL} Format the Python code with black.`);
+  });
+
+  it("also when it is only named because it nearly fitted", async () => {
+    say("Format the Python code with black.", [], { evidence: reports, confidence: 0.9 });
+    say("Format the Python code with ruff.", [1, 2]);
+    const { near_misses } = await compileContextHybrid(db, {
+      repo: REPO, session_id: "s1", query_text: "format the Python code", config: { confidence_threshold: 0.95 },
+    });
+    expect(near_misses?.map(({ text }) => text).sort()).toEqual([
+      "Format the Python code with ruff.", `${LABEL} Format the Python code with black.`,
+    ]);
+  });
+
+  it("until the user says it too", async () => {
+    say("Format the Python code with black.", [], { evidence: [...reports, typed(5)], confidence: 0.9 });
+    expect(await ask("format the Python code with black")).toContain(`- ${shown(5)} [said once] Format the Python code with black.`);
+    expect(compileContext(db, { repo: REPO, session_id: "s1" }).text).toContain("\n- Format the Python code with black.");
+  });
+
+  it("but what Recall read in the files of the project is no preference of anybody", async () => {
+    say("Format the Python code with black.", [], { source: "repo_scan", evidence: [{ type: "repo_scan", file: "pyproject.toml" } as EvidenceEntry], confidence: 0.9 });
+    expect(await ask("format the Python code with black")).not.toContain(LABEL);
   });
 });
 

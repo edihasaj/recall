@@ -7,6 +7,7 @@ export type AgentAuthoredEnvelope =
   | "t3_guest_message"
   | "t3_agent_message"
   | "t3_pull_request_update"
+  | "claude_loop"
   | "delegation_brief";
 
 // T3 may truncate an inline result after any character. Match the stable
@@ -50,9 +51,14 @@ const T3_GUEST_MESSAGE_RE = /^Message from guest [^\r\n]{1,200}, sent by the own
 const T3_AGENT_MESSAGE_RE =
   /^\[T3 Code: (?:the agent in T3 thread "|scheduled task "|this message came through T3 Code's tools,)/;
 
-// Checks, reviews and comments T3 posts for a pull request it watches.
-const T3_PULL_REQUEST_UPDATE_RE =
-  /^Update on pull request #\d+ \([^\s)]+\), which T3 Code is watching for you:/;
+// Checks, reviews and comments T3 posts for a pull request it watches, and its last word when it is merged or closed.
+const T3_PULL_REQUEST_UPDATE_RE = new RegExp([
+  /^Update on pull request #\d+ \([^\s)]+\), which T3 Code is watching for you:/,
+  /^Pull request #\d+ \([^\s)]+\) was (?:merged into|closed without merging)\b[^\r\n]{0,300}, so T3 Code stopped watching it\./,
+].map((pattern) => pattern.source).join("|"));
+
+// What Claude Code asks by itself each time its `/loop` wakes up.
+const CLAUDE_LOOP_RE = /^# Autonomous loop check\r?\n/;
 
 const DELEGATION_BRIEF_MARKERS: RegExp[] = [
   /^[ \t]*(?:Repository )?Worktree:[ \t]*(?:\/|~\/)[^\r\n]*/im,
@@ -88,6 +94,7 @@ export function agentAuthoredEnvelope(rawText: string): AgentAuthoredEnvelope | 
   if (T3_GUEST_MESSAGE_RE.test(text)) return "t3_guest_message";
   if (T3_AGENT_MESSAGE_RE.test(text)) return "t3_agent_message";
   if (T3_PULL_REQUEST_UPDATE_RE.test(text)) return "t3_pull_request_update";
+  if (CLAUDE_LOOP_RE.test(text)) return "claude_loop";
   if (looksLikeDelegationBrief(text)) return "delegation_brief";
   return null;
 }

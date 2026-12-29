@@ -88,6 +88,11 @@ context, so Recall can resolve the project and read its rules.
 Optional hooks call `/hook/agent/<codex|claude-code>/<event>` using system curl
 and send the agent's raw hook JSON on stdin. Supported events are SessionStart,
 UserPromptSubmit, PostToolUse, PostToolUseFailure, Stop, and SessionEnd.
+For Claude Code the command also sends how it was started, in the headers
+`X-Claude-Code-Entrypoint` and `X-Claude-Code-Starter-Saves-Nothing`, so that
+Recall can tell a script's prompt from yours. If the command in your settings does
+not name them, it was copied from an older version, and a script's short prompt
+counts as your words: copy the configuration again.
 Startup and prompt responses return the agent's `hookSpecificOutput` envelope;
 tool failures retain their failure status. Hook commands have a deadline and
 fail without blocking the agent if Recall is closed.

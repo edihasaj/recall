@@ -1,3 +1,4 @@
+import type { IncomingHttpHeaders } from "node:http";
 import type { RecallDb } from "../db/client.js";
 import {
   formatInjectionContext,
@@ -10,6 +11,7 @@ import {
 } from "../cli/hook.js";
 import { toolOutcomeFromPayload } from "../feedback/tool-outcomes.js";
 import { extractCodexSessionId, resolveCodexSessionEndSessionId } from "../cli/hook-codex-payload.js";
+import { claudePromptWriter, codexPromptWriter, writtenBy } from "./prompt-writer.js";
 
 export const HTTP_HOOK_EVENTS = [
   "SessionStart", "UserPromptSubmit", "PostToolUse", "PostToolUseFailure", "Stop", "SessionEnd",
@@ -22,11 +24,18 @@ function text(payload: Record<string, unknown>, key: string): string | undefined
   return typeof value === "string" && value.trim() ? value : undefined;
 }
 
+/** How Claude Code was started. The hook command of the Mac App Store edition sends it, and never this service's own environment. */
+const claudeStart = (headers: IncomingHttpHeaders): NodeJS.ProcessEnv => ({
+  CLAUDE_CODE_ENTRYPOINT: headers["x-claude-code-entrypoint"]?.toString(),
+  CLAUDE_CODE_STARTER_SAVES_NOTHING: headers["x-claude-code-starter-saves-nothing"]?.toString(),
+});
+
 export async function handleAgentHttpHook(
   db: RecallDb,
   agent: HttpHookAgent,
   event: HttpHookEvent,
   payload: Record<string, unknown>,
+  headers: IncomingHttpHeaders = {},
 ): Promise<Record<string, unknown>> {
   let session = agent === "codex"
     ? extractCodexSessionId(payload)?.session_id : text(payload, "session_id");
@@ -45,7 +54,8 @@ export async function handleAgentHttpHook(
     case "UserPromptSubmit": {
       const prompt = text(payload, "prompt") ?? text(payload, "user_prompt");
       if (!prompt) throw new Error("prompt required");
-      result = await handlePromptHook({ ...common, text: prompt }, { db, source: "daemon" });
+      const writer = agent === "codex" ? codexPromptWriter(payload.transcript_path) : claudePromptWriter(claudeStart(headers));
+      result = await handlePromptHook({ ...common, text: prompt, ...writtenBy(writer) }, { db, source: "daemon" });
       break;
     }
     case "PostToolUse":

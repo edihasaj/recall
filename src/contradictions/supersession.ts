@@ -221,8 +221,9 @@ export function applySupersession(db: RecallDb, newerId: string): SupersessionCh
     if (seen.has(older.id)) continue;
     seen.add(older.id);
     if (older.created_at > newer.created_at && older.updated_at > newer.updated_at) continue;
-    // What the user said later stays, also when a message from before it is only read now.
-    if (isUsersOwn(older) && lastSaidAt(older) > lastSaidAt(newer)) continue;
+    // Only a later word of his own replaces what the user said, and no report of an agent or a program.
+    // What he said later stays, also when a message from before it is only read now.
+    if (isUsersOwn(older) && (!isUsersOwn(newer) || lastSaidAt(older) > lastSaidAt(newer))) continue;
     if (!scopeCovers(newer, older)) continue;
     // Repo scans observe files; people state intent. A scan only replaces an
     // earlier derived fact ("Use npm as the package manager"), never what a

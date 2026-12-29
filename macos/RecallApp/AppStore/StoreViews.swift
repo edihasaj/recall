@@ -116,10 +116,14 @@ struct StoreServiceTab: View {
         }
     }
 
+    /// Claude Code tells its hooks how it was started. Recall needs it to tell a script's prompt from the user's.
+    private static let claudeStart = #"-H "X-Claude-Code-Entrypoint: $CLAUDE_CODE_ENTRYPOINT" -H "X-Claude-Code-Starter-Saves-Nothing: $CLAUDE_CODE_STARTER_SAVES_NOTHING""#
+
     private var hookConfiguration: String {
         var hooks: [String: Any] = [:]
+        let start = agent == "claude-code" ? Self.claudeStart + " " : ""
         for event in ["SessionStart", "UserPromptSubmit", "PostToolUse", "PostToolUseFailure", "Stop"] {
-            let command = "/usr/bin/curl --silent --show-error --fail --max-time 15 -H 'Content-Type: application/json' --data-binary @- \(runtime.origin)/hook/agent/\(agent)/\(event) || true"
+            let command = "/usr/bin/curl --silent --show-error --fail --max-time 15 -H 'Content-Type: application/json' \(start)--data-binary @- \(runtime.origin)/hook/agent/\(agent)/\(event) || true"
             hooks[event] = [["hooks": [["type": "command", "command": command]]]]
         }
         let data = try? JSONSerialization.data(withJSONObject: ["hooks": hooks], options: [.prettyPrinted, .sortedKeys])

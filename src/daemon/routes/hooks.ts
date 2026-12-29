@@ -28,7 +28,7 @@ export async function handleHooksRoutes(ctx: RouteContext): Promise<boolean> {
     const body = await parseBody(req);
     try {
       return send(res, 200, await handleAgentHttpHook(
-        db, agent as HttpHookAgent, event as HttpHookEvent, body,
+        db, agent as HttpHookAgent, event as HttpHookEvent, body, req.headers,
       ));
     } catch (error: unknown) {
       return send(res, 400, { error: error instanceof Error ? error.message : "invalid hook" });
