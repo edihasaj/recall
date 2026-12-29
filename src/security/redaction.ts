@@ -15,9 +15,9 @@ const NAMED_VALUES: readonly RegExp[] = [
 const KEYS: readonly RegExp[] = [
   /\b(sk-[A-Za-z0-9_-]{12,})\b/g,
   /\b(gh[pousr]_[A-Za-z0-9_]{12,})\b/g,
-  // Whoever knows such an address may post there.
-  /(?<=\/\/hooks\.slack\.com\/(?:services|workflows|triggers)\/)[^\s"'`<>]+/gi,
-  /(?<=\bdiscord(?:app)?\.com\/api\/webhooks\/\d+\/)[\w-]+/gi,
+  // Whoever knows the address of a Slack or Discord webhook may post there.
+  /(?<=\/(?:services|workflows|triggers)\/)[TE](?=[A-Z]*\d)[A-Z0-9]{6,}\/[^\s"'`<>]+/g,
+  /(?<=\/api\/webhooks\/\d+\/)[\w-]+/gi,
 ];
 
 /** Keys that show by their beginning whose they are. Each is held against one whole word. */

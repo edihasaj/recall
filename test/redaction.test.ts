@@ -62,6 +62,7 @@ describe("redactSensitiveText", () => {
       .toBe("The staging password is [REDACTED], and the deploy key lives in /etc/acme/deploy.pem.");
     expect(redactSensitiveText("postgres://app:s3cr3t@db.acme.test:5432/app")).toBe("postgres://app:[REDACTED]@db.acme.test:5432/app");
     expect(redactSensitiveText(`https://hooks.${"slack"}.com/services/T0AB12CD3/B0AB12CD3/${LETTERS}`)).toBe(`https://hooks.${"slack"}.com/services/[REDACTED]`);
+    expect(redactSensitiveText("see src/services/TEMPLATES/mail.ts and /api/webhooks/list")).toBe("see src/services/TEMPLATES/mail.ts and /api/webhooks/list");
     expect(redactSensitiveText(`https://${"discord"}.com/api/webhooks/123456789012345678/${LETTERS}`)).toBe(`https://${"discord"}.com/api/webhooks/123456789012345678/[REDACTED]`);
   });
 
