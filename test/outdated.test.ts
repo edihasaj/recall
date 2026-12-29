@@ -89,7 +89,7 @@ describe("a later line takes an older one back", () => {
     ["it is over for another thing", FRIDAY, "The pool no longer opens on Friday; the gym does."],
     ["another thing stands behind an 'and'", "The pool opens on Tuesday.", "The gym opens on Friday now, no longer on Monday and the pool opens on Tuesday."],
     ["the later one holds for a part of the year", MONDAY, "The gym opens on Friday in summer now, no longer on Monday."],
-    ["the later one holds in one case", "Reviews are done by Mira.", "Reviews are done by Ada when Mira is away, no longer by Mira."],
+    ["the later one holds in one case", "Reviews are done by Mira.", "Reviews are done by Ada when it is urgent, no longer by Mira."],
     ["nothing but a little word is over", "Pay by card.", "Pay with a card now, no longer by."],
   ])("but not when %s", (_, older, newer) => expect(instead(older, newer)).toBe(false));
 
