@@ -15,6 +15,8 @@
 const EXCLUSION_MARKER =
   /(?:\bnot|\bnever|\bavoid|\bdon['’]?t|\bno longer|\binstead of|\brather than|\bother than|\bexcept|\banything else|\banything but|\baway from|\bstop using|\bwithout|\bforbid(?:den)?|\bprohibited)\b\W*(?:[\w.~/-]+\W+){0,3}$/i;
 
+const MARKER_REACH = 300;
+
 // Clause boundaries end the reach of an exclusion marker. Abbreviations with
 // internal periods are normalized first so "(e.g. X)" stays one clause.
 const CLAUSE_BOUNDARY = /[,;:!?]\s|\.\s|\b(?:but|while|whereas|then)\s/gi;
@@ -74,7 +76,9 @@ function computeTermPolarities(text: string): Map<string, TermPolarity> {
     }
     const token = match[0].toLowerCase();
     if (token.length < 3 || GENERIC_WORDS.has(token)) continue;
-    const clause = normalized.slice(clauseStart, index);
+    // A marker reaches over three words at most, so a clause without end is not read from its beginning each time.
+    const isFar = index - clauseStart > MARKER_REACH;
+    const clause = normalized.slice(isFar ? normalized.indexOf(" ", index - MARKER_REACH) : clauseStart, index);
     const polarity: TermPolarity = EXCLUSION_MARKER.test(clause) ? "excluded" : "endorsed";
     const previous = polarities.get(token);
     polarities.set(token, previous && previous !== polarity ? "mixed" : polarity);
