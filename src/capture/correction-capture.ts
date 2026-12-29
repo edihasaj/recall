@@ -20,7 +20,7 @@ import { isMachinePrompt, isNonUserCaptureContext } from "./context.js";
 import { decideCaptureScope, inferScope } from "./scope.js";
 import { detectCorrections, ensureSentence, isEligibleForOwnCapture, isHighRiskRule, isPromptWorthLLM, truncateOwnCaptureText } from "./correction-detect.js";
 import { findDuplicateMemory, isSimilarToRejectedFragmentSemantic } from "./correction-rejected.js";
-import { isForSecretsOnly } from "./own-capture.js";
+import { isAnswer, isForSecretsOnly } from "./own-capture.js";
 import { skipReason, type CaptureReason } from "./outcome.js";
 
 // --- Process correction into memory ---
@@ -94,13 +94,13 @@ export async function processCorrection(
   // Capture switched off: do not even ask the Keychain for a provider.
   const llmCaptureOn = process.env.RECALL_LLM_CAPTURE_DISABLED !== "true";
   const selectedProvider = llmCaptureOn ? resolveLlmProvider() : null;
-  const onlySecrets = selectedProvider === "own" && isForSecretsOnly(text);
+  const onlySecrets = selectedProvider === "own" && isForSecretsOnly(text, agent_said);
   // A lasting fact can stand beside a question. Only the own model is asked to look for it.
   if (selectedProvider !== "own" && isNonUserCaptureContext(text)) return { ids: [], reason_code: skipReason(text) };
   if (
     llmCaptureOn &&
     selectedProvider &&
-    ((selectedProvider === "own" && isEligibleForOwnCapture(text)) ||
+    ((selectedProvider === "own" && (isEligibleForOwnCapture(text) || isAnswer(text, agent_said))) ||
       onlySecrets ||
       ctx.force_semantic_capture ||
       isPromptWorthLLM(text))

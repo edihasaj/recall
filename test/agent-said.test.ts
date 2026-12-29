@@ -137,6 +137,20 @@ describe("a short answer", () => {
     expect(waiting().map((payload) => "agent_said" in payload)).toEqual([false, false]);
   });
 
+  it("is read also when it is only a yes, but not when the agent had asked nothing", async () => {
+    const question = "It is pushed. Shall I run the tests before every push from now on?";
+    const rule = { text: "Run the tests before every push.", type: "rule", scope: "repo", confidence: 0.9, durability: "durable", durability_evidence: "po" };
+    stub.respond(() => ({ status: 200, json: { choices: [{ message: { content: JSON.stringify({ rules: [rule] }) } }] } }));
+    await type("yes", session("It is pushed."));
+    expect(waiting()).toEqual([]);
+    await type("po", session(question));
+    expect(waiting()).toMatchObject([{ raw_prompt: "po", agent_said: question }]);
+    await dispatchPendingTasks(db, { provider: "own" });
+    const [saved] = queryMemories(db, { repo });
+    expect(saved).toMatchObject({ text: "Run the tests before every push.", evidence: [{ context: "po", typed: true }] });
+    expect(saved!.evidence[0]).not.toHaveProperty("own_words");
+  });
+
   it("comes without the passwords in what the agent wrote", async () => {
     await type(ANSWER, session(`The key is sk-ant-api03-${"a".repeat(80)}. Shall it run on elm?`));
     expect(waiting()[0]!.agent_said).toBe("The key is [REDACTED]. Shall it run on elm?");

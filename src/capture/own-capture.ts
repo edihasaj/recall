@@ -2,21 +2,33 @@ import { hasProviderConfigured } from "../credentials/keychain.js";
 import { mayHoldSecret } from "../security/secret-phrases.js";
 import { isEligibleForOwnCapture, truncateOwnCaptureText } from "./correction-detect.js";
 
+/** What the agent asks stands at the end of what it wrote. */
+const MOST_OF_THE_QUESTION = 400;
+
+/** "yes" and "2" say nothing by themselves. After a question they can decide something that lasts. */
+export function isAnswer(message: string, agent_said: string | null | undefined): boolean {
+  return message.trim() !== "" && /[?？؟]/.test(agent_said?.slice(-MOST_OF_THE_QUESTION) ?? "");
+}
+
 /** "ok 4711" says nothing that lasts, but what is stored of it may hold a secret, and only the own model can tell. */
-export function isForSecretsOnly(message: string): boolean {
-  return !isEligibleForOwnCapture(message) && mayHoldSecret(message);
+export function isForSecretsOnly(message: string, agent_said?: string): boolean {
+  return !isEligibleForOwnCapture(message) && !isAnswer(message, agent_said) && mayHoldSecret(message);
 }
 
 /**
- * What the user's own model gets to read of a typed message, or null when there is no such
- * model or nothing in it to read.
+ * What the user's own model gets to read: a typed message and the end of what the agent wrote before it. Null when
+ * there is no such model or nothing in the message to read.
  *
  * It reads every message, whatever its wording: the patterns know a few English forms of a rule
  * and no facts, so a message that has to match them first is mostly lost. Nobody else reads
  * every message, because a paid model would cost with each of them.
  */
-export function forOwnModel(message: string): string | null {
-  // Capture switched off, or too short: do not even ask the Keychain.
-  if (process.env.RECALL_LLM_CAPTURE_DISABLED === "true" || !(isEligibleForOwnCapture(message) || mayHoldSecret(message))) return null;
-  return hasProviderConfigured("own") ? truncateOwnCaptureText(message) : null;
+export function forOwnModel(message: string, lastAnswer: () => string | null): { text: string; agent_said?: string } | null {
+  if (process.env.RECALL_LLM_CAPTURE_DISABLED === "true") return null;
+  const isLong = isEligibleForOwnCapture(message) || mayHoldSecret(message);
+  const asked = isLong ? null : lastAnswer();
+  // Too short, and no question before it: do not even ask the Keychain.
+  if (!(isLong || isAnswer(message, asked)) || !hasProviderConfigured("own")) return null;
+  const agent_said = asked ?? lastAnswer();
+  return { text: truncateOwnCaptureText(message), ...(agent_said ? { agent_said } : {}) };
 }

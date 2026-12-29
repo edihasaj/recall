@@ -108,9 +108,8 @@ export async function handlePromptHook(
       ),
       recent_tool_calls: recentToolCalls,
     };
-    const forModel = userAuthored && wholeMessage ? forOwnModel(wholeMessage) : null;
-    // Only one's own model reads this, and Recall keeps it nowhere but in the question that waits for that model.
-    const agent_said = (forModel && lastAnswerIn(input.transcript_path)) ?? undefined;
+    // Only one's own model reads what the agent said, and Recall keeps it nowhere but in the question that waits for that model.
+    const { text: forModel = null, agent_said } = (userAuthored && wholeMessage && forOwnModel(wholeMessage, () => lastAnswerIn(input.transcript_path))) || {};
     // A message without a match is no correction, so this event says what became of it.
     const handedOver = forModel && correctionMatches.length === 0
       ? await processCorrection(db, forModel, { sessionId, ...surroundings, agent_said })

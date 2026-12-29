@@ -1,4 +1,5 @@
 import type { MemoryItem } from "../types.js";
+import { isEligibleForOwnCapture } from "./correction-detect.js";
 import { EXPLICIT_CONFIRM_CONTEXT, isUserWritten } from "./provenance.js";
 
 /**
@@ -19,6 +20,8 @@ const wordsOf = (text: string): string[] => text.toLowerCase().match(/[\p{L}\p{N
  * when the message does not hold the quote.
  */
 export function ownWordsBehind(line: string, message: string, quotes: readonly string[]): string | null {
+  // "po" and "2" were an answer, and tell nobody anything without the question.
+  if (!isEligibleForOwnCapture(message)) return null;
   const inMessage = new Set(wordsOf(message));
   const words = wordsOf(line);
   if (words.filter((word) => inMessage.has(word)).length >= words.length * SAME_LANGUAGE) return null;

@@ -40,7 +40,7 @@ const SYSTEM = [
 ].join(" ");
 
 const AFTER_THE_AGENT =
-  "Before the message stands the end of what the agent wrote. Use it only to understand what he means: after a question about the gym '9, not 8' changes the note about the gym. What only the agent says or proposes changes nothing.";
+  "Before the message stands the end of what the agent wrote. Use it only to understand what he means: after a question about the gym '9, not 8' changes the note about the gym. When it asks whether something shall be different from now on, his yes decides that. What only the agent says or proposes changes nothing.";
 
 const flat = (text: string): string => text.replace(/\s+/g, " ").trim().toLowerCase();
 
