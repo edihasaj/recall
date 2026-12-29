@@ -53,18 +53,20 @@
   database. Now rules blank them the way people write them, in English, Albanian and the usual
   German words, before anything is stored. Your own model is also asked which words of a
   message are secrets, because "the ipad unlocks with 140592" has no word that a rule could go
-  by. A sentence about a password is not saved as a memory, and an agent is not shown one that
-  an older version saved. The rest of a text stays as you typed it.
+  by, and they are blanked wherever Recall keeps words of that session. A sentence about a
+  password is not saved as a memory, and an agent is not shown one that an older version saved.
+  The rest of a text stays as you typed it, also `$TOKEN` and `<password>` in a command.
 - What you changed is no longer lost. In a longer sentence, one other name, number or tool
   counted as the old sentence said again, and what you said last disappeared. Now it makes a
-  memory of its own, and so does any new word or a direction turned round.
+  memory of its own, and so does any other word, "may" instead of "must", a condition that is
+  gone, or a direction turned round.
 - Merging near-duplicates: the model now says which of them really say the same thing, and
   the others are kept. Before, it had to pick one, and all others were dropped. Half of the
   pairs were never looked at at all, because the task was made only when the older of the two
   also had the smaller id. What you confirmed or said yourself stays, whichever one the model
   picks. Agents that work on a `merge_duplicates` task have to send `same_ids`.
-- A model that refines or checks a memory can no longer drop a name, change a number, or throw
-  out what you confirmed or said in two sessions.
+- A model that merges, refines or checks a memory can no longer put another name or number into
+  it, drop a condition, or throw out what you confirmed or said in two sessions.
 - "Do not add new dependencies to the orchard API without asking first" forbids something, so
   it no longer waits for a confirmation. Only four words could stand before "without asking".
 - The notes that T3 Code sends after a restart or a Stop, and messages of guests, are

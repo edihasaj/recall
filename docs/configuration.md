@@ -260,7 +260,7 @@ A model judges what lasts. The patterns of path B only decide who is asked:
 
    | Model | Reads |
    |---|---|
-   | Your own (`own`) | Every message you type with at least 8 characters outside code fences, in any language, also one that asks something. A fact often stands beside a question. |
+   | Your own (`own`) | Every message you type with at least 8 characters outside code fences, in any language, also one that asks something. A fact often stands beside a question. Of a shorter one it is only asked whether it holds a secret. |
    | Anthropic, Azure OpenAI, OpenAI | A message in which the patterns of path B find a rule, because each call costs. |
 
    What an agent reports with `capture_correction` goes to either of them. So a fact in
@@ -269,7 +269,7 @@ A model judges what lasts. The patterns of path B only decide who is asked:
 3. The message becomes an `extract_rules_from_prompt` task (priority 14, top of queue), and the hook calls `POST /dispatch/wake` on the local daemon (debounced 3 s) so the dispatcher fires within seconds instead of waiting for its scheduled tick.
 4. Your own model is first asked which words of the message are passwords, PINs, keys or tokens, when the message may hold one. They are blanked before anything else happens with it. See [Passwords, PINs and keys](#passwords-pins-and-keys).
 5. The LLM extracts zero or more durable rules and lasting facts from the prompt, in any language, and returns one canonical English sentence for each with confidence and scope. How things are at this moment, guesses and plans that are not decided are left out. Empty list is a valid answer ("nothing worth saving here").
-6. The applier creates one candidate memory per rule, unless a similar one of the same repo already says the same. It counts as said again only when nothing in it is new: another name, number, day, place or tool, a new word, or a direction turned round ("A depends on B", "B depends on A") makes a memory of its own, and a fact needs the same words in the same order. So a sentence that only looks alike never disappears. When two memories say the same after all, a [merge](#merging-near-duplicates) can join them later. If the new rule contradicts the similar one, for example because it endorses a host, account, path or tool that the other one excludes, the contradiction is recorded for `recall contradictions` review. Duplicate hook deliveries for the same prompt share one extraction task, and near-identical high-risk candidates are deduped even when the LLM varies the rule type. Promotion still flows through repetition or explicit confirm — the LLM judges, never auto-activates.
+6. The applier creates one candidate memory per rule, unless a similar one of the same repo already says the same. It counts as said again only when it has the same words. Another name, number, day, place or tool, "may" instead of "must", "they" instead of "we", a condition that is gone, or a direction turned round ("A depends on B", "B depends on A") makes a memory of its own. A part of a rule may stand at another place ("before pushing, run the tests"), a fact needs the same order. So a sentence that only looks alike never disappears. When two memories say the same after all, a [merge](#merging-near-duplicates) can join them later. If the new rule contradicts the similar one, for example because it endorses a host, account, path or tool that the other one excludes, the contradiction is recorded for `recall contradictions` review. Duplicate hook deliveries for the same prompt share one extraction task, and a high-risk rule that is said again is recognised even when the LLM varies the rule type. Promotion still flows through repetition or explicit confirm — the LLM judges, never auto-activates.
 7. History snippets can supplement prompt-time memory only when they have a lexical match or clear vector relevance. Weak semantic matches are dropped so stale summaries do not steer unrelated turns.
 8. Strong normalized lexical matches remain eligible when embeddings are
    enabled, including global memories outside the repo-filtered vector slice.
@@ -294,22 +294,29 @@ Recall keeps none of them. A message is stored with `[REDACTED]` in their place:
    as `DB_PASSWORD=…`, and the way people type them: "wifi pass: sommer24", "the door
    code is 4711", "ndrrova passwordin ne …", in English, Albanian and the usual German words.
    A password that was found once is blanked wherever it stands again in that text, unless it
-   is an ordinary word. One odd word that is a whole message is taken for a key too.
+   is an ordinary word. One odd word or one number that is a whole message is taken for a key
+   too. What only stands for a password stays: `$TOKEN`, `$(gh auth token)`, `<password>`.
 2. **By your own model**, for what no rule can see. "The ipad unlocks with 140592" has no
    word for it. When a message has a number of three digits or more, a word that may
    announce a secret, or an odd word, the model is asked which words in it are secrets.
-   Recall then blanks them in the task and in the activity entries of that session, and
-   only after that asks what lasts in the message. When the answer names something that does
-   not stand in the message, nothing is saved, and the message is tried again later.
+   Recall then blanks them in everything it keeps of that session, and only after that asks
+   what lasts in the message. When the agent repeats one later, it is blanked as well, as long
+   as the daemon runs. When the answer names something that does not stand in the message,
+   nothing is saved, and the message is tried again later.
 
 A sentence that is about a password is not kept as a memory. What stands beside it is. An
 older version may have saved one. What Recall shows to an agent, and what it gives to a model
 or an agent to work on, goes through the rules as well. `recall list` shows you the entry as
 it is stored, so that you can find and reject it.
 
-Two limits: until your own model has looked at a message, what only the model can see stands
-in the local database. Without one it stays there, among the stored activity, and in a rule
-that the patterns find in that message: "always unlock the ipad with 140592".
+The limits:
+
+- Until your own model has looked at a message, what only the model can see stands in the local
+  database. Without one it stays there, among the stored activity, and in a rule that the
+  patterns find in that message: "always unlock the ipad with 140592".
+- A paid provider is not asked about secrets. It gets the messages in which the patterns find a
+  rule, with whatever the rules did not see in them.
+- Team sync sends the memories as they are stored, also one that an older version saved.
 
 ### Repo resolution when the session has no repo
 
@@ -504,7 +511,11 @@ If no key is configured, the daemon still enqueues tasks and dispatches them to 
 
 When the embeddings of memories of one repo and type are nearly the same, a `merge_duplicates` task asks a model which of them say the same thing. It picks one and lists the others that say the same in `same_ids`. Only those give way to it, and every other one is kept. An agent that takes such a task has to send `same_ids` too.
 
-Three things do not depend on the model. Memories in which a name or a number differs, or which contradict each other, are not merged. What you confirmed stays, and after that what you said yourself, even when the model picks another one. And a better wording is taken only when it keeps every name and number; this also holds when a memory is refined or checked. A model cannot throw out a memory that you confirmed or said in two sessions.
+Three things do not depend on the model:
+
+- Memories are not merged when a name or a number differs, when two words have changed places ("the client asks the server", "the server asks the client"), when they contradict each other, or when one holds only for a path and the other one for the whole repo.
+- What you confirmed or said in two sessions is never thrown out, and before an agent's report your own words stay, even when the model picks another one.
+- A better wording is taken only when it keeps every name, number and condition, and brings no other name or number than was said around it. This also holds when a memory is refined or checked.
 
 The dispatcher handles all LLM-needing task kinds: `extract_rules_from_prompt` (capture, priority 14), `verify_capture` (priority 12), `refine_candidate`, `merge_duplicates`, `summarize_history`, `summarize_session`, `synthesize_repo`. Capture tasks are top-priority so the user sees fresh memories within seconds of a `/dispatch/wake` ping (see the Capture path section above).
 
