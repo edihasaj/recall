@@ -1,10 +1,10 @@
 import {
-  AND_WORDS, ARTICLES, BEFORE_VERB, CONNECTORS, FILLERS, IS_WORDS, NAMES_A_SECRET, PREPOSITIONS, TO_WORDS, UNITS,
+  AND_WORDS, ARTICLES, BECOMES, BEFORE_VERB, CONNECTORS, FILLERS, IS_WORDS, NAMES_A_SECRET, PREPOSITIONS, TO_WORDS, UNITS,
   followsUser, hasLogin, isPassOfLogin, joinedForm, namesPlace, plainForm, secretKind, type SecretKind,
 } from "./secret-words.js";
 import {
-  isBesideNoun, isChosenWord, isClearlyMixed, isCounted, isEmail, isLongKey, isMachineMade, isMixed, isPasswordLike, isPin,
-  isQuotedValue, isQuotedWord, isReferenceLike, isScrambled, isSecretValue, isUserName, isWordOfPhrase, isWordWithYear, shapeOf,
+  isBesideNoun, isEmail, isIdentifier, isLongKey, isMachineMade, isNameOfSecret, isPasswordLike, isPin, isQuotedValue, isScrambled,
+  isUserName, isWordOfPhrase, looksLikeAReference, shapeOf, strengthOf,
 } from "./secret-values.js";
 import { NAME, SecretReader, type Span, type Word } from "./secret-reader.js";
 
@@ -45,6 +45,7 @@ interface Place {
 }
 
 const MOST_WORDS = 14;
+const NEVER = 5;
 
 export function redactSecretPhrases(text: string): string {
   const reader = new SecretReader(text);
@@ -118,8 +119,8 @@ function valuesAfter(reader: SecretReader, term: Term): Span[] {
     const word = term.kind === "pin" ? reader.pin(at) : reader.word(at);
     if (!word) return found;
     const goesOn = place.shape !== "" && shapeOf(word.text) === place.shape;
-    // The value may stand on the next line, but only when this one ends with its name.
-    if (breaks && place.cue === "near" && !goesOn) return found;
+    // The value may stand on the next line, but only when this one ends with its name, or when it stands there alone.
+    if (breaks && place.cue === "near" && !goesOn && !(isAlone(text, word) && strengthOf(word.text) >= 3)) return found;
     at = word.after;
     // A bracket on its own, or the full stop right behind the secret word.
     if (!word.text) {
@@ -175,46 +176,50 @@ function valuesAfter(reader: SecretReader, term: Term): Span[] {
 }
 
 function holdsValue(text: string, term: Term, place: Place, word: Word, reader: SecretReader): boolean {
+  const value = word.text;
+  if (term.kind === "pin") return isPinHere(reader, term, place, word) || (place.cue === "near" && isScrambled(value));
+  if (term.kind === "any-key") return place.cue !== "near" && isLongKey(value);
+  // SMTP_PASS=sommer, `smtp_pass: sommer`: a setting holds its value and nothing else.
+  const isSetting = place.signed && place.cue === "named" && place.count === 0
+    && (term.name.includes("_") || (term.kind !== "pass" && /^[A-Z]{4,}$/.test(term.name)));
+  if (term.kind === "key" && !(isSetting && !/^\d+$/.test(value))) {
+    return isScrambled(value) || (place.cue !== "near" && (place.straight || (place.signed && word.quoted)) && isMachineMade(value));
+  }
+  // "correct horse battery": only quotes hold several words together.
+  if (word.quoted && value.includes(" ")) {
+    return place.cue === "named" && !place.article && word.closes && isQuotedValue(value)
+      && (place.straight || (text[word.start - 2] === ":" && value === value.toLowerCase()))
+      && (term.kind !== "pass" || isPassHere(reader, term, place.cue));
+  }
+  const strength = strengthOf(value);
+  return strength > 0 && strength >= neededAt(text, term, place, word, reader, isSetting);
+}
+
+/** How much a word has to look like a password at this place, as strengthOf() counts it. */
+function neededAt(text: string, term: Term, place: Place, word: Word, reader: SecretReader, isSetting: boolean): number {
   const { cue, straight } = place;
   const value = word.text;
-  if (term.kind === "pin") return isPinHere(reader, term, place, word) || (cue === "near" && isScrambled(value));
-  if (cue === "near") {
-    return isScrambled(value) || (term.kind === "password" && place.count <= 4 && isWordWithYear(value) && !PREPOSITIONS.has(place.previous));
-  }
-  const isPassword = term.kind === "password" || (term.kind === "pass" && isPassHere(reader, term, cue));
-  if (cue === "next" && isPassword) {
-    // `the_password` "some text": the quote behind the word closes its own quote.
-    if (word.quoted) return isQuotedWord(value) && !/["'`]/.test(text[term.end] ?? "");
-    return (isMixed(value) && !isCounted(value) && !isReferenceLike(value))
-      || (word.closes && isChosenWord(value) && !isBesideNoun(value) && followsUser(text.slice(0, term.start), term.before));
-  }
-  if (!straight) {
-    if (term.kind === "any-key" ? isLongKey(value) : isScrambled(value)) return true;
-    return isPassword && (cue === "changed" ? isClearlyMixed(value) : isWordWithYear(value));
-  }
-  const isPlain = !place.article && (word.closes || place.assigned) && isChosenWord(value) && !/(?:words|wds|codes|limet|word[ei]t)$/i.test(term.name);
-  const isQuoted = !place.article && word.quoted && isQuotedValue(value);
-  // SMTP_PASS=sommer, `smtp_pass: sommer`: a setting holds its value and nothing else.
-  if (place.signed && place.count === 0 && cue === "named" && /_|^[A-Z]{4,}$/.test(term.name) && term.kind !== "any-key"
-    && (isPlain || isQuoted) && !/^\d+$/.test(value)) return true;
-  if (cue === "changed") {
-    return isPassword || term.kind === "secret"
-      ? isClearlyMixed(value) || (isQuoted && !value.includes(" ") && /^(?:to|ne|auf|zu)$/.test(place.previous))
-      : isScrambled(value);
-  }
-  switch (term.kind) {
-    case "password":
-    case "pass":
-      if (!isPassword) return cue === "named" && place.signed && (isWordWithYear(value) || (isScrambled(value) && !word.quoted));
-      return isMixed(value) || isPlain || isQuoted;
-    case "secret":
-      return isSecretValue(value) && (cue === "named" || isClearlyMixed(value) || isMachineMade(value));
-    case "key":
-      return isMachineMade(value);
-    case "any-key":
-      return isLongKey(value);
+  if (isSetting) return word.closes || place.assigned ? 1 : 2;
+  if (term.kind === "pass" && !isPassHere(reader, term, cue)) return cue === "near" || (cue !== "named" && !word.quoted) ? NEVER : 3;
+  const isPlural = /(?:words|wds|codes|limet|word[ei]t)$/i.test(term.name);
+  const closes = word.closes || place.assigned;
+  switch (cue) {
+    case "named":
+      if (!straight) return 3;
+      if (term.kind === "secret") return isNameOfSecret(value) ? NEVER : word.quoted && place.assigned ? 1 : 2;
+      return closes && !place.article && !isPlural ? 1 : 2;
+    case "next": {
+      // `the_password` "some text": the quote behind the word closes its own quote.
+      if (word.quoted) return /["'`]/.test(text[term.end] ?? "") || isIdentifier(value) || looksLikeAReference(value) ? 3 : term.kind === "secret" ? 2 : 1;
+      if (term.kind === "secret") return 3;
+      return closes && !isBesideNoun(value) && followsUser(text.slice(0, term.start), term.before) ? 1 : looksLikeAReference(value) ? 3 : 2;
+    }
+    case "changed":
+      if (word.quoted && straight && /^(?:to|ne|auf|zu)$/.test(place.previous) && !looksLikeAReference(value)) return 1;
+      return looksLikeAReference(value) ? 4 : 2;
     default:
-      return false;
+      // Beside the word, or in quotes, it may be one that people build. Elsewhere only a scrambled one is clear.
+      return (word.quoted && !looksLikeAReference(value)) || (place.count <= 4 && !PREPOSITIONS.has(place.previous)) ? 3 : 4;
   }
 }
 
@@ -229,7 +234,7 @@ function isPassHere(reader: SecretReader, term: Term, cue: Cue): boolean {
 function isPinHere(reader: SecretReader, term: Term, place: Place, word: Word): boolean {
   if (isCompound(reader.text, term.end)) return false;
   // A door or a wifi may have a code with letters.
-  if (place.cue === "named" && place.straight && !/^pin/i.test(term.name) && isMixed(word.text)) return true;
+  if (place.cue === "named" && place.straight && !/^pin/i.test(term.name) && strengthOf(word.text) >= 2) return true;
   if (!isPin(word.text) || UNITS.has(reader.names(word.end)[0] ?? "")) return false;
   if (place.cue === "named") return true;
   // "Changed to 2468", but not "the building code from 2024".
@@ -243,8 +248,9 @@ function isPinHere(reader: SecretReader, term: Term, place: Place, word: Word): 
 function valuesBefore(reader: SecretReader, term: Term): Span[] {
   if (term.kind === "pass") return [];
   const words = reader.before(term.start);
+  const saysWhatItIs = ({ text }: Word): boolean => (IS_WORDS.has(plainForm(text)) && !BECOMES.has(plainForm(text))) || /^(?:as|si|als|=)$/i.test(text);
   let said = words.length - 1;
-  while (said > 0 && !IS_WORDS.has(plainForm(words[said]!.text)) && !/^(?:as|si|als|=)$/i.test(words[said]!.text)) said--;
+  while (said > 0 && !saysWhatItIs(words[said]!)) said--;
   const isClose = said > 0 && words.length - said <= 5 && !isCompound(reader.text, term.end);
   return words.filter((word, index) => isScrambled(word.text) || (isClose && index === said - 1 && standsForItself(term.kind, word)));
 }
@@ -253,8 +259,14 @@ function standsForItself(kind: SecretKind, word: Word): boolean {
   if (kind === "pin") return isPin(word.text);
   if (kind === "key") return isMachineMade(word.text);
   if (kind === "any-key") return false;
-  if (kind === "secret") return isSecretValue(word.text);
-  return (isMixed(word.text) && !isCounted(word.text)) || (word.quoted && isQuotedValue(word.text));
+  const strength = strengthOf(word.text);
+  if (kind === "secret") return strength >= 2 && !isNameOfSecret(word.text);
+  return strength >= (looksLikeAReference(word.text) ? 3 : 2) || (word.quoted && isQuotedValue(word.text));
+}
+
+/** The only word of its line. */
+function isAlone(text: string, word: Word): boolean {
+  return /(?:^|\n)[ \t>*`"'-]*$/.test(text.slice(Math.max(0, word.start - 20), word.start)) && /^[ \t`"'*]*(?:\r?\n|$)/.test(text.slice(word.end, word.end + 20));
 }
 
 /**
@@ -263,17 +275,17 @@ function standsForItself(kind: SecretKind, word: Word): boolean {
  */
 function pairAfter(reader: SecretReader, term: Term): Span[] {
   const { text } = reader;
-  // Behind "user" and "account", "admin / editor" are roles.
-  const holds = (value: string, closes: boolean): boolean =>
-    term.kind === "login" ? isMixed(value) || (closes && isChosenWord(value)) : isClearlyMixed(value);
   let at = term.end;
   // The beginning of an address: "root@acme.test".
   if (text[at] === "@") return [];
   let user = isUserName(term.name) ? term.name : "";
+  // Behind "user" and "account", "admin / editor" are roles.
+  const holds = (value: string, closes: boolean): boolean =>
+    strengthOf(value) >= (term.kind !== "login" ? (isUserName(user) ? 2 : 3) : closes ? 1 : 2) && !(term.kind !== "login" && looksLikeAReference(value));
   // "admin/admin123", but no path: "src/admin/users".
   if (user && /[/:]/.test(text[at] ?? "") && /\S/.test(text[at + 1] ?? " ") && text[term.start - 1] !== "/") {
     const word = reader.word(at + 1);
-    return word && isMixed(word.text) && !isCounted(word.text) ? [word] : [];
+    return word && strengthOf(word.text) >= 2 && !looksLikeAReference(word.text) ? [word] : [];
   }
   for (let count = 0; count < MOST_WORDS; count++) {
     at += reader.sign(at).length;
@@ -288,14 +300,14 @@ function pairAfter(reader: SecretReader, term: Term): Span[] {
       if (word.stops) return [];
       continue;
     }
-    if (slash && user && (term.kind === "login" && !isUserName(user) ? isMixed(word.text) : holds(word.text, word.closes))) return [word];
+    if (slash && user && (term.kind === "login" && !isUserName(user) ? strengthOf(word.text) >= 2 : holds(word.text, word.closes))) return [word];
     const cut = word.quoted ? -1 : word.text.search(/[/:]/);
     const mayBePlain = word.closes && (word.text[cut] === ":" || word.text.slice(cut + 1) === word.text.slice(0, cut));
     if (cut > 0 && isUserName(word.text.slice(0, cut)) && holds(word.text.slice(cut + 1), mayBePlain)) {
       return [{ start: word.start + cut + 1, end: word.end }];
     }
     if (term.kind === "login" && isScrambled(word.text)) return [word];
-    if (isUserName(user) && isClearlyMixed(word.text)) return [word];
+    if (isUserName(user) && strengthOf(word.text) >= 2 && !looksLikeAReference(word.text)) return [word];
     if (word.stops) return [];
     user = word.text;
   }

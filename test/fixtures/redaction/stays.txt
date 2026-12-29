@@ -257,3 +257,8 @@ docker login ghcr.io --username mira --password-stdin
 ssh -p 2222 root@acme.test
 curl -u 1000:1000 x
 mysql -p 3306
+
+# "becomes" says that something changes
+`isReady` becomes true when `passwordField` is empty
+the flag `mayLogin` became false after the token expired
+the session becomes invalid once the password changes

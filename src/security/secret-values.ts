@@ -60,7 +60,7 @@ const PRODUCT_VERSION = new RegExp(
   + "|ipados|android|swift|react|vue|angular|next|nuxt|vite|tailwind|gpt|claude|gemini|gemma|qwen|llama|opus|sonnet|haiku|mistral"
   + "|glm|kimi|chrome|safari|firefox|iphone|ipad|pixel|bcrypt|zxcvbn)[-.]?\\d{1,3}(?:\\.\\d+)*(?:[-:][\\w.]+)*$",
 );
-/** "phase2", "server12": things that are counted, wherever a password is not named outright. */
+/** "phase2", "server12": things that are counted. */
 const COUNTED = new RegExp(
   "^(?:phase|step|stage|version|release|sprint|part|page|chapter|section|team|room|area|studio|mac|server|staging|prod|dev|web|app|api"
   + "|db|box|worker|host|vm|project|build|issue|ticket|pr|order|item|line|row|case|task|run|job|day|week|month|year|item)[-_.]?\\d{1,4}$",
@@ -94,9 +94,6 @@ const STANDARD = /^(?:aes|rsa|sha|hmac|ecdsa|hs|rs|es|utf|iso|rfc|cve|tls|ssl|gh
 const CODE = /[()[\]{}<>|\\`"]|&\w{2,4};|::|&&/;
 /** "test-internal-key": everybody may know it, and the command it stands in is worth keeping. */
 const SAMPLE = /^(?:test|dummy|fake|fixture|stub|unused|example|sample|mock|placeholder|your|foo|bar|local|dev)(?:[-_].*)?$/i;
-/** "A1B2-C3D4-E5F6-G7H8" */
-const LICENCE_KEY = /^[A-Z0-9]{4,8}(?:-[A-Z0-9]{4,8}){2,7}$/;
-/** "stripe-prod-webhook-2": what somebody called a secret, not the secret. */
 const KEBAB_NAME = /^[a-z]+(?:[-_.][a-z]+)+(?:[-_.]?\d{1,3})?$/;
 
 function isBase64(value: string): boolean {
@@ -134,37 +131,42 @@ function saysNothing(value: string): boolean {
 }
 
 /** Letters together with digits or signs: no ordinary word. */
-export function isMixed(value: string): boolean {
+function isMixed(value: string): boolean {
   return value.length >= 6 && !/\s/.test(value) && LETTER.test(value) && (DIGIT.test(value) || SIGN.test(value)) && !isName(value);
 }
 
 /**
- * For places where any other word may stand as well: no "phase2", no "test_group_2", no commit and
- * no code, but "sommer24" and "Sommer!7".
+ * How much a word looks like a password:
+ * 0 a name, or a word that says something about it · 1 an ordinary word or number · 2 with digits
+ * or signs in it, "sommer24" · 3 the way people build them, "Sommer2024", "ChalkBoard8", "kiwi#42" ·
+ * 4 nothing else looks like that, "Tr0ub4dor-Q8x"
  */
-export function isClearlyMixed(value: string): boolean {
-  return isMixed(value) && !COUNTED.test(plainForm(value)) && !isCommit(value) && !CODE.test(value)
-    && !/^[a-z0-9]+(?:[_.:-][a-z0-9]+)+$/.test(value) && !/^[\w-]+(?:[_.:][\w-]+){2,}$/.test(value)
-    && !/^\*|\*$/.test(value)
-    && (PASSWORD_SIGN.test(value) || (/@/.test(value) && /\p{Lu}/u.test(value)) || /\d{2}/.test(value) || (/\p{Lu}/u.test(value) && DIGIT.test(value)) || digitGroups(value) > 1);
+export function strengthOf(value: string): number {
+  if (isScrambled(value)) return 4;
+  if (isMixed(value)) return isBuiltLikeAPassword(value) ? 3 : 2;
+  return isChosenWord(value) ? 1 : 0;
 }
 
-/** Quoted right behind the word, without "is" or a colon: one word, as in `PASSWORD 'sommer'`. */
-export function isQuotedWord(value: string): boolean {
-  return !/\s/.test(value) && !isReferenceLike(value) && (isMixed(value) || (isChosenWord(value) && !/\p{Ll}\p{Lu}/u.test(value)));
+function isBuiltLikeAPassword(value: string): boolean {
+  if (looksLikeAReference(value)) return false;
+  return hasEveryClass(value) || (DIGIT.test(value) && /[\p{L}\p{N}][!#$%^&?§€£]/u.test(value))
+    || /^(?:\p{Lu}\p{Ll}+){1,4}[-_]?\d{2,4}[!?#$%&*.]{0,2}$/u.test(value) || /^(?:\p{Lu}\p{Ll}+[-_]?){2,4}\d{1,4}[!?#$%&*.]{0,2}$/u.test(value);
 }
 
-/** "test_group_2", "4a4b87d", "foo(bar)": right behind the word "password" these are something else. */
-export function isReferenceLike(value: string): boolean {
-  return isCommit(value) || CODE.test(value) || /^[a-z0-9]+(?:[_.:][a-z0-9]+)+$/.test(value);
+/** "phase2", "test_group_2", "4a4b87d", "foo(bar)", "*claims*": beside a secret word these are something else. */
+export function looksLikeAReference(value: string): boolean {
+  return COUNTED.test(plainForm(value)) || isCommit(value) || CODE.test(value) || /^\*|\*$/.test(value)
+    || /^[a-z0-9]+(?:[_.:-][a-z0-9]+)+$/.test(value) || /^[\w-]+(?:[_.:][\w-]+){2,}$/.test(value)
+    || (!DIGIT.test(value) && !PASSWORD_SIGN.test(value) && !(/@/.test(value) && /\p{Lu}/u.test(value)));
 }
 
-export function isCounted(value: string): boolean {
-  return COUNTED.test(plainForm(value));
+/** `someVariable` */
+export function isIdentifier(value: string): boolean {
+  return /^\p{L}*\p{Ll}\p{Lu}\p{L}*$/u.test(value);
 }
 
 /** The plain word or number somebody chose: "sommer", "blue-tiger", "123456". */
-export function isChosenWord(value: string): boolean {
+function isChosenWord(value: string): boolean {
   return /^[\p{L}\p{N}_-]{4,64}!?$/u.test(value) && saysNothing(value);
 }
 
@@ -202,25 +204,28 @@ export function isMachineMade(value: string): boolean {
   return value.length >= 20 && /[a-z]/.test(value) && /[A-Z]/.test(value) && !isMadeOfWords(value);
 }
 
-/** "client secret: hunter2", but not the name under which it is kept. */
-export function isSecretValue(value: string): boolean {
-  return (isMixed(value) && !KEBAB_NAME.test(value)) || isMachineMade(value);
+/** "stripe-prod-webhook-2": the name under which a secret is kept. */
+export function isNameOfSecret(value: string): boolean {
+  return KEBAB_NAME.test(value);
 }
 
 /** Behind "key" alone, which is often only the name of an entry: "user-profile-cache-v2". */
 export function isLongKey(value: string): boolean {
-  return isLicenceKey(value) || (value.length >= 20 && (isScrambled(value) || (/[0-9a-f]{16}/i.test(value) && isMachineMade(value))));
+  return isGroupedKey(value) || (value.length >= 20 && (isScrambled(value) || (/[0-9a-f]{16}/i.test(value) && isMachineMade(value))));
 }
 
-function isLicenceKey(value: string): boolean {
-  return LICENCE_KEY.test(value) && /[A-Z]/.test(value) && DIGIT.test(value) && !UUID.test(value);
+/** "A1B2-C3D4-E5F6", "sess-9c81-44de-8f2a": groups of digits and letters. A date or a version has only digits in them. */
+function isGroupedKey(value: string): boolean {
+  if (!/^[A-Za-z0-9]+(?:[-_][A-Za-z0-9]+){2,9}$/.test(value) || UUID.test(value)) return false;
+  const groups = value.split(/[-_]/).filter((group) => group.length >= 4 && DIGIT.test(group));
+  return groups.length >= 3 && groups.filter((group) => /[A-Za-z]/.test(group)).length >= 2;
 }
 
 /** So odd that it is a secret wherever it stands near one: "Tr0ub4dor-Q8x", "xK9#mQ2vL!". */
 export function isScrambled(value: string): boolean {
   if (value.length < 8 || !DIGIT.test(value) || /\s/.test(value) || UUID.test(value) || isCommit(value)) return false;
   if (CODE.test(value) || isName(value)) return false;
-  if (isBase64(value) || isLicenceKey(value) || hasEveryClass(value)) return true;
+  if (isBase64(value) || isGroupedKey(value) || (hasEveryClass(value) && !/^\*|\*$/.test(value))) return true;
   return value.split(/[^\p{L}\p{N}]+/u).some((part) =>
     part.length >= 6 && LETTER.test(part) && digitGroups(part, false) > 1 && !/^(?:0x)?[0-9a-f]{6,12}$/.test(part));
 }
@@ -233,11 +238,6 @@ function hasEveryClass(value: string): boolean {
 export function isPasswordLike(value: string): boolean {
   return value.length >= 8 && value.length <= 64 && /[\p{L}\p{N}][!^][\p{L}\p{N}]/u.test(value) && hasEveryClass(value)
     && !/[\\/()<>{}[\]"'`=:;,]/.test(value) && !isName(value);
-}
-
-/** "Sommer2027", when it stands right beside a password word. */
-export function isWordWithYear(value: string): boolean {
-  return /^\p{Lu}\p{Ll}{3,}\d{2,4}[!?#$%&*]{0,2}$/u.test(value) && !isName(value) && !isCounted(value);
 }
 
 export function isEmail(value: string): boolean {

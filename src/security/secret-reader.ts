@@ -134,7 +134,8 @@ export class SecretReader {
   }
 
   private describe(start: number, end: number, after: number, value = this.text.slice(start, end), quoted = value.length < end - start): Word {
-    const trailing = this.text.slice(end, after);
+    // Behind a closing quote the full stop stands outside the word.
+    const trailing = quoted ? /^[.,;:?!)]*/.exec(this.text.slice(after, after + 4))![0] : this.text.slice(end, after);
     const behind = this.text.slice(after, after + 40);
     const next = /^[ \t]+(\p{L}+)/u.exec(behind)?.[1];
     const stops = (/[.?]/.test(trailing) && !ABBREVIATION.test(value)) || (value.endsWith("!") && /^\s+\p{Lu}/u.test(behind));
