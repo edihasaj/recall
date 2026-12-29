@@ -22,6 +22,8 @@ import {
 import type { EnqueueConfig, EnqueueCounts } from "./task-queue.js";
 import type { MaintenanceTaskKind } from "../types.js";
 import { isUmpSourceCaptureContext } from "../capture/provenance.js";
+import { mergeConflict } from "../capture/merge-guard.js";
+import type { MemoryItem } from "../types.js";
 
 // --- Producers ---
 
@@ -101,6 +103,8 @@ export function produceRefineCandidateTasks(
 
   let enqueued = 0;
   for (const row of candidates) {
+    // Refining keeps only durable rules; a fact said twice is not one.
+    if (row.type === "decision") continue;
     if (row.repetition_count < config.refine_min_repetition) continue;
     if (!row.repo) continue;
 
@@ -221,7 +225,10 @@ export async function produceMergeDuplicateTasks(
     const peerRows = db.select().from(memories)
       .where(inArray(memories.id, peers.map((p) => p.id)))
       .all()
-      .filter((row) => !isUmpSourceCaptureContext(row.capture_context));
+      .filter((row) => !isUmpSourceCaptureContext(row.capture_context))
+      // A peer the guard holds apart from the anchor says something
+      // different; it never joins the anchor's cluster.
+      .filter((row) => !mergeConflict(mem as unknown as MemoryItem, row.text));
     if (peerRows.length === 0) continue;
 
     const cluster = [mem.id, ...peerRows.map((r) => r.id)].sort();

@@ -5,12 +5,14 @@
  * appends evidence, counts a repetition, and can promote the old text to
  * active. That is only correct for a restatement. A capture that contradicts
  * the match must become its own memory; otherwise the old text wins and the
- * user's new rule silently disappears.
+ * user's new rule silently disappears. A changed name, number or date is
+ * a new statement too, even when the rest of the wording is the same.
  */
 
 import { checkContradiction } from "../contradictions/detector.js";
 import type { ContradictionMatch } from "../contradictions/detector.js";
 import { polarityFlips } from "../contradictions/polarity.js";
+import { changedDetail } from "./same-statement.js";
 import type { MemoryItem } from "../types.js";
 
 export interface MergeConflict {
@@ -29,6 +31,11 @@ export function mergeConflict(existing: MemoryItem, candidateText: string): Merg
   const flip = polarityFlips(existing.text, candidateText)[0];
   if (flip) {
     return { reason: `the statements disagree about ${flip.term}` };
+  }
+
+  const changed = changedDetail(existing.text, candidateText, existing.type);
+  if (changed !== null) {
+    return { reason: `changed detail: ${changed}` };
   }
 
   return null;
