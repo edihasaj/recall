@@ -296,13 +296,24 @@ describe("the lines that are shown", () => {
 
   describe("when he writes in another language", () => {
     const near = (message: string) => nearestLines(message, all(), null, new Map()).map(({ text }) => text);
-    const said = (text: string, own_words: string) => line(text, 9, {}, { own_words });
+    const said = (text: string, own_words: string, context = own_words) => line(text, 9, {}, { own_words, context });
 
-    it("are found by his own sentence, also when the words end otherwise", () => {
+    it("are found by what he typed then, also when the words end otherwise", () => {
       said("Bookings close an hour before the class.", "buchungen schließen eine stunde vor dem kurs");
       line("The gym closes on Monday.");
       expect(near("beim kurs die buchung erst zwei stunden vorher schliessen")).toEqual(["Bookings close an hour before the class."]);
       expect(near("BÜCHUNG VOR DEN KÜRSEN")).toEqual(["Bookings close an hour before the class."]);
+    });
+
+    it("are found by the other sentences of a short message too, and of a long one by his own words alone", () => {
+      const own = "nie öfter, sonst steht der server";
+      said("Never more often, or the server stops.", own, `die preise holt der bote alle zehn minuten. ${own}`);
+      expect(near("der bote holt die preise jetzt alle fünf minuten")).toHaveLength(1);
+      closeDb();
+      db = freshOwnStore();
+      said("Never more often, or the server stops.", own, `die preise holt der bote alle zehn minuten. ${"und noch etwas. ".repeat(20)}${own}`);
+      expect(near("der bote holt die preise jetzt alle fünf minuten")).toHaveLength(0);
+      expect(near("der server steht schon wieder")).toHaveLength(1);
     });
 
     it("need more than one word that is the same", () => {

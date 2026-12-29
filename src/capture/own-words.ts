@@ -52,9 +52,18 @@ function joined(sentences: readonly string[], places: ReadonlySet<number>): stri
 
 /** His own words behind the line as it stands now: those that he said last. A mere "confirm" says nothing new. */
 export function ownWordsOf(memory: Pick<MemoryItem, "evidence">): string | null {
+  return lastSaid(memory)?.own_words ?? null;
+}
+
+/** What to look for a translated line by: his own words, with the whole message when it is short, because the name may stand in another sentence of it. */
+export function messageBehind(memory: Pick<MemoryItem, "evidence">): string | null {
+  const { own_words, context = "" } = lastSaid(memory) ?? {};
+  return own_words ? `${own_words} ${context.length <= MOST_CHARS ? context : ""}` : null;
+}
+
+function lastSaid(memory: Pick<MemoryItem, "evidence">) {
   const said = memory.evidence.flatMap((entry) =>
     entry.type === "session_correction" && isUserWritten(entry) && entry.context !== EXPLICIT_CONFIRM_CONTEXT ? [entry] : []);
-  const last = said.reduce<(typeof said)[number] | undefined>(
+  return said.reduce<(typeof said)[number] | undefined>(
     (best, next) => (!best || Date.parse(next.said_again_at ?? next.timestamp) >= Date.parse(best.said_again_at ?? best.timestamp) ? next : best), undefined);
-  return last?.own_words ?? null;
 }

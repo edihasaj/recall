@@ -6,6 +6,8 @@
   sees which line of the list you mean. It writes a new one that keeps all else and names
   what is over. The older line leaves the list. One that you had confirmed stays until
   the new one is confirmed too, and says that it no longer holds.
+- A fault that you report ("the total shows no tax, fix that") is no longer saved as a fact.
+  A model of your own that sees the older line about it also knows that this line still holds.
 - When you write in another language than English, your own sentence now stands behind the
   English line. A model translates names as well, so a shop called "Molla" became "the
   apple", and an agent did not find the rule about it.

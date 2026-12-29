@@ -1,7 +1,7 @@
 import type { RecallDb } from "../db/client.js";
 import { repeatConflict } from "../capture/merge-guard.js";
 import { changesAmong, lastChangeOf, saysTheSame } from "../capture/outdated.js";
-import { ownWordsOf } from "../capture/own-words.js";
+import { messageBehind, ownWordsOf } from "../capture/own-words.js";
 import { renderMemoryText, renderOwnWords } from "../compiler/context-render.js";
 import { memoriesOnList } from "../compiler/session-list.js";
 import { generateEmbedding, loadEmbeddingConfigFromEnv, loadStoredVectors } from "../embeddings/embeddings.js";
@@ -51,7 +51,7 @@ export async function linesAbout(db: RecallDb, task: MaintenanceTask): Promise<M
   return nearestLines(message, lines, vector, config && vector ? loadStoredVectors(db, lines, config) : new Map());
 }
 
-/** The nearest by meaning, by the words of his own sentence, and by the words of the line. */
+/** The nearest by meaning, by the words that he typed for the line then, and by the words of the line. */
 export function nearestLines(
   message: string,
   lines: readonly MemoryItem[],
@@ -64,7 +64,7 @@ export function nearestLines(
     return vector && other?.length === vector.length ? other.reduce((sum, value, i) => sum + value * vector[i]!, 0) / length : 0;
   });
   const byWords = nearest(lines, LEAST_WORDS, (line) => retrievalMatchScore(message, line.text).score);
-  return [...new Set([...byMeaning, ...nearestByOwnWords(message, lines), ...byWords])];
+  return [...new Set([...byMeaning, ...nearestByHisWords(message, lines), ...byWords])];
 }
 
 /**
@@ -72,9 +72,9 @@ export function nearestLines(
  * more, but for the endings of the words. A rare beginning says more than one that stands in every sentence. Of 113
  * invented messages in Albanian 74 had their line in view without this, and 95 with it.
  */
-function nearestByOwnWords(message: string, lines: readonly MemoryItem[]): MemoryItem[] {
+function nearestByHisWords(message: string, lines: readonly MemoryItem[]): MemoryItem[] {
   const typed = beginnings(message);
-  const said = new Map(lines.map((line) => [line, beginnings(ownWordsOf(line) ?? "")] as const));
+  const said = new Map(lines.map((line) => [line, beginnings(messageBehind(line) ?? "")] as const));
   const held = [...said.values()].filter((words) => words.size > 0);
   const rareness = (word: string): number => Math.log(1 + held.length / (1 + held.filter((words) => words.has(word)).length));
   const weights = new Map([...typed].map((word) => [word, rareness(word)]));
