@@ -8,6 +8,7 @@ import {
   isUserWritten,
 } from "../capture/provenance.js";
 import { isAgentAuthoredPrompt } from "../capture/agent-authored.js";
+import { isHighRiskRule } from "../capture/correction-detect.js";
 import type { RecallDb } from "../db/client.js";
 import { memories } from "../db/schema.js";
 import { memoryDedupeKey } from "./dedupe.js";
@@ -42,6 +43,7 @@ export function promoteMemory(
   // silently turn them into automatic coding instructions.
   if (isUmpSourceRecord(mem)) return false;
   if (reason !== "explicit_confirm" && hasNonDurableProvenance(mem)) return false;
+  if (reason !== "explicit_confirm" && mem.status !== "active" && waitsForTheUser(mem)) return false;
 
   let newConfidence: number;
   if (reason === "explicit_confirm") {
@@ -83,6 +85,10 @@ export function promoteMemory(
   }
   return true;
 }
+
+/** What is risky, and what nobody knows the place of, only becomes active by the user's own yes, however often it was said. */
+const waitsForTheUser = (memory: MemoryItem): boolean =>
+  memory.capture_context?.scope_unresolved === true || isHighRiskRule(memory.text);
 
 export function demoteMemory(
   db: RecallDb,

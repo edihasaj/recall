@@ -928,10 +928,13 @@ describe("applyExtractRulesFromPrompt repetition and promotion", () => {
     expect(memories[0]!.status).toBe("candidate");
   });
 
-  it("never repetition-promotes a high-risk rule", () => {
+  it.each([
+    ["the words say it", "Delete all settings on startup"],
+    ["only the model says it", "Empty the staging bucket after each run"],
+  ])("never repetition-promotes a high-risk rule, when %s", (_, text) => {
     const db = freshDb();
     const destructive = {
-      text: "Delete all settings on startup",
+      text,
       type: "rule" as const,
       scope: "repo" as const,
       path_scope: null,
