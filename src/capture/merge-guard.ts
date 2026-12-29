@@ -52,7 +52,7 @@ function opposite(existing: MemoryItem, candidateText: string): MergeConflict | 
  */
 export function repeatConflict(existing: MemoryItem, candidateText: string): MergeConflict | null {
   if (normalizeDedupeText(existing.text) === normalizeDedupeText(candidateText)) return null;
-  return mergeConflict(existing, candidateText) ?? conflictAbout(changedWord(existing.text, candidateText, existing.type));
+  return mergeConflict(existing, candidateText) ?? conflictAbout(changedWord(existing.text, candidateText));
 }
 
 export interface ClosestStatement {

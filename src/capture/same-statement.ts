@@ -1,5 +1,3 @@
-import type { MemoryType } from "../types.js";
-
 // Two sentences that look alike can still say something different: one name, number or tool is another one. Here is
 // what tells them apart without a model. It rather keeps two entries than lose what the user said last.
 
@@ -14,7 +12,7 @@ const FILLERS = list(
 /** What stands right behind these belongs to them, wherever they stand in the sentence. */
 const RELATIONS = list("not from to before after over under than into by until without except behind of in on at with for");
 /** Without one of these a sentence says something else. "May" is not "must", and "was" is over. */
-const LIMITS = list("not only without except until unless when before after may was will");
+const LIMITS = list("not only without except until unless when before after may was will necessary needless");
 /** They carry no fact, but "in this repo" is not "in that repo". */
 const NEAR = list("this these here");
 const FAR = list("that those there");
@@ -39,6 +37,9 @@ const NUMBERS: Readonly<Record<string, number>> = Object.fromEntries([
   ..."twenty thirty forty fifty sixty seventy eighty ninety".split(" ").map((word, index) => [word, (index + 2) * 10]),
 ]);
 const SCALES: Readonly<Record<string, number>> = { hundred: 100, thousand: 1000 };
+const MONTHS = list("january february march april may june july august september october november december");
+/** "Push directly to main" and "push to main directly": these say the same nearly anywhere. */
+const LOOSE = list("directly immediately automatically manually locally usually normally again soon twice too together");
 
 interface Word {
   raw: string;
@@ -48,6 +49,8 @@ interface Word {
   isName: boolean;
   /** "Drita owns it": the first word may be a name as well. */
   mayBeName: boolean;
+  /** It begins a part like "for Python" or "when it fails", which may stand at the beginning or at the end. */
+  beginsPart?: boolean;
 }
 
 const WORD = /\p{Nd}+(?:[.,:]\p{Nd}+)*|\p{L}[\p{L}\p{M}]*(?:['’]\p{L}+)?/gu;
@@ -63,8 +66,8 @@ function wordsOf(text: string): Word[] {
       continue;
     }
     const plain = raw.toLowerCase().replaceAll("’", "'");
-    // "can't" and "won't" forbid, "Mira's" is Mira.
-    const key = plain.endsWith("n't") ? "not" : plain.replace(/'\p{L}+$/u, "");
+    // "can't" and "won't" forbid, "needn't" does not. "Mira's" is Mira.
+    const key = plain === "needn't" ? "needless" : plain.endsWith("n't") ? "not" : plain.replace(/'\p{L}+$/u, "");
     const last = words.at(-1);
     // "9am" and "9 am" are one number, and "9 pm" is another one.
     if (last?.isNumber && (key === "am" || key === "pm")) {
@@ -76,15 +79,17 @@ function wordsOf(text: string): Word[] {
     const isName = isPlace || /\p{Lu}/u.test(isFirst ? raw.slice(1) : raw);
     words.push({ raw, key: inContext(key, last?.key ?? "", text.slice(end, end + 8)), isNumber: false, isName, mayBeName: isFirst && !isName && /^\p{Lu}/u.test(raw) });
   }
-  return withNumbers(words);
+  return withDates(withNumbers(words));
 }
 
 /** A few small words mean something else beside another one. */
 function inContext(key: string, before: string, behind: string): string {
   // "Can you use pnpm" asks for it, "you can use pnpm" allows it. "Will not" is "won't".
   if (/^(?:can|could|will)$/.test(key) && /^\s+(?:you|we|not|never)\b/i.test(behind)) return "please";
-  // "You do not have to sign it" is not "do not sign it".
-  if (/^(?:need|needs|have|has)$/.test(key) && (before === "not" || before === "never")) return "necessary";
+  // "You need not sign it" and "you do not have to sign it" are not "do not sign it".
+  const isNeed = /^needs?$/.test(key);
+  if (isNeed && /^\s+not\b/i.test(behind)) return "needless";
+  if ((isNeed || (/^(?:have|has)$/.test(key) && /^\s+to\b/i.test(behind))) && (SAME[before] ?? before) === "not") return "necessary";
   // "In this repo" is here.
   if (before === "this" && /^(?:repo|repository|project|codebase)$/.test(key)) return "here";
   return key;
@@ -119,6 +124,15 @@ function withNumbers(words: Word[]): Word[] {
   return out;
 }
 
+/** "5 March" is "March 5". */
+function withDates(words: Word[]): Word[] {
+  for (let at = 1; at < words.length; at++) {
+    const [day, month] = [words[at - 1]!, words[at]!];
+    if (day.isNumber && MONTHS.has(month.key)) [words[at - 1], words[at]] = [month, day];
+  }
+  return words;
+}
+
 /** "Tests", "testing" and "tested" are one word here. */
 function stem(key: string): string {
   let word = key;
@@ -134,13 +148,33 @@ function plainKey({ key, isNumber }: Word): string {
 }
 
 function contentOf(words: Word[]): Word[] {
-  return words.filter(({ key, isName }) => isName || !FILLERS.has(key)).map((word) => ({ ...word, key: plainKey(word) }));
+  const content: Word[] = [];
+  let beginsPart = false;
+  for (const word of words) {
+    const key = plainKey(word);
+    beginsPart ||= RELATIONS.has(key) || key === "when" || key === "unless";
+    if (!word.isName && FILLERS.has(word.key)) continue;
+    content.push({ ...word, key, beginsPart });
+    beginsPart = false;
+  }
+  return content;
 }
+
+const keysOf = (words: Word[]): ReadonlySet<string> => new Set(words.map(({ key }) => key));
 
 /** The first of these that the others do not have. */
 function missingIn(others: Word[], words: Word[]): Word | undefined {
-  const keys = new Set(others.map(({ key }) => key));
+  const keys = keysOf(others);
   return words.find(({ key }) => !keys.has(key));
+}
+
+/** What is left of both without the words at the beginning and at the end that they share. */
+function difference(a: Word[], b: Word[]): [Word[], Word[]] {
+  const most = Math.min(a.length, b.length);
+  let [from, behind] = [0, 0];
+  while (from < most && a[from]!.key === b[from]!.key) from += 1;
+  while (behind < most - from && a.at(-1 - behind)!.key === b.at(-1 - behind)!.key) behind += 1;
+  return [a.slice(from, a.length - behind), b.slice(from, b.length - behind)];
 }
 
 const numbersOf = (words: Word[]): Word[] => words.filter(({ isNumber }) => isNumber);
@@ -174,29 +208,36 @@ export function lostInRewording(said: string, reworded: string, around = ""): st
   const known = a.concat(wordsOf(around));
   const limits = (words: Word[]) => words.filter(({ key }) => LIMITS.has(key));
   const isLost = missingIn(numbersOf(b), numbersOf(a)) ?? lostName(a, b)
-    // "Use pnpm" may become "use pnpm, never npm".
-    ?? missingIn(limits(has), limits(had)) ?? missingIn(limits(had), limits(has).filter(({ key }) => key !== "not"));
+    ?? missingIn(limits(has), limits(had)) ?? missingIn(limits(had), limits(has).filter(({ key }) => key !== "not")) ?? denied(had, has);
   const isNew = missingIn(known, numbersOf(b))
     // "For Python" may be added. In the place of another word it can be somebody else.
     ?? (missingIn(has, had) && missingIn(known, namesOf(b)));
-  // One word in the place of another. "She" may become the name that was said before.
-  const others = had.length === has.length ? has.filter(({ key }, at) => key !== had[at]!.key && !(SHE.has(had[at]!.raw.toLowerCase()) && !missingIn(known, [has[at]!]))) : [];
-  return (isLost ?? isNew ?? pointsElsewhere(a, b) ?? pointsElsewhere(b, a) ?? (others.length === 1 ? others[0] : undefined)
-    ?? swapped(had, has) ?? turnedRound(a, b))?.raw ?? null;
+  // One part in the place of another. "She" may become the name that was said before.
+  const isKnown = new Set(known.map(plainKey));
+  const [gone, put] = difference(had.map((word, at) => (SHE.has(word.raw.toLowerCase()) && isKnown.has(has[at]?.key ?? "") ? has[at]! : word)), has);
+  const goneKeys = keysOf(gone);
+  const isOther = gone.length > 0 && !put.some(({ key }) => goneKeys.has(key)) ? put[0] : undefined;
+  return (isLost ?? isNew ?? pointsElsewhere(a, b) ?? pointsElsewhere(b, a) ?? isOther ?? swapped(had, has) ?? turnedRound(a, b))?.raw ?? null;
 }
 
-/**
- * The word that makes the next sentence another statement, or null when it only says the same again. A rule may have a
- * part at another place: "before pushing, run the tests". A fact has to have the same words in the same order.
- */
-export function changedWord(before: string, next: string, type: MemoryType): string | null {
+/** "Not" before a word that was said without it. "Use pnpm" may become "use pnpm, never npm", but not "never use pnpm". */
+function denied(had: Word[], has: Word[]): Word | undefined {
+  const behindNot = new Set(had.flatMap(({ key }, at) => (key === "not" ? [had[at + 1]?.key] : [])));
+  const known = keysOf(had);
+  return has.find(({ key }, at) => {
+    const next = has[at + 1]?.key;
+    return key === "not" && !behindNot.has(next) && (next === undefined || known.has(next));
+  });
+}
+
+/** The word that makes the next sentence another statement, or null when it only says the same again. */
+export function changedWord(before: string, next: string): string | null {
   const [a, b] = [wordsOf(before), wordsOf(next)];
   const [had, has] = [contentOf(a), contentOf(b)];
   const other = plainlyOther(a, b) ?? otherPeople(a, b) ?? missingIn(had, has) ?? missingIn(has, had);
   if (other) return other.raw;
   const from = had.findIndex(({ key }, at) => key !== has[at]?.key);
-  if (had.length === has.length && from < 0) return null;
-  if (type !== "decision" && isMoved(had, has)) return null;
+  if ((had.length === has.length && from < 0) || isMoved(had, has)) return null;
   return (has[from] ?? had[from] ?? has[had.length])!.raw;
 }
 
@@ -211,22 +252,15 @@ function swapped(a: Word[], b: Word[]): Word | undefined {
 /** No rule is longer. In a longer text the order counts. */
 const MOST_WORDS = 200;
 
-/** "Push directly to main" and "push to main directly": these stand nearly anywhere, and so does the 5 of "5 March". */
-const LOOSE = list("first last again later soon twice too together alone");
-const isLoose = (word: Word | undefined): boolean => word !== undefined && (word.isNumber || LOOSE.has(word.key) || /ly$/i.test(word.raw));
-
-/** The same words, but the sentence begins with another part, or a loose word stands elsewhere. */
+/** The same words, but a whole part or a loose word stands elsewhere: "Before pushing, run the tests". */
 function isMoved(a: Word[], b: Word[]): boolean {
   if (a.length !== b.length || a.length > MOST_WORDS) return false;
-  const [first, second] = [a, b].map((words) => words.map(({ key }) => key)) as [string[], string[]];
-  const equals = (one: string[], other: string[]) => one.every((key, at) => key === other[at]);
-  if (first.some((_, cut) => equals(first.slice(cut).concat(first.slice(0, cut)), second))) return true;
-  let [from, to] = [0, first.length];
-  while (from < to && first[from] === second[from]) from += 1;
-  while (to > from && first[to - 1] === second[to - 1]) to -= 1;
-  const [middle, other] = [first.slice(from, to), second.slice(from, to)];
-  return (isLoose(a[from]) && equals(middle.slice(1).concat(middle.slice(0, 1)), other))
-    || (isLoose(a[to - 1]) && equals(middle.slice(-1).concat(middle.slice(0, -1)), other));
+  const turned = (words: Word[], cut: number, others: Word[]) => words.slice(cut).concat(words.slice(0, cut)).every(({ key }, at) => key === others[at]!.key);
+  // Where such a part stands at the end, a word like "before" leads it in. "The api needs the worker" has none.
+  if (a.some(({ beginsPart }, cut) => (beginsPart || b[b.length - cut]?.beginsPart) && turned(a, cut, b))) return true;
+  const [middle, other] = difference(a, b);
+  const isLoose = (word: Word | undefined): boolean => LOOSE.has(word?.raw.toLowerCase() ?? "");
+  return (isLoose(middle[0]) && turned(middle, 1, other)) || (isLoose(middle.at(-1)) && turned(middle, middle.length - 1, other));
 }
 
 /** "We" in one and "they" in the other. "I want you to use it" has two of them, and one is enough. */

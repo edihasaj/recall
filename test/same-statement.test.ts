@@ -1,8 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { changedDetail, changedWord, lostInRewording } from "../src/capture/same-statement.js";
-import type { MemoryType } from "../src/types.js";
 
-const bothWays = (a: string, b: string, type: MemoryType): Array<string | null> => [changedWord(a, b, type), changedWord(b, a, type)];
+const bothWays = (a: string, b: string): Array<string | null> => [changedWord(a, b), changedWord(b, a)];
 
 describe("the same said again", () => {
   it.each([
@@ -19,27 +18,27 @@ describe("the same said again", () => {
     ["Keep 12000 rows", "Keep twelve thousand rows"],
     ["The gate opens at 8am", "The gate opens at 8 am"],
     ["Remember: the repository has two owners", "The repo has 2 owners"],
-    ["100 and 200 are the limits", "200 and 100 are the limits"],
     ["Use pnpm, not npm", "Use pnpm, no npm"],
     ["The release is on 5 March", "The release is on March 5"],
+    ["The release is on 5 March 2027", "The release is on March 5, 2027"],
     ["Before pushing, run the linter", "Run the linter before pushing"],
     ["When Drita opens an incident, cc Arben", "cc Arben when Drita opens an incident"],
+    ["Use uv for Python", "For Python use uv"],
+    ["Unless Drita says so, release nothing", "Release nothing unless Drita says so"],
+    ["You do not have to sign the commits", "No need to sign the commits"],
+    ["We don't have a staging server", "We have no staging server"],
     ["Can you use pnpm for that", "Use pnpm for that"],
     ["We won't deploy on Sundays", "We will not deploy on Sundays"],
     ["Guests can not open the door", "Guests can't open the door"],
     ["Use pnpm in this repo", "Use pnpm here"],
     ["Do not use npm. Use pnpm instead.", "Do not use npm, use pnpm."],
-    ["Check the numbers first", "First check the numbers"],
     ["Whenever the tests fail, tell me", "If the tests fail, tell me"],
     ["We use uv for Python", "I use uv for Python"],
-  ])("as a rule: %j and %j", (a, b) => expect(bothWays(a, b, "rule")).toEqual([null, null]));
-
-  it.each([
     ["Drita owns the queue now.", "Drita now owns the queue"],
     ["We said that Drita owns this queue", "We said Drita owns the queue"],
     ["Çelik owns the queue", "çelik owns the queue"],
     ["The team has eight members", "The team has 8 members."],
-  ])("as a fact: %j and %j", (a, b) => expect(bothWays(a, b, "decision")).toEqual([null, null]));
+  ])("%j and %j", (a, b) => expect(bothWays(a, b)).toEqual([null, null]));
 });
 
 describe("something else in nearly the same words", () => {
@@ -72,8 +71,7 @@ describe("something else in nearly the same words", () => {
     ["here and there", "The office is here", "The office is there", "there", "there"],
     ["less in it", "Use pnpm in the api package", "Use pnpm", "api", "api"],
   ])("%s", (_, a, b, forward, reverse) => {
-    expect(bothWays(a, b, "rule")).toEqual([forward, reverse]);
-    expect(bothWays(a, b, "decision")).not.toContain(null);
+    expect(bothWays(a, b)).toEqual([forward, reverse]);
   });
 
   // Each of them would have confirmed the old sentence and lost the new one.
@@ -98,10 +96,14 @@ describe("something else in nearly the same words", () => {
     ["a place that is gone", "Run the linter on the billing service", "Run the linter"],
     ["all and this one", "All repositories need a changelog", "This repository needs a changelog"],
     ["the same words more often", "Keep the old key beside the new key", "Keep the old key beside the new"],
-  ])("%s", (_, a, b) => {
-    expect(bothWays(a, b, "rule")).not.toContain(null);
-    expect(bothWays(a, b, "decision")).not.toContain(null);
-  });
+    ["forbidden and needless", "Do not sign the commits", "You need not sign the commits"],
+    ["don't and needn't", "Don't sign the commits", "You needn't sign the commits"],
+    ["who has whom", "The project has an owner", "The owner has a project"],
+    ["who needs whom", "The worker needs the api key", "The api key needs the worker"],
+    ["who alone and when alone", "Only Drita deploys on Fridays", "Drita deploys only on Fridays"],
+    ["the first ones and first of all", "Check the first numbers", "Check the numbers first"],
+    ["two numbers that changed places", "Team 3 has 5 members", "Team 5 has 3 members"],
+  ])("%s", (_, a, b) => expect(bothWays(a, b)).not.toContain(null));
 });
 
 describe("what overrules a model", () => {
@@ -116,6 +118,7 @@ describe("what overrules a model", () => {
     ["Use the EU bucket", "Use the US bucket", "US"],
     ["Use pnpm in this repo", "Use pnpm in that repo", "that"],
     ["The client asks the server", "The server asks the client", "server"],
+    ["Invoices depend on the ledger", "In production the ledger depends on invoices", "invoices"],
     // It has read both, and these may well be the same.
     ["Use pytest here", "Use unittest here", null],
     ["Keep answers short", "Answers should be brief", null],
@@ -134,6 +137,9 @@ describe("what overrules a model", () => {
     ["Merge it when the tests pass", "Merge it unless the tests pass", "when"],
     ["Rebase it if it is behind", "Rebase it", "if"],
     ["You must sign every commit", "You may sign every commit", "may"],
+    ["You need not sign the commits", "Do not sign the commits", "need"],
+    ["You do not have to sign the commits", "Do not sign the commits", "have"],
+    ["The office was in Pristina", "The office is in Pristina", "was"],
     ["Keep 100 rows", "Keep 200 rows", "100"],
     ["Use the port", "Use port 4000", "4000"],
     ["Arben owns the support queue.", "Drita owns the support queue.", "Arben"],
@@ -143,22 +149,32 @@ describe("what overrules a model", () => {
     ["Use the eu bucket for the exports", "Use the us bucket for the exports", "us"],
     ["Ilir approves releases.", "The release manager approves releases.", "Ilir"],
     ["The client asks the server", "The server asks the client", "server"],
+    ["The cache is on", "The cache is off", "off"],
+    ["Always ask before a release", "Never ask before a release", "Never"],
+    ["Use datewise for the dates", "Use chrono-lite for the dates", "chrono"],
+    ["use tabs, the wide ones", "Use tabs, the wide ones, and never spaces.", null],
+    ["the cache is on", "The cache of the shop is off", "off"],
+    ["Never deploy on Fridays, ask Drita", "Never deploy on Fridays, do not ask Drita", "not"],
+    ["the cache is off, um, for now", "The cache is off.", null],
   ])("better words for %j: %j", (said, reworded, lost) => expect(lostInRewording(said, reworded)).toBe(lost));
 
   it("may take a name or a number from what was said around it", () => {
     const around = "Drita is back on Monday. The old port was 4000.";
     expect(lostInRewording("she owns the queue and nobody else", "Drita owns the queue, nobody else.", around)).toBeNull();
     expect(lostInRewording("she owns the queue and nobody else", "Drita owns the queue, nobody else.")).toBe("Drita");
+    expect(lostInRewording("ask her before a release", "Ask Ines before a release.", "Ines is back.")).toBeNull();
     expect(lostInRewording("use the old port again", "Use the old port 4000 again.", around)).toBeNull();
     expect(lostInRewording("use the old port again", "Use the old port 5000 again.", around)).toBe("5000");
   });
 
   it("stays fast on a 100,000 character text", () => {
-    for (const piece of ["The billing database at Acme is led by Arben this quarter. ", "twenty ", "hundred ", "1,", "a'b", "ings", "not "]) {
+    for (const piece of ["The billing database at Acme is led by Arben this quarter. ", "twenty ", "hundred ", "1,", "a'b", "ings", "not ", "she ", "when it is over "]) {
       const text = piece.repeat(Math.ceil(100_000 / piece.length));
       const start = performance.now();
-      expect(changedWord(text, text, "decision")).toBeNull();
-      expect(changedWord(text, `${text} x`, "rule")).toBe("x");
+      expect(changedWord(text, text)).toBeNull();
+      expect(changedWord(text, `${text} x`)).toBe("x");
+      expect(changedDetail(text, `x ${text}`)).toBeNull();
+      expect(lostInRewording(text, `${text} never x`, text)).toBeNull();
       expect(performance.now() - start).toBeLessThan(1_000);
     }
   });

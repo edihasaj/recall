@@ -177,6 +177,16 @@ describe("a secret that only the sentence gives away", () => {
     expect(tablesWith("a sunny place")).toEqual([]);
   });
 
+  it("is blanked in what still waits beside it, too", async () => {
+    server.named = { secrets: ["140592"] };
+    await type(IPAD);
+    await handlePromptHook({ session_id: "s1", repo, text: "Mira locks it after every shift", agent: "claude-code", prev_assistant_turn: "I opened it with 140592." }, { db });
+    expect(await work()).toMatchObject({ applied: 2 });
+    // Nothing in the second message asks for the question about secrets.
+    expect(server.aboutSecrets).toHaveLength(1);
+    expect(tablesWith("140592")).toEqual([]);
+  });
+
   it("is not written down as what Recall knows about a session, and other sessions keep the number", async () => {
     server.named = { secrets: ["140592"] };
     await type(IPAD);
@@ -285,6 +295,7 @@ describe("what is blanked", () => {
     ["sunny and sunny-meadow", ["sunny", "sunny-meadow"], "[REDACTED] and [REDACTED]"],
     ["a (b) [c] costs $5.00 *", ["(b) [c]", "$5.00 *"], "a [REDACTED] costs [REDACTED]"],
     ["the password is [REDACTED] here", ["[REDACTED]", " "], "the password is [REDACTED] here"],
+    ["take bus 47, the gate opens with 140592", ["47", "140592"], "take bus 47, the gate opens with [REDACTED]"],
     ["the door of a house opens with 47 11", ["the", "a", "of", " with ", "47 11"], "the door of a house opens with [REDACTED]"],
     // Only a part of it was copied.
     ["the ipad unlocks with 140592, order 4059 is on its way", ["1405"], "the ipad unlocks with [REDACTED], order 4059 is on its way"],

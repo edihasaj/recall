@@ -8,6 +8,8 @@ import { initStandaloneDb } from "../src/db/client.js";
 import { memories, memoryMaintenanceTasks } from "../src/db/schema.js";
 import { confirmMemory, createMemory, getMemory, queryMemories, rejectMemory } from "../src/models/memory.js";
 import { processCorrection, processReviewFeedback } from "../src/capture/correction.js";
+import { findDuplicateMemory } from "../src/capture/correction-rejected.js";
+import { closestStatement } from "../src/capture/merge-guard.js";
 import { applyExtractRulesFromPrompt } from "../src/maintenance/appliers.js";
 import { applyMergeDuplicates, applyRefineCandidate, applyVerifyCapture } from "../src/maintenance/appliers-memory.js";
 import { produceMergeDuplicateTasks, produceRefineCandidateTasks } from "../src/maintenance/task-producers.js";
@@ -122,6 +124,22 @@ describe("capture keeps a changed detail as its own memory", () => {
     }
     const found = queryMemories(db, { repo: "test/repo" });
     expect(found.map(({ text }) => /weekly|monthly/.exec(text)?.[0]).sort()).toEqual(["monthly", "weekly"]);
+  });
+
+  it.each([[0, 1], [1, 0]])("compares with the most similar one first, in whatever order they came", async (...order) => {
+    const db = freshDb();
+    const said = ["Use pnpm for all unit tests in the shop and its docs", "Use pnpm for all unit tests in the shop"];
+    for (const at of order) ordinary(db, said[at]!);
+    const text = "Use yarn for all unit tests in the shop";
+    const found = await findDuplicateMemory(db, { type: "rule", text, scope: "repo", repo: "test/repo" }, 0.5);
+    expect(found?.conflict).toBeTruthy();
+    expect(found?.memory.text).toBe(said[1]);
+  });
+
+  it("takes the same words for the same, with or without a capital", () => {
+    const db = freshDb();
+    const memory = getMemory(db, ordinary(db, "US customers pay in dollars"))!;
+    expect(closestStatement([memory], "us customers pay in dollars")).toEqual({ memory, conflict: null });
   });
 
   it("saves nothing that another program wrote, whatever a model finds in it", () => {
@@ -384,6 +402,8 @@ describe("refine step", () => {
     ["Use the eu bucket for the exports", "Use the us bucket for the exports"],
     ["Deploy only on Fridays", "Deploy on Fridays"],
     ["Never push to main without a review", "Push to main without a review"],
+    ["Use tabs in the api package", "Avoid tabs in the whole api package"],
+    ["You need not sign the commits", "Do not sign the commits"],
   ])("keeps %j when the better words say %j", (said, other) => {
     const db = freshDb();
     const [refined, checked, chosen, twin] = [said, said, said, said].map((text) => ordinary(db, text)) as [string, string, string, string];
