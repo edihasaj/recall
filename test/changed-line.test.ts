@@ -113,10 +113,10 @@ describe("a message in which the model also finds something alone", () => {
 
   it("keeps what stands at another place of the message", async () => {
     line(GYM);
-    finds(["Nora answers the mails.", "nora does the mails"], ["Something short-lived.", "the gym closes friday now", { durability: "ephemeral" }], ["Without a quote.", ""]);
+    finds(["Nora answers the mails.", "nora does the mails"], ["Something short-lived.", "the gym closes friday now", { durability: "ephemeral" }], ["Without a quote.", ""], ["With a quote that he did not type.", "words that stand nowhere at all in what he typed just now"]);
     changes(1, "the gym closes friday now", NOW);
     await type("nora does the mails, the gym closes friday now");
-    expect(fresh(GYM)).toEqual([NOW, "Nora answers the mails.", "Without a quote."].sort());
+    expect(fresh(GYM)).toEqual([NOW, "Nora answers the mails.", "Without a quote.", "With a quote that he did not type."].sort());
   });
 
   it("keeps it also when only a word or two are the same", async () => {
@@ -150,6 +150,14 @@ describe("a message in which the model also finds something alone", () => {
     const older = queryMemories(db, { repo }).find(({ text }) => text.endsWith("on Monday."))!;
     const task = { kind: "extract_rules_from_prompt", payload: { raw_prompt: words } } as unknown as MaintenanceTask;
     expect(withChanges(task, [call], [{ older, rule: made }])).toEqual([call]);
+  });
+
+  it("is enough when the first answer holds no list at all", async () => {
+    line(GYM);
+    stub.respond(() => ({ status: 200, json: { choices: [{ message: { content: '{"rules": "none"}' } }] } }));
+    changes(1, "friday now", NOW);
+    await type("the gym: friday now");
+    expect(fresh(GYM)).toEqual([NOW]);
   });
 
   it("brings no more than one answer may", async () => {
@@ -228,6 +236,11 @@ describe("the lines that are shown", () => {
     line(GYM);
     const found = nearestLines("the gym closes friday", all(), Float32Array.from([2, 0]), vectors(given)).map(({ text }) => text);
     expect(found).toEqual(["The studio opens late.", "Its door is blue.", "It has a sauna.", GYM]);
+  });
+
+  it("are there once when they are near in both ways", () => {
+    line(GYM);
+    expect(nearestLines("the gym closes friday", all(), Float32Array.from([1, 0]), vectors({ [GYM]: [1, 0] }))).toHaveLength(1);
   });
 
   it("are found by his own words when the line is a translation", () => {

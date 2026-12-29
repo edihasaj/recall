@@ -118,7 +118,6 @@ export function pruneMemories(
   const loopCovered = createLoopCoverageCache(db);
   let laterWords: Set<string> | undefined;
   const staysAsLaterWord = (mem: MemoryItem): boolean => {
-    if (placeOnList(mem) !== "waiting") return false;
     laterWords ??= findLaterWords(db);
     if (laterWords.has(mem.id)) result.later_words_kept.push(mem.id);
     return laterWords.has(mem.id);

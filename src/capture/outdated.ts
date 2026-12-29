@@ -1,8 +1,9 @@
 import type { MemoryItem } from "../types.js";
-import { isUsersOwn, lastSaidAt } from "./provenance.js";
+import { lastSaidAt } from "./provenance.js";
 
 // "The gym opens on Friday now, no longer on Monday" holds every word of "The gym opens on Monday" and says which of them
 // are over. The older line has nothing more to tell then, and only misleads. One that says more than the later line holds.
+// All this is about lines of the list, which are the user's own.
 
 /** "no longer on Monday", as far as its part of the sentence goes. */
 const OVER = "\\bno longer\\b(?:(?![,;]|\\.(?:\\s|$)).)*";
@@ -37,7 +38,6 @@ export function lastChangeOf(line: MemoryItem, changes: readonly Change[]): Memo
     says.every((word) => holds.has(word) || over.has(word))
     && !says.every((word) => holds.has(word))
     && (memory.path_scope === null || memory.path_scope === line.path_scope)
-    && isUsersOwn(memory) && isUsersOwn(line)
     && lastSaidAt(memory) > lastSaidAt(line),
   ).reduce<MemoryItem | null>((best, { memory }) => (best && lastSaidAt(best) >= lastSaidAt(memory) ? best : memory), null);
   return last && (lastChangeOf(last, changes) ?? last);

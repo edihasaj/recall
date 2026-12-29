@@ -37,7 +37,7 @@ const flat = (text: string): string => text.replace(/\s+/g, " ").trim().toLowerC
 /** What stands on the list of a session and has to do with the message, the nearest first. */
 export async function linesAbout(db: RecallDb, task: MaintenanceTask): Promise<MemoryItem[]> {
   const { raw_prompt: message, repo } = task.payload;
-  if (task.kind !== "extract_rules_from_prompt" || typeof message !== "string" || message.length > LONGEST_MESSAGE) return [];
+  if (typeof message !== "string" || message.length > LONGEST_MESSAGE) return [];
   const onList = memoriesOnList(db, { repo: typeof repo === "string" ? repo : null });
   const changes = changesAmong(onList);
   const lines = onList.filter((line) => !lastChangeOf(line, changes));

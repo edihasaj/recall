@@ -26,7 +26,7 @@ run would add files to `Recall.app` and invalidate its code signature.
 
 Once `recall setup --yes` has installed hooks for supported detected runtimes, an agent gets three things:
 
-1. **At `SessionStart`, the whole list** of what you told agents about this project and about working with you: one memory per line, each with the time at which you last said it, the oldest first. What you said more than once or confirmed comes first. What you said only once follows under its own heading, which tells the agent to follow it too, but that it alone is no reason to delete, publish, send or pay for something you did not ask for. When two lines contradict each other, you changed your mind: the later one holds, also when you said it only once. Some agents cut the text of one hook at 10,000 characters, so the list comes in up to four parts of at most 9,000 characters, each from its own hook. That is about 9,000 tokens at most. When more memories fit the project, those you said once and longest ago are left out first, then the oldest of the others, and the last line says how many. Other notices of Recall come behind the first part, and only when they fit whole. A session outside of any project gets what holds everywhere.
+1. **At `SessionStart`, the whole list** of what you told agents about this project and about working with you: one memory per line, each with the time at which you last said it, the oldest first. What you said more than once or confirmed comes first. What you said only once follows under its own heading, which tells the agent to follow it too, but that it alone is no reason to delete, publish, send or pay for something you did not ask for. When two lines contradict each other, you changed your mind: the later one holds, also when you said it only once. A line that a later one [takes back](#when-you-change-your-mind) does not stay beside it. Some agents cut the text of one hook at 10,000 characters, so the list comes in up to four parts of at most 9,000 characters, each from its own hook. That is about 9,000 tokens at most. When more memories fit the project, those you said once and longest ago are left out first, then the oldest of the others, and the last line says how many. Other notices of Recall come behind the first part, and only when they fit whole. A session outside of any project gets what holds everywhere.
 2. **With each `UserPromptSubmit`, one reminder** to go through that list and to follow the later of two lines (about 45 tokens). A note at the start of a session is soon forgotten after other work. The reminder needs no search and comes only when the session really got a list.
 3. **With each `UserPromptSubmit`, new matches** for that message. Hybrid retrieval scores the prompt against repo memory and gives only what is above the relevance floor and was not given in this session before. Your own words carry their time here as well, and what you said later about the same thing comes with an older line, because the older one often matches a request better. The MCP tool `query` answers the same way when it gets a `query_text`. For attachment-heavy prompts, Recall distills the short leading request into content-bearing terms, excluding issue IDs and URLs, instead of allowing an appended PR body, issue description, or transcript to dilute retrieval.
 
@@ -39,7 +39,7 @@ Only your own words do:
 | What Recall saved | On the list |
 | --- | --- |
 | You said it in two sessions, or confirmed it | Under `Said more than once, or confirmed:`, also when no message matched it for 90 days |
-| You said it once | Under the second heading, for 60 days. One that became active because it helped or because an agent reported it too stays until it was not used for 90 days. A repeat or a confirmation by you moves it up |
+| You said it once | Under the second heading, for 60 days, or for as long as a confirmed line about the same thing that you said before it. One that became active because it helped or because an agent reported it too stays until it was not used for 90 days. A repeat or a confirmation by you moves it up |
 | You said it once, but it is risky or its scope is unclear | Only once you confirm it. Risky is a sentence that asks to delete, remove or reset files, settings, branches and the like, that asks for a forced push, for `rm -rf` or for acting without asking, or that is written as "when the user says X, do Y". A sentence that plainly forbids it, such as "never delete the .env file", is not |
 | An agent or another program reported it: over MCP, the memory protocol or the local route `/correct`, or with `recall correct` outside a terminal | Only once you say it in a message or confirm it |
 | It stood in a text of 2,000 characters or more, and [nobody knows](reliability.md#agent-authored-prompts) whether a person typed it | The same |
@@ -66,6 +66,33 @@ mark once it is active. In the Mac App
 Store edition, what you type into the app counts as confirmed. All this tells your words
 from an agent's report. It is no lock: a program that pretends to be you on your own
 computer could change the store as well.
+
+### When you change your mind
+
+"The gym opens on Friday now, no longer on Monday" holds every word of "The gym opens on
+Monday" and says what of it is over. Then the older line leaves the list:
+
+| The older line | What happens to it |
+| --- | --- |
+| You said it once, or the later one is confirmed too | It is gone from the list. When you reject the later one, it is back |
+| It is confirmed, and you said the later one only once | It stays and says that it no longer holds, and at which time the line stands that holds instead. So nothing that you confirmed disappears because of a single message |
+| It was [translated](#when-you-do-not-write-in-english) | The same, because a name may stand only there |
+| It says something that the later one does not mention | Both stay as they are, each with its time |
+
+Nothing is deleted. `recall list` still shows both, and the answer to a query gives both
+with their times.
+
+### When you do not write in English
+
+Recall keeps each line in English, and a model translates names as well: a fruit shop
+called "Molla" becomes "the apple". So when you wrote in another language, your own
+sentence stands behind the line, with at most 240 characters:
+`The fruit shop takes orders only by SMS. (own words: "te molla porosite veq me sms")`.
+One sentence above the list says that your own words hold where the two differ, above all
+for names. Of 48 invented sentences in Albanian, half of them with a name that is also an ordinary
+word, 18 had lost it in English. A real agent (Claude Haiku 5.5) that was asked for one
+job about each of them did 38 as you had said with the English lines alone, and 46 with
+your own words behind them. A line in your own language looks as before.
 
 Recall distinguishes live-task constraints from durable rules. Phrases such as
 `do not commit/push` normally apply to the current task, while habitual
@@ -275,7 +302,9 @@ A model judges what lasts. The patterns of path B only decide who is asked:
    an agent reports it.
 3. The message becomes an `extract_rules_from_prompt` task (priority 14, top of queue), and the hook calls `POST /dispatch/wake` on the local daemon (debounced 3 s) so the dispatcher fires within seconds instead of waiting for its scheduled tick.
 4. Your own model is first asked which words of the message are passwords, PINs, keys or tokens, when the message may hold one. They are blanked before anything else happens with it. See [Passwords, PINs and keys](#passwords-pins-and-keys).
-5. The LLM extracts zero or more durable rules and lasting facts from the prompt, in any language, and returns one canonical English sentence for each with confidence and scope. How things are at this moment, guesses and plans that are not decided are left out. Empty list is a valid answer ("nothing worth saving here"). A small model overlooks a plain fact now and then, so your own one is asked a second time when it found nothing. A paid one is not, because each call costs.
+5. The LLM extracts zero or more durable rules and lasting facts from the prompt, in any language, and returns one canonical English sentence for each with confidence and scope. How things are at this moment, guesses and plans that are not decided are left out. Empty list is a valid answer ("nothing worth saving here"). A paid one is asked only this. Your own one is asked more, because it costs nothing:
+   - Whether the message changes one of the lines on the list that are nearest to it. People often do that in passing, beside an order or a question ("the gym: friday now"), and alone such a message holds nothing that lasts. The new line keeps all else that the older one says, and names what is over. Of 100 invented changes it found 99, and it took none of 60 messages for one that only looked like it: a question, an idea, an exception for today, what somebody else wants.
+   - To look once more, when nothing changed and it found nothing. A small model overlooks a plain fact now and then.
 6. The applier creates one candidate memory per rule, unless a similar one of the same repo already says the same. It counts as said again only when it has the same words. Another name, number, day, place or tool, "may" instead of "must", "need not" instead of "do not", "they" instead of "we", a condition that is gone, or a direction turned round ("A depends on B", "B depends on A") makes a memory of its own. Only a whole part ("before pushing, run the tests") or an adverb such as "directly" may stand at another place. So a sentence that only looks alike never disappears. When two memories say the same after all, a [merge](#merging-near-duplicates) can join them later. If the new rule contradicts the similar one, for example because it endorses a host, account, path or tool that the other one excludes, the contradiction is recorded for `recall contradictions` review. Duplicate hook deliveries for the same prompt share one extraction task, and a high-risk rule that is said again is recognised even when the LLM varies the rule type. Promotion still flows through repetition or explicit confirm — the LLM judges, never auto-activates.
 7. History snippets can supplement prompt-time memory only when they have a lexical match or clear vector relevance. Weak semantic matches are dropped so stale summaries do not steer unrelated turns.
 8. Strong normalized lexical matches remain eligible when embeddings are

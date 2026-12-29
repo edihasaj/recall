@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- When you change something in passing ("the gym: friday now"), a model of your own now
+  sees which line of the list you mean. It writes a new one that keeps all else and names
+  what is over. The older line leaves the list. One that you had confirmed stays until
+  the new one is confirmed too, and says that it no longer holds.
+- When you write in another language than English, your own sentence now stands behind the
+  English line. A model translates names as well, so a shop called "Molla" became "the
+  apple", and an agent did not find the rule about it.
+- What you said once no longer leaves the list after 60 days while an older, confirmed line
+  about the same thing stays. Before, the older one held again without a word.
 - Merging near-duplicates now compares the stored embeddings with each other, so
   paraphrases of a sentence in other sessions are found, including for entries
   without a repo. When two entries become one, the words that you said last stay, and

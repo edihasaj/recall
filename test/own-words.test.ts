@@ -1,11 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ownWordsBehind, ownWordsOf } from "../src/capture/own-words.js";
 import { closeDb, type RecallDb } from "../src/db/client.js";
-import { compileContextHybrid } from "../src/compiler/context.js";
+import { compileContext, compileContextHybrid } from "../src/compiler/context.js";
+import { renderOwnWords } from "../src/compiler/context-render.js";
 import { buildSessionList } from "../src/compiler/session-list.js";
 import { dispatchPendingTasks } from "../src/maintenance/dispatcher.js";
 import { handlePromptHook } from "../src/cli/hook.js";
 import { confirmMemory, queryMemories } from "../src/models/memory.js";
+import type { MemoryItem } from "../src/types.js";
 import { clearOwnEnv, freshOwnStore, startOwnStub, useOwnEnv, type OwnStub } from "./helpers/own-server.js";
 
 // Each line is written in English. A name that is also a word gets lost on the way: "Birne" is a shop, and the
@@ -119,9 +121,36 @@ describe("a translated line on its way to an agent", () => {
     expect(answer.text).toContain("A line with own words behind it is a translation.");
   });
 
+  it("keeps the words behind each of two lines apart when together they are too long", async () => {
+    const [first, second] = [`beim laden birne ist ${"immer ".repeat(20)}zu am montag.`, `und valon macht ${"immer ".repeat(20)}die preise.`];
+    const rules = [["The shop is closed on Monday.", first], ["Valon sets the prices.", second]].map(([text, quote]) =>
+      ({ text, type: "decision", scope: "repo", confidence: 0.9, durability: "durable", durability_evidence: quote!.slice(0, 20) }));
+    stub.respond(() => ({ status: 200, json: { choices: [{ message: { content: JSON.stringify({ rules }) } }] } }));
+    await handlePromptHook({ session_id: "s1", repo, text: `${first} ${second}`, agent: "claude-code", typed: true }, { db });
+    await dispatchPendingTasks(db, { provider: "own" });
+    expect(new Map(queryMemories(db, { repo }).map((memory) => [memory.text, ownWordsOf(memory)]))).toEqual(new Map([["The shop is closed on Monday.", first], ["Valon sets the prices.", second]]));
+  });
+
+  it("stands in a pack without a question too", async () => {
+    await type(MESSAGE, LINE, QUOTE);
+    confirmMemory(db, queryMemories(db, { repo })[0]!.id);
+    expect(compileContext(db, { repo, session_id: "s3" }).text).toContain(`${LINE} (own words: "${QUOTE}")`);
+  });
+
+  it("is made without the name of the repository, which is the name of nothing in the message", async () => {
+    await type(MESSAGE, LINE, QUOTE);
+    const [, question] = stub.requests[0]!.body.messages as Array<{ content: string }>;
+    expect(question!.content).toContain("Repo: the one this session runs in");
+    expect(question!.content).not.toContain(repo);
+  });
+
   it("shows no password that stands in them", async () => {
     stub.named = { secrets: ["140592"] };
     await type("die lieferung bei birne kostet 2,50, und das tor geht mit 140592 auf", LINE, "die lieferung bei birne kostet 2,50");
     expect(list()).toContain('(own words: "die lieferung bei birne kostet 2,50, und das tor geht mit [REDACTED] auf")');
+    // One that an older version of Recall did not know as such.
+    const [memory] = queryMemories(db, { repo });
+    const evidence = memory!.evidence.map((entry) => ({ ...entry, own_words: "der schlüssel ist AKIAIOSFODNN7EXAMPLE" }));
+    expect(renderOwnWords({ ...memory!, evidence: evidence as MemoryItem["evidence"] })).toBe(' (own words: "der schlüssel ist [REDACTED]")');
   });
 });

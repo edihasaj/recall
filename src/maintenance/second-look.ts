@@ -23,7 +23,7 @@ export async function lookCloser(
 ): Promise<unknown> {
   const lines = await linesAbout(db, task);
   const changed = lines.length > 0 ? changedLines(task, lines, await ask(changeQuestion(task, lines), "what_changed")) : [];
-  if (changed.length > 0) return { rules: withChanges(task, rulesOf(answer).filter(isLasting), changed) };
+  if (changed.length > 0) return { rules: withChanges(task, rulesOf(answer), changed) };
   const again = secondLook(task, question, answer);
   return again ? await ask(again, "look_again") ?? answer : answer;
 }

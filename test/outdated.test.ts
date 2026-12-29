@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { eq } from "drizzle-orm";
 import { changesAmong, lastChangeOf, saysTheSame } from "../src/capture/outdated.js";
+import { saidAfter } from "../src/compiler/later-words.js";
 import { buildSessionList } from "../src/compiler/session-list.js";
 import { closeDb, initStandaloneDb, type RecallDb } from "../src/db/client.js";
 import { memories } from "../src/db/schema.js";
@@ -57,6 +58,8 @@ describe("a later line takes an older one back", () => {
     [MONDAY, FRIDAY],
     ["The gym has a sauna.", "The gym no longer has a sauna."],
     [FRIDAY, SUNDAY],
+    [FRIDAY, "The gym opens on Sunday, no longer on Friday."],
+    ["The shop delivers on Fridays.", "The shop no longer delivers on a Friday."],
     ["Deliver on Tuesday and Friday, and order by noon.", "Deliver on Tuesday, no longer on Friday, and order by noon now."],
     ["The API runs on port 8080.", "The API runs on port 80 now, no longer on port 8080."],
     ["The library is in the libra-web repo.", "The library is in the biblio repo now, no longer in the libra-web repo."],
@@ -68,15 +71,13 @@ describe("a later line takes an older one back", () => {
     ["it is about another thing", "The pool opens on Monday.", FRIDAY],
     ["it says the opposite", "The gym never opens on Monday.", FRIDAY],
     ["it holds", "The gym opens on Friday.", FRIDAY],
+    ["it holds beside what is over", "Order by noon.", "Deliver on Tuesday, no longer on Friday, and order by noon now."],
     ["another number is over", "The API runs on port 80.", "The API runs on port 81 now, no longer on port 8080."],
     ["the later one takes nothing back", MONDAY, "The gym opens on Monday and Friday."],
   ])("but not when %s", (_, older, newer) => expect(instead(older, newer)).toBe(false));
 
-  it.each<[string, Parameters<typeof said>[2], object]>([
-    ["an agent reported it", {}, { reported_by_agent: true }],
-    ["it holds only for some files", { scope: "path", path_scope: "src/gym" }, {}],
-  ])("and not when %s", (_, more, evidence) => {
-    const [a, b] = [said(MONDAY, 9), said(FRIDAY, 2, more, evidence)].map((id) => getMemory(db, id)!);
+  it("and not when the later one holds only for some files", () => {
+    const [a, b] = [said(MONDAY, 9), said(FRIDAY, 2, { scope: "path", path_scope: "src/gym" })].map((id) => getMemory(db, id)!);
     expect(lastChangeOf(a!, changesAmong([a!, b!]))).toBeNull();
   });
 
@@ -85,6 +86,12 @@ describe("a later line takes an older one back", () => {
     expect(lastChangeOf(a!, changesAmong([a!, b!]))?.id).toBe(b!.id);
     const again = getMemory(db, said(MONDAY, 2))!;
     expect(lastChangeOf(again, changesAmong([again, b!]))).toBeNull();
+  });
+
+  it("gives the last one when there are two", () => {
+    const [first, last, second] = [said(MONDAY, 9), said("The gym opens on Sunday now, no longer on Monday.", 2), said(FRIDAY, 5)].map((id) => getMemory(db, id)!);
+    expect(lastChangeOf(first!, changesAmong([first!, last!, second!]))?.id).toBe(last!.id);
+    expect(lastChangeOf(first!, changesAmong([first!, second!, last!]))?.id).toBe(last!.id);
   });
 
   it("follows him when he changes his mind again, also back", () => {
@@ -125,6 +132,12 @@ describe("the list", () => {
     expect(listed("confirmed")).toEqual([`${time(9)} ${MONDAY}`]);
   });
 
+  it("lets no agent take back what he said", () => {
+    said(MONDAY, 9);
+    said(FRIDAY, 5, {}, { reported_by_agent: true });
+    expect(listed()).toEqual([`${time(9)} ${MONDAY}`]);
+  });
+
   it("keeps a translated line, because a name may stand only there", () => {
     said(MONDAY, 9, {}, { own_words: "palestra kali hapet te henen" });
     said(FRIDAY, 5);
@@ -157,10 +170,17 @@ describe("what he said once after something confirmed", () => {
     expect(isShown(later)).toBe(false);
   });
 
-  it("stays also when it changes a change", () => {
-    said(MONDAY, 90, { twice: true });
-    const ids = [said("The gym opens on Friday at eight now.", 80), said("It is Sunday at eight now that the gym opens, no longer Friday.", 70)];
-    expect(pruneMemories(db).later_words_kept.sort()).toEqual([...ids].sort());
+  it("stays also when it changes a change, in whichever order they are read", () => {
+    const [older, first, second] = [said("The gym opens on Monday.", 90, { twice: true }), said("The gym opens on Friday, eight sharp, back door.", 80), said("Friday, eight sharp, back door: Sunday instead.", 70)].map((id) => getMemory(db, id)!);
+    expect([...saidAfter(db, [older!], [second!, first!], null)]).toEqual([first!.id, second!.id]);
+    expect([...saidAfter(db, [older!], [second!], null)]).toEqual([]);
+  });
+
+  it("stays also when it became active without a word of his, and nothing used it", () => {
+    said(MONDAY, 109, { twice: true });
+    const later = said(FRIDAY, 100);
+    db.update(memories).set({ status: "active", confidence: 0.9 }).where(eq(memories.id, later)).run();
+    expect(pruneMemories(db)).toMatchObject({ later_words_kept: [later], stale_archived: [] });
   });
 
   it.each<[string, () => unknown]>([

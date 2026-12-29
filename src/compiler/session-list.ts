@@ -83,7 +83,7 @@ export function buildSessionList(
   const mode = req.mode ?? "all";
   if (mode === "off") return { repo: req.repo, parts: [], omitted_count: 0 };
 
-  const here = memoriesHere(db, { ...req, mode });
+  const here = memoriesHere(db, req);
   const of = (group: Group): ListedMemory[] => here.filter((entry) => entry.group === group);
   return { repo: req.repo, ...packSessionList(req.repo, of("confirmed"), of("waiting")) };
 }
