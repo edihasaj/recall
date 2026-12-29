@@ -20,8 +20,8 @@ interface LaterWord {
  * An older word of the user never comes alone. What he said later about the same thing
  * comes with it, because he may have changed his mind, and the older one often matches
  * a request better. The nearest one is mostly the change; the last one counts when he
- * changed it more than once. They stand before the older one, so that this one is left
- * out first when not everything fits.
+ * changed it more than once. They stand before the older one, also when they were selected
+ * themselves, so that the older one is left out first when not everything fits.
  *
  * With the default model, 64 of 68 changed wishes were at least 0.8 like the wish they
  * changed, and 6 of 180 other lines had a line about something else that near.
@@ -34,24 +34,30 @@ export function withLaterWords(
 ): MemoryItem[] {
   if (!selected.some(isUsersOwn)) return [...selected];
   const vectors = config ? vectorsOf(db, [...selected, ...known]) : new Map<string, Float32Array>();
-  const taken = new Set(selected.map(({ id }) => id));
-  return selected.flatMap((memory) => {
-    if (!isUsersOwn(memory)) return [memory];
+  const isSelected = new Set(selected.map(({ id }) => id));
+  const placed = new Set<string>();
+  const laterWords = (memory: MemoryItem): MemoryItem[] => {
+    if (!isUsersOwn(memory)) return [];
     const said = lastSaidAt(memory);
     // Whose words they are is the slow question, so it comes last.
     const later: LaterWord[] = known
-      .filter(({ id }) => !taken.has(id))
+      .filter(({ id }) => !placed.has(id))
       .map((other) => ({ memory: other, likeness: likeness(memory, other, vectors, config) }))
       .filter((other) => other.likeness > 0 && isUsersOwn(other.memory))
       .map((other) => ({ ...other, said_at: lastSaidAt(other.memory) }))
       .filter(({ said_at }) => said_at > said);
-    if (later.length === 0) return [memory];
+    if (later.length === 0) return [];
     const nearest = later.reduce((best, next) => (next.likeness > best.likeness ? next : best));
     const last = later.reduce((best, next) => (next.said_at > best.said_at ? next : best));
-    const words = nearest === last ? [nearest] : [nearest, last];
-    for (const word of words) taken.add(word.memory.id);
-    return [...words.map((word) => word.memory), memory];
-  });
+    return (nearest === last ? [nearest] : [nearest, last]).map((word) => word.memory);
+  };
+  const place = (memory: MemoryItem): MemoryItem[] => {
+    if (placed.has(memory.id)) return [];
+    placed.add(memory.id);
+    // One that was selected brings its own later words, one that only comes along does not.
+    return [...(isSelected.has(memory.id) ? laterWords(memory).flatMap(place) : []), memory];
+  };
+  return selected.flatMap(place);
 }
 
 /** How alike two lines are, or 0 when they are about different things. */
