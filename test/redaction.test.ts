@@ -145,6 +145,19 @@ describe("withoutSecret", () => {
     expect(withoutSecret("Log in with a key, e.g. sk-abcdefghijklmnop1234.")).toBeNull();
   });
 
+  // An ordinary word behind a switch can be a mistake of ours. Then only the word is lost, and not the rule.
+  it.each([
+    ["Avoid --password sunshine in every script.", "Avoid --password [REDACTED] in every script."],
+    ["Log in with docker login -u mira -p Sommer2024 registry.acme.test", "Log in with docker login -u mira -p [REDACTED] registry.acme.test"],
+    ["Restore it with mysql -u root -pSommer2024 shop", "Restore it with mysql -u root -p[REDACTED] shop"],
+    ["Ask it with curl -u admin:*Hj7!x https://api.test", "Ask it with curl -u admin:[REDACTED] https://api.test"],
+    ['Ask it with curl -H "Authorization: Bearer abcdef" https://api.test', 'Ask it with curl -H "Authorization: Bearer [REDACTED]" https://api.test'],
+    ["Every call needs the api-key: meadowlark", "Every call needs the api-key: [REDACTED]"],
+    ["Set DATABASE_PASSWORD=Sommer2024 before the tests.", "Set DATABASE_PASSWORD=[REDACTED] before the tests."],
+  ])("keeps how to call something: %j", (text, kept) => expect(withoutSecret(text)).toBe(kept));
+
+  it("does not take a hyphen in a word for a switch", () => expect(withoutSecret("The check-in [REDACTED] is for guests")).toBeNull());
+
   it("keeps an address without the password in it, and everything harmless", () => {
     expect(withoutSecret("The tests use postgres://app:s3cr3t@localhost:5433/test.")).toBe("The tests use postgres://app:[REDACTED]@localhost:5433/test.");
     expect(withoutSecret("Always use pnpm, never npm.")).toBe("Always use pnpm, never npm.");

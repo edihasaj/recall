@@ -296,3 +296,15 @@ The --token comes from the vault
 Call it with --token github-token
 GET /services/E2E1234/run
 Call it with --api-key my-api-key
+Avoid --password since it ends up in ps output
+Pass the token with --token rather than the env var
+Use --secret whenever you deploy
+Never use --password unless --user is set
+Drop --password entirely
+Never use --password anywhere
+Remove --password altogether
+Only use --token locally
+Use --password interactively
+Document --password properly
+Call --token sparingly
+Set --token whenever CI runs

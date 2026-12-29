@@ -304,8 +304,9 @@ Recall keeps none of them. A message is stored with `[REDACTED]` in their place:
    as well, until the daemon starts anew. When the answer names something that does not stand
    in the message, nothing is saved, and the message is tried again later.
 
-A sentence that is about a password is not kept as a memory. What stands beside it is. An
-older version may have saved one. What Recall shows to an agent, and what it gives to a model
+A sentence that is about a password is not kept as a memory. What stands beside it is, and so
+is a command, a header, a setting or an address, with `[REDACTED]` in it: it still tells how to
+call something. An older version may have saved one with the password. What Recall shows to an agent, and what it gives to a model
 or an agent to work on, goes through the rules as well. `recall list` shows you the entry as
 it is stored, so that you can find and reject it.
 

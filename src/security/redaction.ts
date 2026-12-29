@@ -145,13 +145,19 @@ export function redactTypedMessage(text: string): string {
   return word.length <= 200 && (isScrambled(word) || isPin(word)) ? text.replace(word, () => REDACTED) : redactSensitiveText(text);
 }
 
+/** "app:[REDACTED]@db", "--token [REDACTED]", "-u admin:[REDACTED]", "Bearer [REDACTED]", "API_KEY=[REDACTED]" */
+const IN_A_CALL = new RegExp([
+  String.raw`:\[REDACTED\]@`, String.raw`(?:^|[\s"'\x60(])--?[A-Za-z][\w-]*(?:\s+|=)?["']?(?:[^\s:"']{1,64}:)?\[REDACTED\]`,
+  String.raw`\b(?:Bearer|Authorization\s*:\s*\w+)\s+\[REDACTED\]`, String.raw`\bapi-key\s*:\s*\[REDACTED\]`, String.raw`\b[A-Z][A-Z0-9_]*\s*=\s*["']?\[REDACTED\]`,
+].join("|"), "g");
+
 /**
  * What of it may be stored. A sentence that is about a password says nothing without it, so it is left out, and null
- * means that there was nothing else. "The tests use postgres://app:…@localhost" still tells where to look.
+ * means that there was nothing else. "Never pass --token …" and "the tests use postgres://app:…@localhost" still tell how to call something.
  */
 export function withoutSecret(text: string): string | null {
   const clean = redactSensitiveText(text);
-  const isAboutOne = (part: string): boolean => part.replaceAll(`:${REDACTED}@`, "").includes(REDACTED);
+  const isAboutOne = (part: string): boolean => part.replace(IN_A_CALL, "").includes(REDACTED);
   if (!isAboutOne(clean)) return clean;
   return clean.split(/(?<=[.!?;])(?<!\b(?:e\.g|i\.e|z\.b|p\.sh|approx|ca|nr|no|vs)\.)\s+(?!\[)|\n+/i).filter((sentence) => !isAboutOne(sentence)).join(" ").trim() || null;
 }

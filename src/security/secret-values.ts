@@ -18,6 +18,7 @@ const DESCRIBING = wordList(
   "present absent this that these those none nothing something everything anything someone user username email mail hardcoded plaintext plain",
   "personal local remote global free full first last next enough important critical essential crucial useless pointless working",
   "broken down live dead back alone only never always often sometimes also both either neither more less much many most least",
+  "anywhere altogether entirely locally globally interactively properly sparingly manually automatically",
   "still already again soon later today tomorrow daily weekly monthly yearly part pending expiring identical similar equal",
   "string text varchar char boolean bool number integer null undefined true false object array bytes uuid self value values input",
   "data props args config configuration prompt getpass process function const secrets password passwords token tokens login vault",
@@ -34,6 +35,7 @@ const SENTENCE = wordList(
   "the a an in on at of for to by is are was were be been as if with from not no never only when while until before after than then",
   "that this it its we you he she they my our your his her their and or but so because per every each all any both same other via",
   "through under over into onto out up down off about between during without within inside outside against across behind please must",
+  "since unless whenever wherever though although whether rather",
   "should can could will would may might do does did has have had very too also just here there now later again once twice",
   "kept sent known held set shown part e i te ne me nga qe se nuk nje dhe ose po ka kemi eshte osht jane do duhet edhe",
 );
