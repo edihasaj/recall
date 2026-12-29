@@ -7,8 +7,8 @@ import {
   memories,
   memoryInjections,
 } from "../db/schema.js";
-import { getMemory } from "../models/memory.js";
-import { hasNonDurableProvenance, isUmpSourceCaptureContext, isUsersOwn } from "../capture/provenance.js";
+import { appendEvidence, getMemory } from "../models/memory.js";
+import { hasNonDurableProvenance, isUmpSourceCaptureContext, isUserWritten, isUsersOwn } from "../capture/provenance.js";
 import { recordAuditWithSnapshot } from "../audit/trail.js";
 import { DEFAULT_ACTOR, type DedupeExactPlan } from "./cleanup-types.js";
 
@@ -164,6 +164,9 @@ export function applyDedupeExact(db: RecallDb, runId: string, plan: DedupeExactP
     })
     .where(eq(memories.id, winner.id))
     .run();
+
+  // The words are the same, so when the user said the others he said this one.
+  for (const entry of losers.flatMap(({ evidence }) => evidence.filter(isUserWritten))) appendEvidence(db, winner.id, entry);
 
   // Reject losers, supersedes=winner.
   for (const loser of losers) {

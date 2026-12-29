@@ -6,6 +6,7 @@ import { lastSaidAt } from "../src/capture/provenance.js";
 import { buildSessionList } from "../src/compiler/session-list.js";
 import { closeDb, initStandaloneDb, type RecallDb } from "../src/db/client.js";
 import { applyExtractRulesFromPrompt } from "../src/maintenance/appliers.js";
+import { runDeterministicCleanup } from "../src/maintenance/cleanup.js";
 import { enqueueExtractRulesFromPrompt } from "../src/maintenance/task-producers.js";
 import { getTask } from "../src/maintenance/tasks.js";
 import { appendEvidence, confirmMemory, createMemory, getMemory, queryMemories } from "../src/models/memory.js";
@@ -112,6 +113,17 @@ describe("what he says again in the same session", () => {
     const id = save([said(MONDAY)]);
     appendEvidence(db, id, said(FRIDAY, { session: "s2" }));
     expect(getMemory(db, id)!.evidence).toEqual([said(MONDAY), said(FRIDAY, { session: "s2" })]);
+  });
+});
+
+describe("the same words in two entries", () => {
+  it("become one that knows when he said the other one, and nothing of what an agent reported", () => {
+    const [first, second, reported] = [said(MONDAY), said(FRIDAY, { session: "s2" }), said(FRIDAY, { session: "s3", reported_by_agent: true })];
+    const ids = [save([first]), save([second, reported])];
+    runDeterministicCleanup(db, { dryRun: false, only: "dedupe_exact_merge" });
+    expect(ids.map((id) => getMemory(db, id)!.status)).toEqual(["candidate", "rejected"]);
+    expect(getMemory(db, ids[0]!)!.evidence).toEqual([first, second]);
+    expect(last(ids[0]!)).toBe(FRIDAY);
   });
 });
 
