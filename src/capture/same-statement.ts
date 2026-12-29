@@ -9,7 +9,7 @@ const list = (...words: string[]): ReadonlySet<string> => new Set(words.join(" "
 const FILLERS = list(
   "a an the this that these those it its is are be been being am has have had do does did",
   "i me my mine we us our ours you your yours they them their theirs of in on at with for and as so also just there here now currently",
-  "always please must should shall would need needs sure make note remember uh um er hmm ok okay well yeah",
+  "always please must should shall would need needs sure make note remember uh um er hmm ok okay well yeah instead",
 );
 /** What stands right behind these belongs to them, wherever they stand in the sentence. */
 const RELATIONS = list("not from to before after over under than into by until without except behind of in on at with for");
@@ -81,8 +81,8 @@ function wordsOf(text: string): Word[] {
 
 /** A few small words mean something else beside another one. */
 function inContext(key: string, before: string, behind: string): string {
-  // "Can you use pnpm" asks for it, "you can use pnpm" allows it.
-  if (/^(?:can|could|will)$/.test(key) && /^\s+(?:you|we)\b/i.test(behind)) return "please";
+  // "Can you use pnpm" asks for it, "you can use pnpm" allows it. "Will not" is "won't".
+  if (/^(?:can|could|will)$/.test(key) && /^\s+(?:you|we|not|never)\b/i.test(behind)) return "please";
   // "You do not have to sign it" is not "do not sign it".
   if (/^(?:need|needs|have|has)$/.test(key) && (before === "not" || before === "never")) return "necessary";
   // "In this repo" is here.
@@ -187,7 +187,7 @@ export function lostInRewording(said: string, reworded: string, around = ""): st
 
 /**
  * The word that makes the next sentence another statement, or null when it only says the same again. A rule may have a
- * part or a word at another place: "before pushing, run the tests". A fact has to have the same words in the same order.
+ * part at another place: "before pushing, run the tests". A fact has to have the same words in the same order.
  */
 export function changedWord(before: string, next: string, type: MemoryType): string | null {
   const [a, b] = [wordsOf(before), wordsOf(next)];
@@ -211,7 +211,11 @@ function swapped(a: Word[], b: Word[]): Word | undefined {
 /** No rule is longer. In a longer text the order counts. */
 const MOST_WORDS = 200;
 
-/** The same words, but the sentence begins with another part, or one word stands elsewhere. Two names stay in their order. */
+/** "Push directly to main" and "push to main directly": these stand nearly anywhere, and so does the 5 of "5 March". */
+const LOOSE = list("first last again later soon twice too together alone");
+const isLoose = (word: Word | undefined): boolean => word !== undefined && (word.isNumber || LOOSE.has(word.key) || /ly$/i.test(word.raw));
+
+/** The same words, but the sentence begins with another part, or a loose word stands elsewhere. */
 function isMoved(a: Word[], b: Word[]): boolean {
   if (a.length !== b.length || a.length > MOST_WORDS) return false;
   const [first, second] = [a, b].map((words) => words.map(({ key }) => key)) as [string[], string[]];
@@ -221,8 +225,8 @@ function isMoved(a: Word[], b: Word[]): boolean {
   while (from < to && first[from] === second[from]) from += 1;
   while (to > from && first[to - 1] === second[to - 1]) to -= 1;
   const [middle, other] = [first.slice(from, to), second.slice(from, to)];
-  if (a.slice(from, to).filter(({ isName }) => isName).length > 1) return false;
-  return equals(middle.slice(1).concat(middle.slice(0, 1)), other) || equals(middle.slice(-1).concat(middle.slice(0, -1)), other);
+  return (isLoose(a[from]) && equals(middle.slice(1).concat(middle.slice(0, 1)), other))
+    || (isLoose(a[to - 1]) && equals(middle.slice(-1).concat(middle.slice(0, -1)), other));
 }
 
 /** "We" in one and "they" in the other. "I want you to use it" has two of them, and one is enough. */
