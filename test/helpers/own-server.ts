@@ -29,7 +29,7 @@ export interface OwnStub {
   secondLooks: StubRequest[];
   /** Whether the message changes something that he said before. Asked when a line of the list is near. */
   aboutChanges: StubRequest[];
-  /** What it answers to the question about secrets. */
+  /** What it answers to the question about secrets: always the same, or by the question. */
   named: unknown;
   /** What it answers to the question about changes. */
   changed: unknown;
@@ -58,7 +58,8 @@ export async function startOwnStub(): Promise<OwnStub> {
       const isSecondLook = raw.includes("A first reader found nothing in this prompt.");
       const isAboutChanges = raw.includes("You keep the notebook of a user");
       (isAboutSecrets ? aboutSecrets : isAboutChanges ? aboutChanges : isSecondLook ? secondLooks : requests).push(request);
-      const fixed = isAboutSecrets ? stub.named : isAboutChanges ? stub.changed : null;
+      const named = typeof stub.named === "function" ? stub.named((request.body.messages as Array<{ content: string }>)[1]!.content) : stub.named;
+      const fixed = isAboutSecrets ? named : isAboutChanges ? stub.changed : null;
       const { status, json } = fixed ? { status: 200, json: { choices: [{ message: { content: JSON.stringify(fixed) } }] } } : answer(request);
       res.writeHead(status, { "Content-Type": "application/json" });
       res.end(JSON.stringify(json));

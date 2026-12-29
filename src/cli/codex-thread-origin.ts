@@ -1,6 +1,7 @@
-import { closeSync, openSync, readdirSync, readSync } from "node:fs";
+import { closeSync, readdirSync, readSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { openWithoutWaiting } from "../hooks/open-file.js";
 
 /**
  * Whether a Codex thread's prompts were written by a person or by another
@@ -100,7 +101,7 @@ export function createCodexRolloutLocator(codexHome = process.env.CODEX_HOME || 
 function readFirstLine(path: string): string | null {
   let fd: number | undefined;
   try {
-    fd = openSync(path, "r");
+    fd = openWithoutWaiting(path);
     const chunks: Buffer[] = [];
     let total = 0;
     while (total < MAX_META_BYTES) {

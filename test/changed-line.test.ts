@@ -195,6 +195,27 @@ describe("a message in which the model also finds something alone", () => {
     expect(fresh(old)).toEqual(["Start a changelog for the gym."]);
   });
 
+  it.each([
+    ["The gym opens at 9, not at 8."],
+    ["The gym opens at 9 instead of 8."],
+    ["The gym opens at 9 rather than at 8."],
+  ])("sees in other words too that something is over: %s", async (now) => {
+    line("The gym opens at 8.");
+    finds(["The opening is at 9.", "the gym opens at 9 now"]);
+    changes(1, "the gym opens at 9 now", now);
+    await type("the gym opens at 9 now");
+    expect(fresh("The gym opens at 8.")).toEqual([now]);
+  });
+
+  it("does not take a no that the older line has too for something that is over", async () => {
+    const old = "Collect the changes of the gym for the notes, not for the shop.";
+    line(old);
+    finds(["Start a changelog for the gym.", "and start a changelog for the gym"]);
+    changes(1, "and start a changelog for the gym", "Collect the changes of the gym for the notes, not for the shop, and start a changelog now.");
+    await type("and start a changelog for the gym");
+    expect(fresh(old)).toEqual(["Start a changelog for the gym."]);
+  });
+
   it("takes an exception for a change, and what adds something when nothing else was found", async () => {
     const old = "Classes at the gym last an hour.";
     const exception = "Classes at the gym last an hour, except those for kids, which last 40 minutes now.";

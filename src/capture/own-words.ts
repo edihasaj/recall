@@ -11,6 +11,9 @@ import { EXPLICIT_CONFIRM_CONTEXT, isUserWritten } from "./provenance.js";
 const SAME_LANGUAGE = 0.5;
 const MOST_CHARS = 240;
 
+/** A model copies a word now and then in another way. */
+const MOST_OF_A_QUOTE = 0.75;
+
 const flat = (text: string): string => text.replace(/\s+/g, " ").trim();
 const wordsOf = (text: string): string[] => text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
 
@@ -33,6 +36,14 @@ export function ownWordsBehind(line: string, message: string, quotes: readonly s
   const all = joined(sentences, new Set([...own, ...others.flatMap((found) => [...found])]));
   const said = all.length <= MOST_CHARS ? all : joined(sentences, own);
   return said.length <= MOST_CHARS ? said : `${said.slice(0, MOST_CHARS - 1)}…`;
+}
+
+/** Whether the user has typed the words on which a model bases a line, and not the agent before him. */
+export function isTypedIn(message: string, quote: string): boolean {
+  const plain = (text: string): string => flat(text).toLowerCase().normalize("NFD").replace(/\p{M}/gu, "");
+  const [typed, words] = [new Set(wordsOf(plain(message))), wordsOf(plain(quote))];
+  if (words.length === 0) return false;
+  return plain(message).includes(plain(quote)) || words.filter((word) => typed.has(word)).length >= words.length * MOST_OF_A_QUOTE;
 }
 
 /** The places of the sentences over which the quote goes. */

@@ -22,7 +22,7 @@ import { resolveLlmProvider } from "../credentials/keychain.js";
 import { MaintenanceTaskKind as MaintenanceTaskKindSchema } from "../types/maintenance.js";
 import { buildPrompt, type Prompt } from "./dispatcher-prompts.js";
 import { lookCloser } from "./second-look.js";
-import { blankNamedSecrets, secretQuestion } from "./secret-check.js";
+import { blankSecrets } from "./secret-check.js";
 
 export { buildPrompt } from "./dispatcher-prompts.js";
 export type { Prompt } from "./dispatcher-prompts.js";
@@ -220,12 +220,11 @@ async function runSingle(
   };
 
   try {
-    // Before the own model looks for what lasts, it names the passwords in the message.
-    const aboutSecrets = provider === "own" ? secretQuestion(claimed) : null;
-    if (aboutSecrets) {
-      const answer = await ask(aboutSecrets, "name_secrets");
-      const blanked = blankNamedSecrets(db, claimed, parseJson(answer.text));
-      if (!blanked) return unusable(answer, "the model did not say which words are secrets");
+    // Before the own model looks for what lasts, it names the passwords in the message and in what the agent wrote.
+    if (provider === "own") {
+      let answer: LlmCallResult | undefined;
+      const blanked = await blankSecrets(db, claimed, async (question) => parseJson((answer = await ask(question, "name_secrets")).text));
+      if (!blanked) return unusable(answer!, "the model did not say which words are secrets");
       claimed = blanked;
       prompt = buildPrompt(claimed) ?? prompt;
     }

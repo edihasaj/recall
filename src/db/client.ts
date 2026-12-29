@@ -54,6 +54,8 @@ function applyPragmas(sqlite: Database.Database) {
   sqlite.pragma("busy_timeout = 15000");
   sqlite.pragma("journal_mode = WAL");
   sqlite.pragma("foreign_keys = ON");
+  // Otherwise a password that was blanked, or a text that is over, stands on in the free part of the file.
+  sqlite.pragma("secure_delete = ON");
   sqlite.function("recall_sha256", { deterministic: true }, (value: string) =>
     createHash("sha256").update(value).digest("hex")
   );

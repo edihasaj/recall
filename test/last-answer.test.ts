@@ -1,7 +1,9 @@
+import { execFileSync, spawn } from "node:child_process";
 import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { readCodexThreadSource } from "../src/cli/codex-thread-origin.js";
 import { lastAnswerIn } from "../src/hooks/last-answer.js";
 
 let dir: string;
@@ -68,6 +70,20 @@ describe("what the agent wrote last", () => {
     const file = session(claude([{ type: "text", text: "Whole." }]));
     appendFileSync(file, '{"type":"assistant","message":{"content":[{"type":"text","te');
     expect(lastAnswerIn(file)).toBe("Whole.");
+  });
+
+  it.skipIf(process.platform === "win32")("does not wait for a pipe that has the name of a session", () => {
+    const pipe = join(dir, "pipe.jsonl");
+    execFileSync("mkfifo", [pipe]);
+    // Whoever waits is set free after three seconds, so that this test fails and does not hang.
+    const writer = spawn("sh", ["-c", 'sleep 3; echo "{}" > "$0"; echo "{}" > "$0"', pipe], { stdio: "ignore", detached: true });
+    try {
+      const began = Date.now();
+      expect([lastAnswerIn(pipe), readCodexThreadSource(pipe)]).toEqual([null, null]);
+      expect(Date.now() - began).toBeLessThan(2_000);
+    } finally {
+      process.kill(-writer.pid!, "SIGKILL");
+    }
   });
 
   it("is nothing without a file, without an answer in it, or in another kind of file", () => {
