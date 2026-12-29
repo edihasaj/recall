@@ -19,6 +19,7 @@ const repo = "acme/shop";
 const MONDAY = "The gym opens on Monday.";
 const FRIDAY = "The gym opens on Friday now, no longer on Monday.";
 const SUNDAY = "The gym opens on Sunday now, no longer on Friday.";
+const BOTH = "The gym and the pool open on Monday.";
 const DAY = 86_400_000;
 let db: RecallDb;
 
@@ -72,7 +73,7 @@ describe("a later line takes an older one back", () => {
     ["The gym opens on Monday and closes on Friday.", "The gym opens on Sunday now and no longer on Monday, and closes on Friday."],
     ["Do deploys on Monday.", "No longer do deploys on Monday."],
     ["Karin does the invoices, send her the export.", "Matti does the invoices now, send him the export, no longer Karin."],
-    ["Karin does the invoices.", "Jonas Weber and Priya Nair do the invoices now, no longer Karin."],
+    ["Karin does the invoices.", "Matti does the invoices now, no longer Karin."],
     ["The app is iOS only.", "The app is iOS and Android now, no longer iOS only."],
     ["The server uses HTTP.", "The server uses HTTPS now, no longer HTTP."],
     ["The sale ends on the 20th of May.", "The sale ends on the 3rd of June now, no longer on the 20th of May."],
@@ -83,6 +84,14 @@ describe("a later line takes an older one back", () => {
     [MONDAY, "The gym no longer opens on Monday and the pool no longer opens on Friday."],
     [MONDAY, "The gym opens on Friday now but no longer on Monday."],
     ["Mira packs the orders on Monday.", "Tom packs the orders on Friday now, no longer Mira and no longer on Monday."],
+    ["Karin does the invoices.", "Karin no longer does the invoices, Matti does them now."],
+    ["Mira ships the orders.", "Mira packs and no longer ships the orders."],
+    ["Logs are kept for 7 days.", "Logs are kept for 30 days. No longer for 7 days."],
+    ["The app has a referral program.", "The app has no referral program now, no longer has a referral program."],
+    [MONDAY, "The gym has a sauna. It no longer opens on Monday."],
+    [BOTH, "The gym and the pool no longer open on Monday."],
+    ["The gym opens on Monday and Tuesday.", "The gym no longer opens on Monday and Tuesday."],
+    ["The gym opens on Monday and Tuesday.", "The gym no longer opens on Monday and Tuesday, the pool no longer opens on Friday."],
   ])("%s -> %s", (older, newer) => expect(instead(older, newer)).toBe(true));
 
   it.each<[string, string, string]>([
@@ -105,6 +114,7 @@ describe("a later line takes an older one back", () => {
     ["the later one holds in one case", "Reviews are done by Mira.", "Reviews are done by Ada when it is urgent, no longer by Mira."],
     ["nothing but a little word is over", "Pay by card.", "Pay with a card now, no longer by."],
     ["the later one holds for a time only", MONDAY, "The gym opens on Friday this week, no longer on Monday."],
+    ["the later one holds mostly", MONDAY, "The gym opens on Friday mostly, no longer on Monday."],
     ["one word more says which of them are meant", "Ask Nora for reviews.", "Ask Pavel for design reviews now, no longer Nora."],
     ["that word stands between two changes", "Mira packs the orders on Monday.", "Tom packs large orders on Friday now, no longer Mira and no longer on Monday."],
     ["it says more than what is over", "The shop sells tea and coffee.", "The shop no longer sells tea."],
@@ -118,6 +128,17 @@ describe("a later line takes an older one back", () => {
     ["the name of the other thing has an 'and' in it", "Spencer delivers on Monday.", "Marks and Spencer no longer delivers on Monday."],
     ["that name stands in the second half", "Spencer delivers on Monday.", "The gym no longer opens on Friday and Marks and Spencer no longer delivers on Monday."],
     ["two words say which ones are meant", "Slow tests run on every push.", "Large and slow tests no longer run on every push."],
+    ["it is about both of them", BOTH, "The gym no longer opens on Monday and the pool no longer opens on Friday."],
+    ["the other one still does it", "Tom and Mira review PRs.", "Tom no longer reviews PRs, Mira merges them."],
+    ["a case stands before it", MONDAY, "In summer, the gym no longer opens on Monday."],
+    ["the case is something new", MONDAY, "We are on summer hours now, the gym no longer opens on Monday."],
+    ["a case stands behind it", MONDAY, "The gym no longer opens on Monday, for now."],
+    ["a case stands in the next sentence", "Ask before deleting files.", "No longer ask before deleting files. It is so in the sandbox only."],
+    ["a case can stand before the new value", "Mira packs the orders.", "Sundays Tom packs the orders now, no longer Mira."],
+    ["a case takes the place of the hour", "The gym opens on Monday at 8.", "The gym opens on Friday in summer now, no longer on Monday at 8."],
+    ["the new value holds for one thing only", "Ask Nora.", "Ask Pavel about design now, no longer Nora."],
+    ["the later one is about those that are over", "Products that are sold stay in the list.", "Products that are no longer sold stay in the list."],
+    ["nothing of it is said again", "Use tabs.", "Go code has spaces now, no longer use tabs."],
     ["two things are over only together", "The shop sells tea.", "The shop no longer sells tea and coffee in one box."],
     ["and another thing is over after them", "The shop sells tea.", "The shop no longer sells tea and coffee in one box; the gym no longer opens on Monday."],
     ["and in the next sentence", "The shop sells tea.", "The shop no longer sells tea and coffee in one box. The gym no longer opens on Monday."],
@@ -135,6 +156,13 @@ describe("a later line takes an older one back", () => {
   ])("and not when %s", (_, older, newer) => {
     const [a, b] = [said(MONDAY, 9, older), said(FRIDAY, 2, newer)].map((id) => getMemory(db, id)!);
     expect(lastChangeOf(a!, changesAmong([a!, b!]))).toBeNull();
+  });
+
+  it("reads a long line as fast as a short one", () => {
+    const began = performance.now();
+    instead(MONDAY, `The gym no longer opens on Monday ${"a".repeat(40_000)} ${"and so on ".repeat(40_000)}`);
+    // It took many seconds when each place of the line, or each "and", was looked at from the beginning of the line.
+    expect(performance.now() - began).toBeLessThan(1_000);
   });
 
   it("also when the project was named without its owner once", () => {

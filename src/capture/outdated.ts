@@ -4,51 +4,69 @@ import type { MemoryItem } from "../types.js";
 import { lastSaidAt } from "./provenance.js";
 
 // "The gym opens on Friday now, no longer on Monday" holds every word of "The gym opens on Monday" and says which of them
-// are over. The older line has nothing more to tell then, and only misleads. But often less than the whole is over: "The
-// gym no longer opens on Monday in summer". So the later line may say nothing about what is over that the older one does
-// not say, and it may not hold only in some cases. Otherwise both stay, each with its time, and the later one holds.
+// are over. The older line has nothing more to tell then, and only misleads. But often less than the whole is over: "In
+// summer, the gym no longer opens on Monday". So the older line goes only when the later one accounts for all of it and
+// names no case in which alone it holds. Otherwise both stay, each with its time, and the later one holds.
 // All this is about lines of the list, which are the user's own.
 
 const AND = String.raw`\b(?:and|but)\b`;
-const NO_AND = String.raw`(?:(?!${AND}|[,;]|\.(?:\s|$))[^])*`;
+const NO_AND = String.raw`(?:(?!${AND}|,)[^])*`;
 /**
  * Also an "and" before "no longer", and one between two of them: "The gym no longer opens on Monday and the pool no longer
  * on Friday" says two things. "Everyone but Tom no longer reviews PRs" says one.
  */
-const CLAUSE_END = new RegExp(String.raw`[,;]|\.(?=\s|$)|${AND}(?=\s+no longer\b)|(?<=\bno longer\b${NO_AND})${AND}(?=${NO_AND}\bno longer\b)`, "i");
+const CLAUSE_END = new RegExp(String.raw`,|${AND}(?=\s+no longer\b)|(?=${AND})(?<=\bno longer\b${NO_AND})${AND}(?=${NO_AND}\bno longer\b)`, "i");
+const SENTENCE_END = /;|\.(?=\s|$)/;
 const NO_LONGER = /\bno longer\b/i;
+/** "…, it opens on Friday" and "…, Mira does it now" say what is new. "…, on staging" and "…, for now" name a case. */
+const NEW_STATE = /^\s*(?:(?:and|but)\s+)?(?:it|they|he|she|we|you)\b|(?<!\bfor )\bnow\b/i;
 const WORD = /[\p{L}\p{N}]+(?:[.:/_'’-][\p{L}\p{N}]+)*/gu;
 /** They tell nothing of their own. "Send her the invoices" becomes "send him the invoices" when another person does it. */
 const LITTLE_WORDS = new Set(["a", "an", "the", "and", "or", "is", "are", "do", "does", "has", "have", "now",
   "he", "she", "they", "it", "him", "her", "them", "his", "hers", "their", "its"]);
-const PREPOSITIONS = new Set(["on", "in", "at", "to", "of", "for", "by", "from", "with", "as"]);
-/** With one of these a line may hold in some cases only, or for some time only. */
-const LIMITS = ["only", "just", "when", "if", "during", "while", "until", "except", "unless", "but", "some", "sometimes", "usually", "mostly", "partly",
-  "today", "tomorrow", "this", "next", "temporarily", "briefly", "currently"];
+const PREPOSITIONS = ["on", "in", "at", "to", "of", "for", "by", "from", "with", "as"];
+/** A line with one word more like "only", "about" or "until" may hold in some cases only. With one of these it does not. */
+const HARMLESS = new Set(["not", "no", "never", "be", "been", "was", "were", "will", "would", "should", "can", "could", "must", "please",
+  "we", "you", "my", "our", "your", "because", "so", "also", "too", "again", "kept", "sent", "held", "set", "shown", "known"]);
+const LIMITS = new Set(["except", "where", "which", "who", "whose", "some", "least", "sometimes", "usually", "mostly", "mainly", "partly",
+  "temporarily", "briefly", "currently", "today", "tomorrow", "next"].flatMap(wordsOf));
+/** "Products that are no longer sold stay in the list" ends nothing. */
+const SUBORDINATE = /\b(?:if|when|whenever|while|until|unless|once|since|after|before|that|which|who|whose|where)\b/i;
 
 /** A line that says that something no longer holds. */
 interface Change {
   memory: MemoryItem;
   said_at: number;
   /** What it says by now. */
-  says: readonly string[];
-  over: ReadonlyArray<{
-    /** What it calls over, with the thing that it names for it: "The gym no longer has a sauna". */
-    words: readonly string[];
-    /** Whether that is a sentence, and not only the end of one: "…, no longer on Monday". */
-    is_sentence: boolean;
-  }>;
+  says: string[];
+  /** Whole sentences that are over: "The gym no longer opens on Monday". None when the line may name a case for them. */
+  ended: string[][];
+  /** What something else took the place of: "…, no longer on Monday". */
+  replaced: string[][];
 }
 
 export function changesAmong(memories: readonly MemoryItem[]): Change[] {
-  return memories.flatMap((memory) => {
-    const clauses = memory.text.split(CLAUSE_END).map((clause) => clause.split(NO_LONGER));
-    const over = clauses.filter((parts) => parts.length > 1)
-      .map((parts) => ({ words: wordsOf(parts.join(" ")).filter(isTelling), is_sentence: !isAside(parts) }))
-      .filter(({ words }) => words.length > 0);
-    return over.length > 0
-      ? [{ memory, said_at: lastSaidAt(memory), says: clauses.flatMap(([before = ""]) => wordsOf(before)), over }]
-      : [];
+  return memories.filter(({ text }) => NO_LONGER.test(text)).map((memory) => {
+    const change: Change = { memory, said_at: lastSaidAt(memory), says: [], ended: [], replaced: [] };
+    let namesCase = false;
+    for (const sentence of clausesOf(memory.text)) {
+      // The thing that "and no longer has a sauna" is about, when the clause before it is over too.
+      let thing: string[] | null = [];
+      for (const [index, { before, after }] of sentence.entries()) {
+        const words = wordsOf(before);
+        if (after === null) {
+          change.says.push(...words);
+          namesCase ||= change.ended.length === 0 || !NEW_STATE.test(before);
+          thing = null;
+          continue;
+        }
+        const over = wordsOf(after).filter(isTelling);
+        if (words.length > 0) thing = SUBORDINATE.test(before) ? null : words.filter(isTelling);
+        if (thing) change.ended.push([...thing, ...over]);
+        if (words.length === 0 && (index === 0 || !thing) && over.length > 0) change.replaced.push(over);
+      }
+    }
+    return namesCase ? { ...change, ended: [] } : change;
   });
 }
 
@@ -66,14 +84,16 @@ export function lastChangeOf(line: MemoryItem, changes: readonly Change[]): Memo
   return last && (lastChangeOf(last.memory, changes) ?? last.memory);
 }
 
-function takesBack({ says, over }: Change, words: readonly string[], older: readonly string[]): boolean {
-  const gone = over.filter((part) => isInOrder(part.words, older));
-  if (gone.length === 0) return false;
-  // "The gym no longer opens on Monday" is the older line itself, whatever comes after it.
-  if (gone.some((part) => part.is_sentence && part.words.length === older.length)) return true;
-  const isOver = (word: string): boolean => !says.includes(word) && gone.some((part) => part.words.includes(word));
-  return older.every((word) => says.includes(word) || isOver(word)) && !isLimited(says, words) && isAlike(says, words, isOver);
+function takesBack({ says, ended, replaced }: Change, words: readonly string[], older: readonly string[]): boolean {
+  if (says.some((word) => isLimit(word) && !words.includes(word))) return false;
+  if (ended.some((sentence) => sentence.length === older.length && isInOrder(sentence, older))) return true;
+  const gone = replaced.filter((part) => isInOrder(part, older));
+  const isOver = (word: string): boolean => !says.includes(word) && gone.some((part) => part.includes(word));
+  return gone.length > 0 && older.some((word) => says.includes(word)) && older.every((word) => says.includes(word) || isOver(word))
+    && hasNoMorePhrases(says, words) && isAlike(says, words, isOver);
 }
+
+const isLimit = (word: string): boolean => LIMITS.has(word) || (isFunctionWord(word) && isTelling(word) && !HARMLESS.has(word));
 
 /** "Pavel no longer reports to Nora" has all words of "Nora reports to Pavel" and is about something else. */
 function isInOrder(part: readonly string[], older: readonly string[]): boolean {
@@ -82,9 +102,9 @@ function isInOrder(part: readonly string[], older: readonly string[]): boolean {
 }
 
 /** "On Friday in summer" says one thing more than "on Monday", and that can be the case in which alone it holds. */
-function isLimited(says: readonly string[], words: readonly string[]): boolean {
-  const phrases = (all: readonly string[]): number => all.filter((word) => PREPOSITIONS.has(word)).length;
-  return phrases(says) > phrases(words) || LIMITS.some((word) => says.includes(word) && !words.includes(word));
+function hasNoMorePhrases(says: readonly string[], words: readonly string[]): boolean {
+  const count = (all: readonly string[], one: string): number => all.filter((word) => word === one).length;
+  return PREPOSITIONS.every((one) => count(says, one) <= count(words, one));
 }
 
 /**
@@ -93,12 +113,15 @@ function isLimited(says: readonly string[], words: readonly string[]): boolean {
  */
 function isAlike(says: readonly string[], words: readonly string[], isOver: (word: string) => boolean): boolean {
   const counts = (word: string, other: readonly string[]): boolean =>
-    (PREPOSITIONS.has(word) ? other.includes(word) : !isFunctionWord(word));
-  const later = ` ${says.filter((word) => counts(word, words)).join(" ")} `;
+    (PREPOSITIONS.includes(word) ? other.includes(word) : !isFunctionWord(word));
+  const telling = says.filter((word) => counts(word, words)), later = ` ${telling.join(" ")} `;
   const [start = "", ...parts] = ` ${words.filter((word) => isOver(word) || counts(word, says))
     .map((word) => (isOver(word) ? "*" : word)).join(" ")} `.split(/\*(?: \*)*/);
   const end = parts.pop() ?? "";
-  return later.startsWith(start) && later.endsWith(end) && parts.every((part) => later.includes(part));
+  // At the beginning a case needs no word like "on": "Sundays Tom packs the orders now, no longer Mira".
+  const first = words.findIndex((word) => !isOver(word) && counts(word, says));
+  return telling.indexOf(words[first]!) <= first
+    && later.startsWith(start) && later.endsWith(end) && parts.every((part) => later.includes(part));
 }
 
 /** What he said for some files or for one project is an exception, and a line for more than that does not end it. */
@@ -113,14 +136,21 @@ export function saysTheSame(older: string, newer: string): boolean {
   return a === b;
 }
 
-/** The words of what the line says by now, in their order. */
+/** The words of what the line says by now, in their order: without an end like "…, no longer on Monday". */
 function wordsNow(text: string): string[] {
-  return text.split(CLAUSE_END).flatMap((clause) => (isAside(clause.split(NO_LONGER)) ? [] : wordsOf(clause)));
+  return clausesOf(text).flat().filter(({ before, after }) => after === null || before.trim() !== "")
+    .flatMap(({ before, after }) => wordsOf(after === null ? before : `${before} no longer ${after}`));
 }
 
-/** "…, no longer on Monday" is only the end of a sentence. */
-const isAside = ([before = "", ...after]: readonly string[]): boolean => after.length > 0 && before.trim() === "";
-const isTelling = (word: string): boolean => !PREPOSITIONS.has(word);
+/** The clauses of each sentence, cut at their "no longer". */
+function clausesOf(text: string): Array<Array<{ before: string; after: string | null }>> {
+  return text.split(SENTENCE_END).map((sentence) => sentence.split(CLAUSE_END).filter((clause) => /[\p{L}\p{N}]/u.test(clause)).map((clause) => {
+    const [before = "", ...after] = clause.split(NO_LONGER);
+    return { before, after: after.length > 0 ? after.join(" ") : null };
+  }));
+}
+
+const isTelling = (word: string): boolean => !PREPOSITIONS.includes(word);
 
 /**
  * Words without the ending that changes with the sentence: "opens" and "opened" are one, "import" and "important" two. An
