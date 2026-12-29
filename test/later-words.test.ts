@@ -78,7 +78,7 @@ describe("withLaterWords", () => {
       say("Port 4300.", [4], { vector: [1, 0.2, 0] }),
       say("Port 4400.", [5], { vector: [1, 0.3, 0] }),
     );
-    expect(withLater(wish)).toEqual(["Port 4200.", "Port 4400.", "Port 4100."]);
+    expect(withLater(wish)).toEqual(["Port 4400.", "Port 4200.", "Port 4100."]);
   });
 
   it("goes by the words when there is no vector", () => {
@@ -164,12 +164,15 @@ describe("the answer to a query", () => {
     ].join("\n"));
   });
 
-  it("leaves the older one out first when not both fit, also when it matches better", async () => {
+  it("keeps the last word when not all of them fit, also when an older one matches better", async () => {
     say("Format the Python code with black.", [1, 2]);
-    say("Format the Python code with ruff.", [5]);
-    const text = await ask("format the Python code with black", { token_budget: 85 });
-    expect(text).toContain("with ruff.");
-    expect(text).not.toContain("with black.");
+    say("Format the Python code with ruff.", [3]);
+    say("Format the Python code with yapf.", [5]);
+    const tools = async (token_budget: number): Promise<string[]> =>
+      (await ask("format the Python code with black", { token_budget })).match(/with \w+\.$/gm) ?? [];
+    expect(await tools(500)).toEqual(["with black.", "with ruff.", "with yapf."]);
+    expect(await tools(95)).toEqual(["with ruff.", "with yapf."]);
+    expect(await tools(85)).toEqual(["with yapf."]);
   });
 
   it("gives the later word also when only the older one fits the question", async () => {

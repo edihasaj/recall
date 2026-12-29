@@ -20,8 +20,9 @@ interface LaterWord {
  * An older word of the user never comes alone. What he said later about the same thing
  * comes with it, because he may have changed his mind, and the older one often matches
  * a request better. The nearest one is mostly the change; the last one counts when he
- * changed it more than once. They stand before the older one, also when they were selected
- * themselves, so that the older one is left out first when not everything fits.
+ * changed it more than once. What stands at the end is left out first when not everything
+ * fits, so the last one comes first and the older one at the end, also when all of them
+ * were selected themselves.
  *
  * With the default model, 64 of 68 changed wishes were at least 0.8 like the wish they
  * changed, and 6 of 180 other lines had a line about something else that near.
@@ -48,7 +49,7 @@ export function withLaterWords(
     if (later.length === 0) return [];
     const nearest = later.reduce((best, next) => (next.likeness > best.likeness ? next : best));
     const last = later.reduce((best, next) => (next.said_at > best.said_at ? next : best));
-    return (nearest === last ? [nearest] : [nearest, last]).map((word) => word.memory);
+    return (nearest === last ? [last] : [last, nearest]).map((word) => word.memory);
   };
   const place = (memory: MemoryItem): MemoryItem[] => {
     if (placed.has(memory.id)) return [];
