@@ -60,6 +60,31 @@ export function withLaterWords(
   return selected.flatMap(place);
 }
 
+/**
+ * Those of the lines that he said after one of the older ones, about the same thing. Each found one is an older one for
+ * the next, because he can change his mind more than once.
+ */
+export function saidAfter(
+  db: RecallDb,
+  older: readonly MemoryItem[],
+  lines: readonly MemoryItem[],
+  config: EmbeddingConfig | null,
+): Set<string> {
+  const vectors = config ? vectorsOf(db, [...older, ...lines]) : new Map<string, Float32Array>();
+  const known = older.map((memory) => ({ memory, said_at: lastSaidAt(memory) }));
+  const found = new Set<string>();
+  const inOrder = lines.map((memory) => ({ memory, said_at: lastSaidAt(memory) })).sort((a, b) => a.said_at - b.said_at);
+  for (const line of inOrder) {
+    const isLater = known.some(({ memory, said_at }) => said_at < line.said_at
+      && (memory.repo === null || line.memory.repo === null || memory.repo === line.memory.repo)
+      && likeness(memory, line.memory, vectors, config) > 0);
+    if (!isLater) continue;
+    found.add(line.memory.id);
+    known.push(line);
+  }
+  return found;
+}
+
 /** How alike two lines are, or 0 when they are about different things. */
 function likeness(
   one: MemoryItem,

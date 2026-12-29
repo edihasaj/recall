@@ -20,7 +20,8 @@ import {
   memories,
   memoryEntities,
 } from "../db/schema.js";
-import { queueMemoryEmbeddingSync } from "../embeddings/embeddings.js";
+import { saidAfter } from "../compiler/later-words.js";
+import { loadEmbeddingConfigFromEnv, queueMemoryEmbeddingSync } from "../embeddings/embeddings.js";
 import { queryMemories } from "../models/memory.js";
 import { computeHealthScore } from "../health/scoring.js";
 import { recordAudit } from "../audit/trail.js";
@@ -58,6 +59,12 @@ export interface PruneResult {
    * they were selected or the loop covered their repo.
    */
   candidate_age_archived: string[];
+  /**
+   * What the user said once, past its time, and later than something confirmed
+   * about the same thing. It stays, because without it the older line would
+   * hold again. Not counted in `total`.
+   */
+  later_words_kept: string[];
   /** Stale memories archived out of auto-injection (still active + retrievable). */
   stale_archived: string[];
   /** Stale candidates kept for the same reason. Active rows are never skipped. Not counted in `total`. */
@@ -99,6 +106,7 @@ export function pruneMemories(
     unconfirmed_archived: [],
     unconfirmed_skipped_loop_inactive: [],
     candidate_age_archived: [],
+    later_words_kept: [],
     stale_archived: [],
     stale_skipped_loop_inactive: [],
     rejected_pruned: [],
@@ -108,6 +116,13 @@ export function pruneMemories(
   };
   const nowIso = new Date(now).toISOString();
   const loopCovered = createLoopCoverageCache(db);
+  let laterWords: Set<string> | undefined;
+  const staysAsLaterWord = (mem: MemoryItem): boolean => {
+    if (placeOnList(mem) !== "waiting") return false;
+    laterWords ??= findLaterWords(db);
+    if (laterWords.has(mem.id)) result.later_words_kept.push(mem.id);
+    return laterWords.has(mem.id);
+  };
 
   // 1. Archive candidates that never earned a second-session signal and were
   // never selected. Keep the row searchable and confirmable; only remove it
@@ -190,6 +205,7 @@ export function pruneMemories(
       !recentlyRestored.has(mem.id)
     );
     for (const mem of aged) {
+      if (staysAsLaterWord(mem)) continue;
       if (!cfg.dry_run) {
         db.update(memories)
           .set({ auto_inject: false, updated_at: new Date().toISOString() })
@@ -233,10 +249,11 @@ export function pruneMemories(
     if (result.unconfirmed_archived.includes(mem.id)) continue;
     if (result.candidate_age_archived.includes(mem.id)) continue;
     if (skippedLoopInactive.has(mem.id)) continue;
+    if (result.later_words_kept.includes(mem.id)) continue;
     const lastActivity =
       mem.last_validated_at ?? mem.last_injected_at ?? mem.updated_at;
 
-    if (lastActivity < staleCutoff && mem.auto_inject && placeOnList(mem) !== "confirmed") {
+    if (lastActivity < staleCutoff && mem.auto_inject && placeOnList(mem) !== "confirmed" && !staysAsLaterWord(mem)) {
       // Same guard as step 1, for candidates only: an active rule earned its
       // place, so disuse alone still retires it from ambient injection.
       if (
@@ -340,6 +357,13 @@ export function pruneMemories(
   return result;
 }
 
+/** What the user said once after something confirmed that stays on the list for good. */
+function findLaterWords(db: RecallDb): Set<string> {
+  const all = queryMemories(db, {});
+  const on = (group: SessionListGroup): MemoryItem[] => all.filter((mem) => placeOnList(mem) === group);
+  return saidAfter(db, on("confirmed"), on("waiting"), loadEmbeddingConfigFromEnv());
+}
+
 /** Remove rows whose historical schemas lack ON DELETE actions before the parent. */
 function deleteMemoryAndDependents(db: RecallDb, memoryId: string): void {
   db.transaction((tx) => {
@@ -367,6 +391,7 @@ export function formatPruneReport(result: PruneResult, dryRun: boolean): string 
     `Unconfirmed archived:${String(result.unconfirmed_archived.length).padStart(5)}`,
     `Unconfirmed skipped (loop inactive): ${result.unconfirmed_skipped_loop_inactive?.length ?? 0}`,
     `Candidates past max age archived: ${result.candidate_age_archived?.length ?? 0}`,
+    `Later words kept:  ${result.later_words_kept?.length ?? 0}`,
     `Stale archived:    ${result.stale_archived.length}`,
     `Stale skipped (loop inactive): ${result.stale_skipped_loop_inactive?.length ?? 0}`,
     `Rejected pruned:   ${result.rejected_pruned.length}`,

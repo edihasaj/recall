@@ -1,5 +1,6 @@
 import type { RecallDb } from "../db/client.js";
 import { repeatConflict } from "../capture/merge-guard.js";
+import { changesAmong, lastChangeOf, saysTheSame } from "../capture/outdated.js";
 import { ownWordsOf } from "../capture/own-words.js";
 import { renderMemoryText, renderOwnWords } from "../compiler/context-render.js";
 import { memoriesOnList } from "../compiler/session-list.js";
@@ -26,7 +27,7 @@ const SYSTEM = [
   "You keep the notebook of a user who works with coding agents. He has typed a new message. Decide whether it says that something in the notebook is different from now on, or does not hold any more.",
   "People say this in passing, beside an order or a question, and often give only the new value: 'the gym: friday now', 'it's 12 people btw', 'nora left, ask pavel', 'no, that's the old folder, we use /srv/files'. That counts.",
   "It does not count when the message asks about it or wonders whether it could be otherwise; when it is an idea, a wish or a plan that is not decided; when it holds only this time, today or this week; when somebody else says or wants it; when it is about another product, person or place than the note; and when the note still holds, also when the message has to do with it.",
-  "For each note that is different from now on, return its number, the exact words of the message that say so, and the note as it has to read now: one plain English sentence that names the same thing as before with the new value, and what no longer holds: 'The gym opens on Friday now, no longer on Monday.' Write each name as the user wrote it.",
+  "For each note that is different from now on, return its number, the exact words of the message that say so, and the note as it has to read now: one plain English sentence with the new value, with all else that the note says, and at its end what no longer holds. 'The gym opens on Monday at 8 and has 12 places.' becomes 'The gym opens on Friday at 8 now and has 12 places, no longer on Monday.' When something ends and nothing takes its place, say only that: 'The gym no longer has a sauna.' Write each name as the user wrote it.",
   "Most messages change nothing. When you are not sure, return an empty list.",
   "Respond with a single JSON object matching the required schema, no prose, no markdown fences.",
 ].join(" ");
@@ -37,7 +38,9 @@ const flat = (text: string): string => text.replace(/\s+/g, " ").trim().toLowerC
 export async function linesAbout(db: RecallDb, task: MaintenanceTask): Promise<MemoryItem[]> {
   const { raw_prompt: message, repo } = task.payload;
   if (task.kind !== "extract_rules_from_prompt" || typeof message !== "string" || message.length > LONGEST_MESSAGE) return [];
-  const lines = memoriesOnList(db, { repo: typeof repo === "string" ? repo : null });
+  const onList = memoriesOnList(db, { repo: typeof repo === "string" ? repo : null });
+  const changes = changesAmong(onList);
+  const lines = onList.filter((line) => !lastChangeOf(line, changes));
   if (lines.length === 0) return [];
   const config = loadEmbeddingConfigFromEnv();
   // Without the local model, or while it cannot be loaded, the words have to do.
@@ -93,7 +96,7 @@ export function changedLines(task: MaintenanceTask, lines: readonly MemoryItem[]
   return (Array.isArray(changed) ? changed : []).flatMap((one: { note?: unknown; words?: unknown; now?: unknown } | null) => {
     const older = lines[Number(one?.note) - 1];
     const [words, now] = [String(one?.words ?? "").trim(), String(one?.now ?? "").trim()];
-    if (!older || !words || !now || !message.includes(flat(words)) || !repeatConflict(older, now)) return [];
+    if (!older || !words || !now || !message.includes(flat(words)) || !repeatConflict(older, now) || saysTheSame(older.text, now)) return [];
     const { type, scope, path_scope, note } = older;
     return [{ older, rule: { text: now, type, scope, path_scope, confidence: 0.8, durability: "durable" as const, durability_evidence: words.slice(0, 500), affects: note } }];
   });

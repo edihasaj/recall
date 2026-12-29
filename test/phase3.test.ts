@@ -513,6 +513,7 @@ describe("pruning", () => {
       unconfirmed_archived: [],
       unconfirmed_skipped_loop_inactive: [],
       candidate_age_archived: [],
+      later_words_kept: [],
       stale_archived: ["abc"],
       stale_skipped_loop_inactive: [],
       rejected_pruned: [],

@@ -50,7 +50,7 @@ const texts = (): string[] => queryMemories(db, { repo }).map(({ text }) => text
 const question = (): string => (stub.aboutChanges.at(-1)!.body.messages as Array<{ content: string }>)[1]!.content;
 
 describe("a message that changes something in passing", () => {
-  it("makes a new line of the older one, and the later one holds", async () => {
+  it("makes a new line of the older one, and only that one is on the list", async () => {
     const old = line(GYM, 9, { note: "opening hours" });
     changes(1, "gym: friday now", NOW);
     await type("the gym: friday now");
@@ -61,7 +61,7 @@ describe("a message that changes something in passing", () => {
     // The old one was not said again.
     expect([getMemory(db, old)!.repetition_count, getMemory(db, old)!.evidence.length]).toEqual([0, 1]);
     const list = buildSessionList(db, { repo }).parts[0]!.text;
-    expect(list.indexOf(NOW)).toBeGreaterThan(list.indexOf(GYM));
+    expect([list.includes(NOW), list.includes(GYM)]).toEqual([true, false]);
   });
 
   it("shows the model the older lines and the message, and looks a second time when nothing changed", async () => {
@@ -71,6 +71,13 @@ describe("a message that changes something in passing", () => {
     expect(question()).toContain(`NOTEBOOK:\n1. ${GYM}\n\nNEW MESSAGE:\n"the gym: friday now"`);
     expect(texts()).toEqual([GYM]);
     expect(listTasks(db, { status: "pending" })).toHaveLength(0);
+  });
+
+  it("shows the model only the line that holds when he changed his mind before", async () => {
+    line(GYM, 9);
+    line(NOW, 5);
+    await type("the gym: sunday now");
+    expect(question()).toContain(`NOTEBOOK:\n1. ${NOW}\n\nNEW MESSAGE:`);
   });
 
   it("shows his own words behind a line that was translated", async () => {
@@ -197,6 +204,7 @@ describe("the question about changes", () => {
     ["words that he did not type", { changed: [{ note: 1, words: "gym: sunday", now: "The gym closes on Sunday now." }] }],
     ["no words", { changed: [{ note: 1, words: "", now: NOW }] }],
     ["the older line again", { changed: [{ note: 1, words: "the gym", now: "the gym closes on Monday" }] }],
+    ["the older line as if it were new", { changed: [{ note: 1, words: "friday now", now: "The gym closes on Monday now, no longer on Monday." }] }],
     ["a line that was not shown", { changed: [{ note: 2, words: "friday now", now: NOW }, { note: "x", words: "friday now", now: NOW }] }],
     ["something else than an answer", { changed: [null, "friday"], rules: 1 }],
     ["no list", { changed: "friday" }],

@@ -3,6 +3,7 @@ import { CONFIDENCE, type MemoryItem } from "../types.js";
 import { queryMemories } from "../models/memory.js";
 import { hasNonDurableProvenance, isConfirmedByUser, isUsersOwn, lastSaidAt } from "../capture/provenance.js";
 import { isHighRiskRule } from "../capture/correction.js";
+import { changesAmong, lastChangeOf } from "../capture/outdated.js";
 import { memoryRepoAliases } from "../repo/aliases.js";
 import { CONFIDENCE_EPSILON } from "./context-query.js";
 import { dedupeById, filterSessionScoped } from "./context-rank.js";
@@ -58,6 +59,8 @@ interface ListedMemory {
   id: string;
   group: SessionListGroup;
   said_at: number;
+  /** Of several with the same words the one that he said last. */
+  said_last: MemoryItem;
   line: string;
   is_translated: boolean;
 }
@@ -80,9 +83,9 @@ export function buildSessionList(
   const mode = req.mode ?? "all";
   if (mode === "off") return { repo: req.repo, parts: [], omitted_count: 0 };
 
-  const here = memoriesHere(db, req);
+  const here = memoriesHere(db, { ...req, mode });
   const of = (group: Group): ListedMemory[] => here.filter((entry) => entry.group === group);
-  return { repo: req.repo, ...packSessionList(req.repo, of("confirmed"), mode === "confirmed" ? [] : of("waiting")) };
+  return { repo: req.repo, ...packSessionList(req.repo, of("confirmed"), of("waiting")) };
 }
 
 /**
@@ -106,20 +109,26 @@ export function sessionListGroup(memory: MemoryItem): SessionListGroup | null {
     : null;
 }
 
+interface ListRequest {
+  repo: string | null;
+  session_id?: string;
+  mode?: SessionListMode;
+}
+
 /** What holds in this project, everywhere, or in this session. */
-export function memoriesOnList(db: RecallDb, req: { repo: string | null; session_id?: string }): MemoryItem[] {
+export function memoriesOnList(db: RecallDb, req: ListRequest): MemoryItem[] {
   const found = [{ status: "active" as const }, { status: "candidate" as const, auto_inject: true }].flatMap((which) => [
     ...(req.repo === null ? [] : memoryRepoAliases(db, req.repo)).flatMap((alias) => queryMemories(db, { repo: alias, ...which })),
     ...queryMemories(db, { scope: "global", ...which }),
   ]);
-  return filterSessionScoped(dedupeById(found), req.session_id).filter((memory) => sessionListGroup(memory) && canonicalInjectionText(memory));
+  return filterSessionScoped(dedupeById(found), req.session_id).filter((memory) => {
+    const group = sessionListGroup(memory);
+    return group && (group === "confirmed" || req.mode !== "confirmed") && canonicalInjectionText(memory);
+  });
 }
 
 /** In the order in which the user last said it. */
-function memoriesHere(
-  db: RecallDb,
-  req: { repo: string | null; session_id?: string },
-): ListedMemory[] {
+function memoriesHere(db: RecallDb, req: ListRequest): ListedMemory[] {
   // The same words for the same place stand there once: as confirmed when one of them is, with the last time of all.
   const byWords = new Map<string, ListedMemory>();
   for (const memory of memoriesOnList(db, req)) {
@@ -129,10 +138,21 @@ function memoriesHere(
     const entry = toListedMemory(memory, group);
     const known = byWords.get(key);
     const shown = known && (known.group === "confirmed" || group === "waiting") ? known : entry;
-    byWords.set(key, { ...shown, said_at: Math.max(entry.said_at, known?.said_at ?? 0) });
+    const { said_at, said_last } = known && known.said_at > entry.said_at ? known : entry;
+    byWords.set(key, { ...shown, said_at, said_last });
   }
-  return oldestFirst([...byWords.values()])
-    .map((entry) => ({ ...entry, line: `${renderSaidAt(entry.said_at)} ${entry.line}` }));
+  const entries = oldestFirst([...byWords.values()]);
+  const byMemory = new Map(entries.map((entry) => [entry.said_last, entry]));
+  const changes = changesAmong([...byMemory.keys()]);
+  return entries.flatMap((entry) => {
+    const change = lastChangeOf(entry.said_last, changes);
+    const instead = change && byMemory.get(change)!;
+    // What he took back is gone. But what he confirmed goes only for what he confirmed too, and a translated line may
+    // be the only place where a name stands. These stay, and say where to look.
+    if (instead && !entry.is_translated && (entry.group === "waiting" || instead.group === "confirmed")) return [];
+    const over = instead ? ` (no longer holds, see the line of ${renderSaidAt(instead.said_at)})` : "";
+    return [{ ...entry, line: `${renderSaidAt(entry.said_at)} ${entry.line}${over}` }];
+  });
 }
 
 /** The confirmed ones first. When not everything fits, the newest of each group stay. */
@@ -214,7 +234,7 @@ function toListedMemory(memory: MemoryItem, group: Group): ListedMemory {
   const text = cut(renderMemoryText(memory), SESSION_LIST_LINE_MAX_CHARS);
   const own = renderOwnWords(memory);
   const line = `${text}${memory.path_scope ? ` (only for ${renderPath(memory.path_scope)})` : ""}${own}`;
-  return { id: memory.id, group, said_at: lastSaidAt(memory), line, is_translated: own !== "" };
+  return { id: memory.id, group, said_at: lastSaidAt(memory), said_last: memory, line, is_translated: own !== "" };
 }
 
 /** Only a path is printed. Anything else there would read like one more sentence of the user. */
