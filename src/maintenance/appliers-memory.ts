@@ -2,10 +2,11 @@ import { eq } from "drizzle-orm";
 import type { RecallDb } from "../db/client.js";
 import { memories } from "../db/schema.js";
 import { getMemory, setMemoryNote } from "../models/memory.js";
-import { asReports, isConfirmedByUser, isUmpSourceRecord, isUsersOwn } from "../capture/provenance.js";
+import { asReports, isConfirmedByUser, isUmpSourceRecord, isUsersOwn, lastSaidAt } from "../capture/provenance.js";
 import { mergeConflict, rewordingConflict } from "../capture/merge-guard.js";
 import { recordAuditWithSnapshot } from "../audit/trail.js";
 import { queueMemoryEmbeddingSync } from "../embeddings/embeddings.js";
+import { sessionListGroup } from "../compiler/session-list.js";
 import type { MaintenanceTask, MemoryItem } from "../types.js";
 import type {
   RefineCandidateResult,
@@ -234,14 +235,15 @@ export function applyMergeDuplicates(
   const others = candidates.filter(({ id }) => id !== winnerId && result.same_ids.includes(id));
   const same = [chosen, ...others.flatMap(({ id }) => getMemory(db, id) ?? [])]
     .filter((memory) => memory.status !== "rejected" && !isUmpSourceRecord(memory));
-  // The model says which ones are the same. What the user confirmed or said twice stays in any case, and before a report
-  // what he said himself.
-  const winner = same.find(isConfirmedByUser) ?? same.find(isUsersOwn) ?? same[0];
-  const losers = same.filter((memory) => memory !== winner && !isConfirmedByUser(memory)
-    && holdsFor(memory, winner!.path_scope) && !mergeConflict(winner!, memory.text));
+  // The model says which ones are the same. It can be wrong, and then the user has changed his mind. So what he said last
+  // stays: of those on the list of a session, else of his own words. Only among reports the model's choice counts. And a
+  // merge confirms nothing: the one that stays says what it said before, once or more than once.
+  const winner = saidLast(same.filter((memory) => sessionListGroup(memory) !== null)) ?? saidLast(same.filter(isUsersOwn)) ?? same[0];
+  const losers = same.filter((memory) => memory !== winner && givesWayTo(winner!, memory) && !mergeConflict(winner!, memory.text));
   if (!winner || losers.length === 0) return { audit_entry_id: null, target_id: winnerId, changed_fields: [] };
-  // Better words are meant for the chosen one, and nothing of a report gets into the user's own.
-  const keepsItsWords = winner !== chosen || (isUsersOwn(winner) && !losers.every(isUsersOwn));
+  // The user's own words are never put into others here: a model could write the older ones for the later ones. For a
+  // report better words are taken, when they are meant for that one.
+  const keepsItsWords = isUsersOwn(winner) || winner !== chosen;
 
   const now = new Date().toISOString();
   const changed: string[] = [];
@@ -304,6 +306,21 @@ export function applyMergeDuplicates(
     target_id: winner.id,
     changed_fields: changed,
   };
+}
+
+const saidLast = (memories: readonly MemoryItem[]): MemoryItem | undefined =>
+  memories.reduce<MemoryItem | undefined>((last, next) => (last && lastSaidAt(last) >= lastSaidAt(next) ? last : next), undefined);
+
+/**
+ * A report gives way, and of the user's own words what he said once and not after the winner, when it is known for both
+ * where they hold, or for none. What is active never does for what is not, because it would be missing where only active
+ * ones are given.
+ */
+function givesWayTo(winner: MemoryItem, memory: MemoryItem): boolean {
+  if (!holdsFor(memory, winner.path_scope) || (memory.status === "active" && winner.status !== "active")) return false;
+  if (!isUsersOwn(memory)) return true;
+  return !isConfirmedByUser(memory) && lastSaidAt(memory) <= lastSaidAt(winner)
+    && !memory.capture_context?.scope_unresolved === !winner.capture_context?.scope_unresolved;
 }
 
 /** Store a written note unless the memory gained one meanwhile; never overwrite. */

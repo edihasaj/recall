@@ -24,7 +24,9 @@ import { produceMergeDuplicateTasks } from "../src/maintenance/task-producers.js
 import { listTasks } from "../src/maintenance/task-queue.js";
 import { applyMergeDuplicates } from "../src/maintenance/appliers-memory.js";
 import { ApplyError } from "../src/maintenance/appliers-types.js";
-import { flushEmbeddingJobs } from "../src/embeddings/embeddings.js";
+import { flushEmbeddingJobs, storeEmbedding } from "../src/embeddings/embeddings.js";
+import { retrievalText } from "../src/models/retrieval-text.js";
+import type { EmbeddingConfig } from "../src/types.js";
 import { makeRecallBackend } from "../src/ump/backend.js";
 import { createRecallUmpServer } from "../src/ump/serve.js";
 import type { MaintenanceTask } from "../src/types.js";
@@ -367,19 +369,12 @@ describe("UMP source records are excluded from duplicate cleanup", () => {
     insertRow(alphaId, null);
     insertRow(betaId, null);
 
+    const storedConfig: EmbeddingConfig = { provider: "all-MiniLM-L6-v2", model: "test-model", dimensions: 3, version: "test-v1", similarity_threshold: 0.9 };
     const embeddings = await import("../src/embeddings/embeddings.js");
-    vi.spyOn(embeddings, "loadEmbeddingConfigFromEnv").mockReturnValue({
-      provider: "nomic",
-      model: "test-model",
-      dimensions: 3,
-      version: "test-v1",
-      similarity_threshold: 0.9,
-    });
-    vi.spyOn(embeddings, "findSemanticDuplicates").mockImplementation(async () => [
-      { id: umpId, text, similarity: 0.97 },
-      { id: alphaId, text, similarity: 0.96 },
-      { id: betaId, text, similarity: 0.95 },
-    ]);
+    vi.spyOn(embeddings, "loadEmbeddingConfigFromEnv").mockReturnValue(storedConfig);
+    for (const id of [alphaId, betaId]) {
+      storeEmbedding(db, id, retrievalText(getMemory(db, id)!), Float32Array.from([1, 0, 0]), storedConfig);
+    }
 
     const enqueued = await produceMergeDuplicateTasks(db, { merge_similarity_threshold: 0.9 });
     expect(enqueued).toBe(1);

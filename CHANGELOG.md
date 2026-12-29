@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Merging near-duplicates now compares the stored embeddings with each other, so
+  paraphrases of a sentence in other sessions are found, including for entries
+  without a repo. When two entries become one, the words that you said last stay, and
+  the merge confirms nothing. So a change of mind that a model takes for a repeat is
+  not lost.
 - An agent now gets the whole list of what you told agents about a project at the
   start of a session, and one short reminder with each message to go through it.
   Before, it got three lines and rarely a match. What you said more than once or confirmed
@@ -21,7 +26,8 @@
   Run `recall setup` again after the update, because a long list comes from several
   hooks.
 - A rule that asks for a forced push, for `rm -rf` or for acting without asking now
-  waits for your confirmation, like other destructive rules. A rule that plainly forbids
+  waits for your confirmation, like other destructive rules, and none of them becomes
+  active any more because it was said often. A rule that plainly forbids
   one of them, for example "never delete the .env file", no longer does: it protects.
 - `rollback` over MCP refuses an audit entry of another memory.
 - `recall correct` outside a terminal and the local `/correct` route now save a report of
@@ -69,8 +75,9 @@
 - Merging near-duplicates: the model now says which of them really say the same thing, and
   the others are kept. Before, it had to pick one, and all others were dropped. Half of the
   pairs were never looked at at all, because the task was made only when the older of the two
-  also had the smaller id. What you confirmed or said yourself stays, whichever one the model
-  picks. Agents that work on a `merge_duplicates` task have to send `same_ids`.
+  also had the smaller id. What you confirmed stays, and before a report your own words stay,
+  whichever one the model picks, and it does not put them into others. Agents that work on a
+  `merge_duplicates` task have to send `same_ids`.
 - A model that merges, refines or checks a memory can no longer put another name or number into
   it, drop a condition, or throw out what you confirmed or said in two sessions. A merge no
   longer changes where a memory holds.
