@@ -1,5 +1,6 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
+import { tmpdir } from "node:os";
 import { afterEach, expect, it, vi } from "vitest";
 import { initStandaloneDb } from "../src/db/client.js";
 import { compileContextHybrid } from "../src/compiler/context.js";
@@ -18,7 +19,7 @@ afterEach(() => {
 });
 
 it("delivers Cloud-only context through the real shared compiler and prompt hook", async () => {
-  const home = mkdtempSync("/tmp/recall-cloud-query-compiler-");
+  const home = mkdtempSync(join(tmpdir(), "recall-cloud-query-compiler-"));
   cleanups.push(() => rmSync(home, { recursive: true, force: true }));
   const env = { HOME: home, RECALL_DATA_DIR: join(home, ".recall"), PATH: "/usr/bin" };
   const { service } = makeService(env);

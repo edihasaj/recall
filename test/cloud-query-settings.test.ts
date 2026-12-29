@@ -1,5 +1,6 @@
 import { chmodSync, mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
+import { tmpdir } from "node:os";
 import { afterEach, expect, it } from "vitest";
 import { createStandaloneDb } from "../src/db/client.js";
 import { loadCloudConfig, saveCloudConfig, validateConfig } from "../src/cloud/config.js";
@@ -11,7 +12,7 @@ const cleanup: Array<() => void> = [];
 afterEach(() => { for (const fn of cleanup.splice(0).reverse()) fn(); });
 
 async function configured() {
-  const home = mkdtempSync("/tmp/recall-cloud-query-settings-");
+  const home = mkdtempSync(join(tmpdir(), "recall-cloud-query-settings-"));
   cleanup.push(() => rmSync(home, { recursive: true, force: true }));
   const env = { HOME: home, RECALL_DATA_DIR: join(home, ".recall"), PATH: "/usr/bin" };
   const paths = resolveCloudPaths(env);
