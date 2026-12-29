@@ -15,7 +15,7 @@ export interface StoredNeighbour {
  */
 export function loadStoredVectors(
   db: RecallDb,
-  rows: ReadonlyArray<{ id: string; text: string; note?: string | null }>,
+  rows: ReadonlyArray<{ id: string; text: string; note: string | null }>,
   config: EmbeddingConfig,
 ): Map<string, Float32Array> {
   const byId = new Map(
