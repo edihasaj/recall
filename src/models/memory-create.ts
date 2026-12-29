@@ -42,20 +42,26 @@ export function statusFromConfidence(confidence: number): MemoryStatus {
   return "active";
 }
 
+/** Where a memory is stored. A rule for every repo is stored without one. */
+export function storedPlace(input: Pick<CreateMemoryInput, "scope" | "repo" | "path_scope">): {
+  scope: MemoryScope;
+  repo: string | null;
+  path_scope: string | null;
+} {
+  const repo = input.repo ?? null;
+  const path_scope = input.path_scope ?? null;
+  let scope = input.scope;
+  if (scope === "path" && !path_scope) scope = "repo";
+  if (scope === "repo" && !repo) scope = "global";
+  return scope === "global" ? { scope, repo: null, path_scope: null } : { scope, repo, path_scope };
+}
+
 export function createMemory(db: RecallDb, input: CreateMemoryInput): string {
   const now = new Date().toISOString();
   const id = randomUUID();
   const confidence = input.confidence ?? 0.35; // default: low candidate
   const status = statusFromConfidence(confidence);
-  let scope = input.scope;
-  let repo = input.repo ?? null;
-  let pathScope = input.path_scope ?? null;
-  if (scope === "path" && !pathScope) scope = repo ? "repo" : "global";
-  if (scope === "repo" && !repo) scope = "global";
-  if (scope === "global") {
-    repo = null;
-    pathScope = null;
-  }
+  const { scope, repo, path_scope: pathScope } = storedPlace(input);
   const dedupeKey = input.dedupe === false
     ? null
     : memoryDedupeKey({

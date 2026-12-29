@@ -5,8 +5,11 @@ import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
 import { defineOwn } from "../security/object.js";
 import {
+  readDaemonPassthroughEnvironment,
   readDaemonProviderEnvironment,
+  resolveDaemonPassthroughEnvironment,
   resolveDaemonProviderEnvironment,
+  type DaemonPassthroughEnvironment,
   type DaemonProviderEnvironment,
 } from "./provider-env.js";
 
@@ -183,6 +186,10 @@ function resolveConfig(opts: SystemdOptions) {
       process.env,
       installed?.providerEnvironment,
     ),
+    passthroughEnvironment: resolveDaemonPassthroughEnvironment(
+      process.env,
+      installed?.passthroughEnvironment,
+    ),
   };
 }
 
@@ -205,6 +212,9 @@ function renderUnit(cfg: ReturnType<typeof resolveConfig>): string {
   if (cfg.embeddingDims) envLines.push(`Environment=RECALL_EMBEDDING_DIMS=${cfg.embeddingDims}`);
   if (cfg.embeddingsDisabled) envLines.push(`Environment=RECALL_EMBEDDINGS_DISABLED=${cfg.embeddingsDisabled}`);
   for (const [key, value] of Object.entries(cfg.providerEnvironment)) {
+    envLines.push(`Environment="${key}=${escapeSystemdValue(value)}"`);
+  }
+  for (const [key, value] of Object.entries(cfg.passthroughEnvironment)) {
     envLines.push(`Environment="${key}=${escapeSystemdValue(value)}"`);
   }
 
@@ -236,6 +246,7 @@ function readInstalledConfig(unitPath: string): {
   embeddingDims?: string;
   embeddingsDisabled?: string;
   providerEnvironment?: DaemonProviderEnvironment;
+  passthroughEnvironment?: DaemonPassthroughEnvironment;
 } | null {
   if (!existsSync(unitPath)) return null;
   try {
@@ -254,6 +265,7 @@ function readInstalledConfig(unitPath: string): {
       embeddingDims: env.RECALL_EMBEDDING_DIMS,
       embeddingsDisabled: env.RECALL_EMBEDDINGS_DISABLED,
       providerEnvironment: readDaemonProviderEnvironment(env),
+      passthroughEnvironment: readDaemonPassthroughEnvironment(env),
     };
   } catch {
     return null;
@@ -274,18 +286,28 @@ export function parseSystemdEnvironment(raw: string): Record<string, string> {
   return environment;
 }
 
-function escapeSystemdValue(value: string): string {
+const SYSTEMD_ESCAPES: Record<string, string> = {
+  "\\": "\\\\",
+  '"': '\\"',
+  "\n": "\\n",
+  "\r": "\\r",
+  "\t": "\\t",
+};
+
+/** A line break must not split the unit file, so it is written as \n like any C escape. */
+export function escapeSystemdValue(value: string): string {
   return value
-    .replaceAll("\\", "\\\\")
-    .replaceAll('"', '\\"')
+    .replace(/[\\"\n\r\t]/g, (char) => SYSTEMD_ESCAPES[char])
     .replaceAll("%", "%%");
 }
 
-function unescapeSystemdValue(value: string): string {
-  return value
-    .replaceAll("%%", "%")
-    .replaceAll('\\"', '"')
-    .replaceAll("\\\\", "\\");
+const SYSTEMD_UNESCAPES: Record<string, string> = { "\\": "\\", '"': '"', n: "\n", r: "\r", t: "\t" };
+
+/** One pass, so that an escaped backslash followed by n stays two characters. */
+export function unescapeSystemdValue(value: string): string {
+  return value.replace(/%%|\\([\\"nrt])/g, (_match, char: string | undefined) => (
+    char === undefined ? "%" : SYSTEMD_UNESCAPES[char]
+  ));
 }
 
 function systemctl(args: string[]) {

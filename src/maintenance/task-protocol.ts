@@ -41,6 +41,8 @@ const SummarizeHistoryResult = z.object({
 
 const MergeDuplicatesResult = z.object({
   winner_id: z.string().uuid(),
+  /** Those that say the same as the winner. The others are kept. */
+  same_ids: z.array(z.string().uuid()),
   winner_text: z.string().min(1).max(4000).nullable().optional(),
   winner_scope: MemoryScope.nullable().optional(),
   winner_path_scope: z.string().max(512).nullable().optional(),
@@ -110,6 +112,7 @@ export interface PeekOptions {
   repo?: string;
   kinds?: MaintenanceTaskKind[];
   limit?: number;
+  excludeOwnQueued?: boolean;
 }
 
 export interface PeekedTask {
@@ -135,11 +138,17 @@ function payloadSummary(payload: Record<string, unknown>): Record<string, unknow
   return out;
 }
 
+/** peekTasks for agents: leaves out what waits for the own model. */
+export function peekAgentTasks(db: RecallDb, options: PeekOptions = {}): PeekedTask[] {
+  return peekTasks(db, { ...options, excludeOwnQueued: true });
+}
+
 export function peekTasks(db: RecallDb, options: PeekOptions = {}): PeekedTask[] {
   const tasks = listTasks(db, {
     status: "pending",
     repo: options.repo,
     kinds: options.kinds,
+    excludeOwnQueued: options.excludeOwnQueued,
     limit: Math.min(options.limit ?? 3, 10),
   });
   return tasks.map((t) => ({
@@ -220,6 +229,8 @@ export function submitTask(
   taskId: string,
   agent: string,
   result: unknown,
+  /** An agent worked it out, not Recall itself: its words do not count as the user's. */
+  opts: { by_agent?: boolean } = {},
 ): SubmitResult {
   const existing = getTask(db, taskId);
   if (!existing) return { status: "rejected", task_id: taskId, reason: "not-found", attempts: 0, abandoned: false };
@@ -251,7 +262,7 @@ export function submitTask(
     return {
       status: "rejected",
       task_id: taskId,
-      reason: `validation-failed: ${parsed.error.issues[0]?.message ?? "shape mismatch"}`,
+      reason: `validation-failed: ${parsed.error.issues.map(({ path, message }) => `${path.join(".")}: ${message}`)[0] ?? "shape mismatch"}`,
       attempts,
       abandoned,
     };
@@ -259,7 +270,7 @@ export function submitTask(
 
   let applyOutcome;
   try {
-    applyOutcome = applyTaskResult(db, existing, parsed.data);
+    applyOutcome = applyTaskResult(db, existing, parsed.data, opts.by_agent);
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     const attempts = existing.attempts + 1;
@@ -296,7 +307,7 @@ export function submitTask(
   db.update(memoryMaintenanceTasks)
     .set({
       status: "completed",
-      result: parsed.data as any,
+      result: { ...(parsed.data as object), ...(applyOutcome.memory_ids ? { memory_ids: applyOutcome.memory_ids } : {}) } as any,
       submitted_at: now,
       completed_at: now,
       failure_reason: null,

@@ -13,6 +13,7 @@ import {
 import { scanAndStore } from "../scanner/repo.js";
 import { compileContext, compileContextHybrid } from "../compiler/context.js";
 import { processCorrection, processReviewFeedback } from "../capture/correction.js";
+import { CAPTURE_REASONS } from "../capture/outcome.js";
 import { exportClaude, exportCodex, exportMarkdown } from "../adapters/markdown.js";
 import { writeRepoContextArtifact } from "../artifacts/context.js";
 import { inferRepoSlugFromPath } from "../repo/discovery.js";
@@ -281,11 +282,14 @@ export function registerMemoryCommands(program: Command): void {
     .option("-s, --session <id>", "Session ID", "cli")
     .action(async (text: string, opts) => {
       const db = initDb();
-      const { ids, pendingTaskId, blockedByRejectedExemplar } = await processCorrection(db, text, {
+      const { ids, pendingTaskId, blockedByRejectedExemplar, reason_code, unsaved_reason_codes } = await processCorrection(db, text, {
         sessionId: opts.session,
         repo: opts.repo,
         path: opts.path,
         force_semantic_capture: true,
+        // Without a terminal it is a script or an agent that calls.
+        reported_by_agent: !process.stdin.isTTY,
+        typed: process.stdin.isTTY === true,
       });
       createActivityEvent(db, {
         session_id: opts.session,
@@ -299,6 +303,8 @@ export function registerMemoryCommands(program: Command): void {
           created: ids,
           pending_task_id: pendingTaskId ?? null,
           blocked_by_rejected_exemplar: blockedByRejectedExemplar ?? 0,
+          reason_code,
+          unsaved_reason_codes,
         },
       });
 
@@ -315,6 +321,10 @@ export function registerMemoryCommands(program: Command): void {
         if (pendingTaskId) {
           console.log(`Enqueued for LLM extraction (task ${pendingTaskId.slice(0, 16)}).`);
           console.log("The candidate memory will appear once the dispatcher processes the prompt.");
+          return;
+        }
+        if (reason_code === "holds_secret") {
+          console.log(CAPTURE_REASONS.holds_secret);
           return;
         }
         console.log("No correction pattern detected.");

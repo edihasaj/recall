@@ -3,7 +3,6 @@ import type { RecentToolCall } from "../agents/types.js";
 import { toolOutcomeFromPayload } from "../feedback/tool-outcomes.js";
 import { redactSensitiveText } from "../security/redaction.js";
 import { resolveCodexSessionIdOrExit } from "../cli/hook-codex-payload.js";
-import { isAutomatedCodexThread } from "../cli/codex-thread-origin.js";
 import {
   MAX_TOOL_INPUT_SUMMARY_LENGTH,
   type ClaudeCodeHookPayload,
@@ -12,6 +11,7 @@ import {
   type HookResult,
   type PromptHookInput,
   type SessionEndHookInput,
+  type SessionListHookInput,
   type SessionStartHookInput,
   type ToolHookInput,
 } from "./hook-types.js";
@@ -26,6 +26,7 @@ import {
   executeSessionStartHook,
   executeToolHook,
 } from "./hook-client.js";
+import { claudePromptWriter, codexPromptWriter, writtenBy } from "./prompt-writer.js";
 
 export function parseRecentToolCallsOption(value?: string): RecentToolCall[] | undefined {
   if (!value) return undefined;
@@ -84,7 +85,7 @@ async function readPromptInputFromStdin(agent: "claude-code" | "codex"): Promise
     repo_path: payload.cwd,
     session_id: payload.session_id,
     text: requireNonEmpty(payload.prompt ?? "", "prompt"),
-    ...(agent === "codex" && isAutomatedCodexThread(payload.transcript_path) ? { automated: true } : {}),
+    ...writtenBy(agent === "codex" ? codexPromptWriter(payload.transcript_path) : claudePromptWriter(process.env)),
   };
 }
 
@@ -111,6 +112,22 @@ async function readSessionStartInputFromStdin(agent: "claude-code" | "codex"): P
     path: extractClaudeToolPath(payload.tool_input),
     repo_path: payload.cwd,
     session_id: requireNonEmpty(payload.session_id ?? "", "session_id"),
+    source: payload.source,
+  };
+}
+
+async function readSessionListInputFromStdin(
+  agent: "claude-code" | "codex",
+  part: number,
+): Promise<SessionListHookInput> {
+  const payload = await readClaudeCodeHookPayloadFromStdin();
+  return {
+    agent,
+    path: extractClaudeToolPath(payload.tool_input),
+    repo_path: payload.cwd,
+    session_id: requireNonEmpty(payload.session_id ?? "", "session_id"),
+    source: payload.source,
+    part,
   };
 }
 
@@ -140,6 +157,10 @@ export const readCodexPromptInputFromStdin = () => readPromptInputFromStdin("cod
 export const readCodexToolInputFromStdin = () => readToolInputFromStdin("codex");
 export const readCodexSessionStartInputFromStdin = () => readSessionStartInputFromStdin("codex");
 export const readCodexSessionEndInputFromStdin = () => readSessionEndInputFromStdin("codex");
+export const readClaudeCodeSessionListInputFromStdin = (part: number) =>
+  readSessionListInputFromStdin("claude-code", part);
+export const readCodexSessionListInputFromStdin = (part: number) =>
+  readSessionListInputFromStdin("codex", part);
 
 export async function dispatchCodexNotify(
   rawPayload?: string,
@@ -179,6 +200,7 @@ export async function dispatchCodexNotify(
         agent: "codex",
         repo_path: payload.cwd,
         session_id: requireNonEmpty(payload.session_id ?? "", "session_id"),
+        source: payload.source,
       }, opts);
     case "stopped":
     case "session_end":

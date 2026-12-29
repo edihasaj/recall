@@ -209,7 +209,11 @@ function buildManagedGroups(
   groups.SessionStart = [
     {
       matcher: SESSION_START_MATCHER,
-      hooks: [commandHook(`${commandPrefix} hook session-start --agent claude-code --claude-code-stdin`, "session-start")],
+      hooks: [
+        commandHook(`${commandPrefix} hook session-start --agent claude-code --claude-code-stdin`, "session-start"),
+        ...[2, 3, 4].map((part) =>
+          commandHook(`${commandPrefix} hook session-list --part ${part} --agent claude-code --claude-code-stdin`, `session-list-${part}`)),
+      ],
     },
   ];
 

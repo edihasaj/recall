@@ -1,0 +1,125 @@
+import { and, eq } from "drizzle-orm";
+import type { RecallDb } from "../db/client.js";
+import { memoryMaintenanceTasks } from "../db/schema.js";
+import type { MaintenanceTask } from "../types.js";
+import {
+  LlmCredentialError,
+  LlmRequestError,
+  LlmUnavailableError,
+  OWN_CALL_TIMEOUT_MS,
+} from "../llm/client.js";
+
+// How the dispatcher treats a failed call to the own model. Paid providers do
+// not use this file.
+
+/** A message takes up to three questions: which words are secrets, what lasts, and a second look. Each may take the whole limit. */
+export const OWN_LEASE_SECONDS = Math.ceil((3 * OWN_CALL_TIMEOUT_MS) / 1000) + 60;
+
+const MINUTE_MS = 60_000;
+const HOUR_MS = 60 * MINUTE_MS;
+const DAY_MS = 24 * HOUR_MS;
+
+/** The server is away: nothing is counted, and the round ends. */
+export const OWN_WAIT_SERVER_AWAY_MS = 15 * MINUTE_MS;
+/** The server refused this message: one attempt is counted. */
+export const OWN_WAIT_REFUSED_MS = DAY_MS;
+/** The answer was not usable: one attempt is counted. */
+export const OWN_WAIT_BAD_ANSWER_MS = HOUR_MS;
+
+export interface OwnFailure {
+  status: "released" | "rejected";
+  reason: string;
+  server_unavailable: boolean;
+}
+
+/** Only the server being away is no fault of the message. */
+export function isOwnServerAway(err: unknown): boolean {
+  return err instanceof LlmUnavailableError || err instanceof LlmCredentialError;
+}
+
+/**
+ * Settle a failed own call. The reason is what the error says; it never
+ * carries the text of the message, a key or an address.
+ */
+export function settleOwnFailure(
+  db: RecallDb,
+  task: MaintenanceTask,
+  agent: string,
+  err: unknown,
+  now: Date = new Date(),
+): OwnFailure {
+  const reason = err instanceof Error ? err.message : String(err);
+  if (isOwnServerAway(err)) {
+    setOwnWait(db, task.id, agent, { reason, waitMs: OWN_WAIT_SERVER_AWAY_MS, now });
+    return { status: "released", reason, server_unavailable: true };
+  }
+  const refused = err instanceof LlmRequestError;
+  return countOwnAttempt(db, task, agent, {
+    reason: refused ? `own_server_refused: ${reason}` : reason,
+    waitMs: refused ? OWN_WAIT_REFUSED_MS : OWN_WAIT_BAD_ANSWER_MS,
+    refused,
+    now,
+  });
+}
+
+function countOwnAttempt(
+  db: RecallDb,
+  task: MaintenanceTask,
+  agent: string,
+  input: { reason: string; waitMs: number; refused: boolean; now: Date },
+): OwnFailure {
+  const attempts = task.attempts + 1;
+  const abandoned = attempts >= task.max_attempts;
+  const nowIso = input.now.toISOString();
+  db.update(memoryMaintenanceTasks)
+    .set({
+      status: abandoned ? "abandoned" : "pending",
+      claimed_by: null,
+      claimed_at: null,
+      claim_expires_at: null,
+      attempts,
+      failure_reason: input.reason.slice(0, 500),
+      not_before: abandoned ? null : isoAfter(input.now, input.waitMs),
+      completed_at: abandoned ? nowIso : null,
+    })
+    .where(and(
+      eq(memoryMaintenanceTasks.id, task.id),
+      eq(memoryMaintenanceTasks.claimed_by, agent),
+    ))
+    .run();
+  return {
+    status: input.refused || abandoned ? "rejected" : "released",
+    reason: input.reason,
+    server_unavailable: false,
+  };
+}
+
+function setOwnWait(
+  db: RecallDb,
+  taskId: string,
+  agent: string,
+  input: { reason: string; waitMs: number; now: Date },
+): void {
+  db.update(memoryMaintenanceTasks)
+    .set({
+      status: "pending",
+      claimed_by: null,
+      claimed_at: null,
+      claim_expires_at: null,
+      failure_reason: input.reason.slice(0, 500),
+      not_before: isoAfter(input.now, input.waitMs),
+    })
+    .where(and(
+      eq(memoryMaintenanceTasks.id, taskId),
+      eq(memoryMaintenanceTasks.claimed_by, agent),
+    ))
+    .run();
+}
+
+function isoAfter(now: Date, ms: number): string {
+  return new Date(now.getTime() + ms).toISOString();
+}
+
+export function ownNotBeforeAfterBadAnswer(now: Date = new Date()): string {
+  return isoAfter(now, OWN_WAIT_BAD_ANSWER_MS);
+}

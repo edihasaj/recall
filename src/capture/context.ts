@@ -113,6 +113,10 @@ const LLM_WORKER_PROMPT_RE =
 const CODEX_INTERNAL_PROMPT_RE =
   /(?:^\s*generate a title and a git branch name for a coding agent\b|^\s*#\s*overview\s+generate\s+0\s+to\s+3\s+hyperpersonalized suggestions for what this user can do with codex\b|^\s*you are an expert at upholding safety and compliance standards for codex ambient suggestions\b|^\s*you are the implementation worker for one isolated git worktree\b|^\s*you are reviewing github pull request\b[^\n]*\bon behalf of the maintainer\b|^\s*#\s*github issue workorder\s*:|^\s*continue the previous coding task using user-provided context only\b)/i;
 
+export function isQuestionContext(text: string): boolean {
+  return looksLikeQuestionContext(text);
+}
+
 function looksLikeQuestionContext(text: string): boolean {
   if (/\b(?:always|never|remember|memorize|save this|from now on|by default|make it a rule)\b/i.test(text)) {
     return false;
@@ -130,8 +134,12 @@ function looksLikeQuestionContext(text: string): boolean {
   );
 }
 
-/** The capture filters that predate agent-written prompt envelopes. */
-export function isNonUserCaptureContextBeforeAgentPrompts(text: string): boolean {
+/**
+ * Text that no person wrote to tell an agent something: generated prompts, scaffolding,
+ * worker contracts, pasted reports. A question is not among them: a person asks it, and a
+ * lasting fact can stand beside it ("Which printer is best? Our office is in Bergen").
+ */
+export function isMachineContext(text: string): boolean {
   return (
     isGeneratedCaptureContext(text) ||
     isFixedReplyInstruction(text) ||
@@ -141,21 +149,25 @@ export function isNonUserCaptureContextBeforeAgentPrompts(text: string): boolean
     EPHEMERAL_TASK_CONTEXT_RE.test(text) ||
     looksLikePastedOperationalReport(text) ||
     LLM_WORKER_PROMPT_RE.test(text) ||
-    CODEX_INTERNAL_PROMPT_RE.test(text) ||
-    looksLikeQuestionContext(text)
+    CODEX_INTERNAL_PROMPT_RE.test(text)
   );
 }
 
 /**
- * Non-user check for text that is already stored, such as an evidence context
- * or a rule. It uses the stricter evidence rule for agent envelopes, so a
- * stored memory is not disowned on a wording heuristic.
+ * Non-user check for a message that is already stored as the evidence of a memory.
+ * It uses the stricter evidence rule for agent envelopes, so a stored memory is not
+ * disowned on a wording heuristic, nor because its message also asked something.
  */
 export function isNonUserEvidenceContext(text: string): boolean {
-  return isAgentAuthoredEvidenceContext(text) || isNonUserCaptureContextBeforeAgentPrompts(text);
+  return isAgentAuthoredEvidenceContext(text) || isMachineContext(text);
 }
 
-/** Full prompt-time non-user check, including T3 and routed agent envelopes. */
+/** Whether another program wrote the prompt. A model that judges the rest itself needs no more. */
+export function isMachinePrompt(text: string): boolean {
+  return isAgentAuthoredPrompt(text) || isMachineContext(text);
+}
+
+/** What the patterns must not read: other programs' prompts, and questions, which they cannot judge. */
 export function isNonUserCaptureContext(text: string): boolean {
-  return isAgentAuthoredPrompt(text) || isNonUserCaptureContextBeforeAgentPrompts(text);
+  return isMachinePrompt(text) || looksLikeQuestionContext(text);
 }

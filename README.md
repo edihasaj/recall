@@ -200,7 +200,7 @@ recall setup --scope project --yes       # add project-scoped hooks to the curre
 recall setup --uninstall-hooks --yes     # remove Recall-managed hooks
 ```
 
-By default the hooks inject a compact repo memory pack at `SessionStart` and relevance-scored matches on each `UserPromptSubmit`. To opt out of prompt-time injection or wire provider credentials so the daemon can run memory maintenance on a schedule, see [docs/configuration.md](docs/configuration.md).
+By default an agent gets the whole list of what you told agents about the project at `SessionStart` (about 9,000 tokens at most), and with each `UserPromptSubmit` one short reminder to go through it, plus new matches for that message. To switch parts of this off, or to give the daemon credentials for memory maintenance on a schedule, see [docs/configuration.md](docs/configuration.md).
 
 Supported runtimes, and how deep the integration goes:
 
@@ -236,6 +236,7 @@ Install + setup behavior:
 
 - Routine app launch, daemon start, and daemon restart are non-mutating for agent integrations. They do not re-add hooks or repo instruction files after you remove them.
 - Memory "rethinking": when provider credentials are stored, the daemon runs the dispatcher daily (tunable via `RECALL_DISPATCHER_INTERVAL_SECONDS`) to refine/merge/summarize memories. Use `recall maintenance credentials --help` for provider-specific fields. Observability: `recall maintenance usage`, `recall maintenance stats`. Without a key, pending tasks surface via SessionStart for the live agent to claim.
+- A model of your own: `recall maintenance credentials set own --url http://127.0.0.1:11434/v1 --model my-model` uses any server that speaks the OpenAI chat format (Ollama, LM Studio, vLLM, SGLang, llama.cpp). It is tried first, costs 0, and keeps capture from filtering on signal words. Typed messages go to the server you set; with an `https` address elsewhere, they go to that service. See [docs/configuration.md](docs/configuration.md).
 - `recall doctor` checks install state; `recall doctor --fix` or `recall setup --yes` wires MCP + hooks for supported agent runtimes.
 - Repo-local `.recall/context.md` is an optional export/fallback, not the primary integration.
 

@@ -338,7 +338,7 @@ export function registerGovernanceCommands(program: Command): void {
         console.error(`Memory not found: ${memoryId}`);
         process.exit(1);
       }
-      const ok = rollbackMemory(db, mem.id, auditEntryId, opts.actor);
+      const ok = rollbackMemory(db, mem.id, auditEntryId, opts.actor, !process.stdin.isTTY);
       if (ok) {
         console.log(`Memory ${mem.id.slice(0, 8)} rolled back.`);
       } else {

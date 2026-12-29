@@ -17,8 +17,8 @@ import {
   type GlobalizeCrossRepoPlan,
   type SuppressCommandPlan,
 } from "./cleanup-types.js";
-import { qualityReasons } from "./cleanup-quality.js";
-import { normalizeText } from "./cleanup-dedupe.js";
+import { clearFragmentReasons } from "./cleanup-quality.js";
+import { normalizeText, wouldDiscardUsersCopy } from "./cleanup-dedupe.js";
 
 const SUPPRESS_INJECTION_FLOOR = 50;
 const GLOBALIZE_REPO_FLOOR = 3;
@@ -30,7 +30,7 @@ const GLOBALIZE_REPO_FLOOR = 3;
 // reject never promote first (no flip-flop), and promote.ts never imports
 // this file. Manual `recall confirm` remains the other promotion path.
 export function planPromoteRepeats(db: RecallDb, opts: { now?: Date } = {}): PromoteRepeatPlan[] {
-  return planPromotions(db, { fragmentReasons: qualityReasons, now: opts.now });
+  return planPromotions(db, { fragmentReasons: clearFragmentReasons, now: opts.now });
 }
 
 // --- suppressUnproductiveCommands ----------------------------------------
@@ -192,6 +192,7 @@ export function planGlobalizeCrossRepo(db: RecallDb): GlobalizeCrossRepoPlan[] {
     if (conflict) continue;
 
     const losers = sorted.slice(1);
+    if (wouldDiscardUsersCopy(db, winner.id, losers.map((l) => l.id))) continue;
     const total = list.reduce((acc, r) => acc + r.injection_count, 0);
 
     plans.push({

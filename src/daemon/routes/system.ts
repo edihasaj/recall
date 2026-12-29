@@ -15,6 +15,7 @@ import {
   stop as stopWebUi,
 } from "../../webui/server.js";
 import { spawn } from "node:child_process";
+import { APP_SESSION } from "../../capture/provenance.js";
 import { DISPATCH_WAKE_DEBOUNCE_MS } from "../loops.js";
 import type { ReliabilityProbeResult } from "../../reliability/probe.js";
 import type { ReliabilityVerdict } from "../../reliability/verdict.js";
@@ -70,9 +71,11 @@ export async function handleSystemRoutes(ctx: RouteContext, deps: SystemRouteDep
       return send(res, 400, { error: "A memory must contain 1 to 8192 characters." });
     }
     const repo = typeof body.repo === "string" && body.repo.trim() ? body.repo.trim() : null;
+    const text = body.text.trim();
     const id = createMemory(db, {
-      text: body.text.trim(), type: "rule", scope: repo ? "repo" : "global", repo,
+      text, type: "rule", scope: repo ? "repo" : "global", repo,
       source: "user_correction", confidence: 1,
+      evidence: [{ type: "session_correction", session: APP_SESSION, timestamp: new Date().toISOString(), context: text }],
     });
     safeIngestMemory(db, id);
     emitEvent("memory.created", { memory_id: id, repo, source: "manual" });

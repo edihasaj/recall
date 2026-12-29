@@ -6,10 +6,6 @@ import {
   memories,
 } from "../db/schema.js";
 import {
-  findSemanticDuplicates,
-  loadEmbeddingConfigFromEnv,
-} from "../embeddings/embeddings.js";
-import {
   abandonInvalidOpenTasks,
   abandonOverAttemptTasks,
   applyBacklogCaps,
@@ -21,7 +17,8 @@ import {
 } from "./task-queue.js";
 import type { EnqueueConfig, EnqueueCounts } from "./task-queue.js";
 import type { MaintenanceTaskKind } from "../types.js";
-import { isUmpSourceCaptureContext } from "../capture/provenance.js";
+import { produceMergeDuplicateTasks } from "./merge-producer.js";
+export { produceMergeDuplicateTasks };
 
 // --- Producers ---
 
@@ -42,6 +39,11 @@ export function enqueueExtractRulesFromPrompt(
     prev_assistant_turn?: string | null;
     recent_tool_calls?: unknown;
     affects?: string | null;
+    reported_by_agent?: boolean;
+    typed?: boolean;
+    queued_for?: "own";
+    /** Nothing in it lasts. It is only asked which words are secrets. */
+    only_secrets?: true;
   },
 ): string | null {
   return insertTaskIdempotent(db, {
@@ -58,6 +60,10 @@ export function enqueueExtractRulesFromPrompt(
       prev_assistant_turn: payload.prev_assistant_turn ?? null,
       recent_tool_calls: payload.recent_tool_calls ?? null,
       affects: payload.affects ?? null,
+      reported_by_agent: payload.reported_by_agent === true,
+      ...(payload.typed ? { typed: true } : {}),
+      ...(payload.queued_for ? { queued_for: payload.queued_for } : {}),
+      ...(payload.only_secrets ? { only_secrets: true } : {}),
     },
   });
 }
@@ -97,6 +103,8 @@ export function produceRefineCandidateTasks(
 
   let enqueued = 0;
   for (const row of candidates) {
+    // Refining keeps only durable rules; a fact said twice is not one.
+    if (row.type === "decision") continue;
     if (row.repetition_count < config.refine_min_repetition) continue;
     if (!row.repo) continue;
 
@@ -167,95 +175,6 @@ export function snippetHasMeaningfulContent(text: string): boolean {
   );
 }
 
-export async function produceMergeDuplicateTasks(
-  db: RecallDb,
-  config: Pick<EnqueueConfig, "merge_similarity_threshold">,
-): Promise<number> {
-  const embeddingConfig = loadEmbeddingConfigFromEnv();
-  if (!embeddingConfig) return 0;
-
-  // Seed from both active and candidate memories. The original implementation
-  // only seeded from active rows, which meant N-way candidate clusters (e.g. the
-  // same "react project (no next.js)" rule captured once per repo) accumulated
-  // forever and the merger never had a chance to collapse them before
-  // promotion. findSemanticDuplicates() already excludes rejected rows.
-  const seedMemories = db.select().from(memories)
-    .where(inArray(memories.status, ["active", "candidate"]))
-    .all();
-
-  const visited = new Set<string>();
-  let enqueued = 0;
-
-  for (const mem of seedMemories) {
-    if (visited.has(mem.id)) continue;
-    if (!mem.repo) continue;
-    // A UMP source record is a protocol assertion whose duplicates are
-    // intentional (same text, distinct validity windows). It never joins a
-    // merge cluster: rejecting it would read as a UMP tombstone, and editing
-    // it would rewrite the stored protocol record. Peers are filtered below.
-    if (isUmpSourceCaptureContext(mem.capture_context)) continue;
-
-    // Commands often differ only in punctuation/backticks ("test: vitest run"
-    // vs "test: `vitest run`"), so cosine similarity at the default 0.9 misses
-    // them. Lower the bar to 0.85 for commands; rules stay strict.
-    const threshold = mem.type === "command"
-      ? Math.min(config.merge_similarity_threshold, 0.85)
-      : config.merge_similarity_threshold;
-
-    const duplicates = await findSemanticDuplicates(
-      db,
-      mem.text,
-      embeddingConfig,
-      threshold,
-      { repo: mem.repo, type: mem.type, limit: 10 },
-    );
-
-    // Strip the memory itself from the duplicate list.
-    const peers = duplicates.filter((d) => d.id !== mem.id);
-    if (peers.length === 0) continue;
-
-    const peerRows = db.select().from(memories)
-      .where(inArray(memories.id, peers.map((p) => p.id)))
-      .all()
-      .filter((row) => !isUmpSourceCaptureContext(row.capture_context));
-    if (peerRows.length === 0) continue;
-
-    const cluster = [mem.id, ...peerRows.map((r) => r.id)].sort();
-    // Dedupe symmetric clusters: only act from the anchor.
-    if (cluster[0] !== mem.id) {
-      for (const id of cluster) visited.add(id);
-      continue;
-    }
-
-    const clusterRows = db.select().from(memories)
-      .where(inArray(memories.id, cluster))
-      .all();
-
-    const candidates = clusterRows.map((row) => ({
-      id: row.id,
-      text: row.text,
-      scope: row.scope,
-      path_scope: row.path_scope,
-      confidence: row.confidence,
-    }));
-
-    const id = insertTaskIdempotent(db, {
-      kind: "merge_duplicates",
-      target: cluster[0],
-      repo: mem.repo,
-      payload: {
-        repo: mem.repo,
-        type: mem.type,
-        candidates,
-      },
-    });
-    if (id) enqueued += 1;
-    for (const memberId of cluster) visited.add(memberId);
-  }
-
-  return enqueued;
-}
-
 export function produceSummarizeSessionTasks(
   db: RecallDb,
   config: Pick<EnqueueConfig, "session_min_activity_events" | "summary_max_age_days">,
@@ -274,9 +193,12 @@ export function produceSummarizeSessionTasks(
   for (const end of sessionEnds) {
     if (!end.session_id) continue;
 
+    // The list is given in every session, so its deliveries say nothing
+    // about how much happened in this one.
     const events = db.select().from(activityEvents)
       .where(eq(activityEvents.session_id, end.session_id))
-      .all();
+      .all()
+      .filter((event) => (event.request as { name?: unknown } | null)?.name !== "session_list_delivered");
     if (events.length < config.session_min_activity_events) continue;
 
     const existing = db.select().from(historySnippets)

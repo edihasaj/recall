@@ -5,6 +5,7 @@ import { computeHealthScore, computeAllHealthScores, formatHealthReport } from "
 import { detectContradictions, autoResolveContradictions } from "../../contradictions/detector.js";
 import { pruneMemories, formatPruneReport } from "../../pruning/pruner.js";
 import { getAuditTrail, getRecentAudit, formatAuditTrail, rollbackMemory } from "../../audit/trail.js";
+import { redactSensitiveText } from "../../security/redaction.js";
 import type { ToolContext } from "./context.js";
 
 export function registerGovernanceTools({ db, tool }: ToolContext): void {
@@ -57,7 +58,7 @@ export function registerGovernanceTools({ db, tool }: ToolContext): void {
         return { content: [{ type: "text" as const, text: "No contradictions detected." }] };
       }
       const lines = found.map(
-        (c) => `[${c.severity}] ${c.contradiction_type}: ${c.description} (${c.id.slice(0, 8)})`,
+        (c) => `[${c.severity}] ${c.contradiction_type}: ${redactSensitiveText(c.description)} (${c.id.slice(0, 8)})`,
       );
       return { content: [{ type: "text" as const, text: lines.join("\n") }] };
     },
@@ -106,7 +107,7 @@ export function registerGovernanceTools({ db, tool }: ToolContext): void {
       actor: z.string().optional().describe("Who is performing the rollback"),
     },
     async ({ memory_id, audit_entry_id, actor }) => {
-      const ok = rollbackMemory(db, memory_id, audit_entry_id, actor ?? "mcp");
+      const ok = rollbackMemory(db, memory_id, audit_entry_id, actor ?? "mcp", true);
       return {
         content: [{
           type: "text" as const,

@@ -219,7 +219,7 @@ describe("agent-authored prompt envelopes", () => {
     expect(agentAuthoredEnvelope(redactSensitiveText(report))).toBeNull();
     const db = freshDb();
     await handlePromptHook({ repo, session_id: "redacted-hook", agent: "codex", text: report }, { db });
-    expect(await processCorrection(db, report, { sessionId: "redacted-direct", repo })).toEqual({ ids: [] });
+    expect(await processCorrection(db, report, { sessionId: "redacted-direct", repo })).toEqual({ ids: [], reason_code: "agent_authored" });
     expect(queryMemories(db, { repo })).toEqual([]);
   });
 

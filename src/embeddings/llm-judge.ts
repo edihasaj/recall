@@ -21,8 +21,9 @@
 import { createHash } from "node:crypto";
 import type { RecallDb } from "../db/client.js";
 import { callLlm, type LlmProvider } from "../llm/client.js";
-import { hasProviderConfigured } from "../credentials/keychain.js";
+import { resolveLlmProvider } from "../credentials/keychain.js";
 import { retrievalText } from "../models/retrieval-text.js";
+import { redactSensitiveText } from "../security/redaction.js";
 import type { MemoryItem } from "../types.js";
 
 /** How many top candidates the judge grades: RECALL_RELEVANCE_LLM_CANDIDATES, default 8. */
@@ -44,10 +45,7 @@ const SYSTEM = [
 ].join(" ");
 
 function provider(): LlmProvider | null {
-  for (const candidate of ["anthropic", "azure-openai", "openai"] as LlmProvider[]) {
-    if (hasProviderConfigured(candidate)) return candidate;
-  }
-  return null;
+  return resolveLlmProvider();
 }
 
 export function llmJudgeMinGrade(): number {
@@ -89,7 +87,7 @@ async function callJudge(db: RecallDb, query: string, memories: MemoryItem[]): P
   const user = [
     `REQUEST: ${JSON.stringify(query)}`,
     "",
-    ...memories.map((memory, i) => `${i}. ${JSON.stringify(retrievalText(memory))}`),
+    ...memories.map((memory, i) => `${i}. ${JSON.stringify(redactSensitiveText(retrievalText(memory)))}`),
     "",
     `Reply as JSON: {"grades": [{"i": <index>, "grade": 0|1|2|3}, ...]} with one entry for each of the ${memories.length} memories.`,
   ].join("\n");
@@ -100,6 +98,7 @@ async function callJudge(db: RecallDb, query: string, memories: MemoryItem[]): P
     max_output_tokens: 1500,
     json_output: true,
     task_kind: "relevance_judge",
+    timeout_ms: timeoutMs(),
   }).then((result) => parseGrades(result.text, memories));
   const timeout = new Promise<null>((resolve) => setTimeout(() => resolve(null), timeoutMs()).unref());
   return Promise.race([call.catch(() => null), timeout]);

@@ -1,5 +1,104 @@
 # Changelog
 
+## 2.2.0 - 2026-12-29
+
+After the update run `recall setup` again: a long list comes from several hooks, and `recall doctor`
+says when one of them is missing.
+
+### What you told your agents comes back
+
+- An agent now gets the whole list of what you told agents about a project at the start of a
+  session, and one short reminder with each message to go through it. Before, it got three lines
+  and rarely a match. What you said more than once or confirmed stands first. What you said once
+  follows under a heading of its own: the agent follows it too, but it alone is no reason to delete,
+  publish, send or pay for something you did not ask for. The list costs about 9,000 tokens at most,
+  the reminder about 45 for each message.
+- When you changed your mind, the later word holds, also when you said it only once. Each line begins
+  with the time at which you last said it. An agent that asks Recall itself gets the same: a later word
+  of yours comes with the older one that it changed.
+- Only your own words stand on the list. What an agent, another program or your team sent is marked as
+  a report and is left out until you say it yourself or confirm it. The same holds when an agent changed
+  your words or where they hold, and for a text of 2,000 characters or more when nobody knows who wrote
+  it. Being on the list neither confirms nor weakens a memory.
+- What a script tells an agent is no longer taken for your words: prompts of `claude -p`, and of each
+  Claude Code and Codex session that is not saved. A task that a program gave in two sessions counted as
+  something you had said twice. What only agents and programs said is marked as unconfirmed wherever an
+  agent gets it, also when repeating it had made it active, and it no longer replaces what you said: an
+  agent's "use uv" could throw out your "use pip". In the Mac App Store edition, copy the hook
+  configuration for Claude Code again: the older one does not say how Claude Code was started.
+- A session outside of any project gets what holds everywhere. A confirmed memory stays, also when no
+  message matched it for 90 days.
+- `RECALL_SESSION_LIST=confirmed` leaves the unconfirmed ones out, and `RECALL_SESSION_LIST=off` brings
+  the three lines back.
+
+### A model of your own, and lasting facts
+
+- Recall now works with a model of your own. Set a server that speaks the OpenAI chat format (Ollama,
+  LM Studio, vLLM, SGLang, llama.cpp) with
+  `recall maintenance credentials set own --url http://127.0.0.1:11434/v1 --model my-model` or
+  `RECALL_OWN_LLM_URL` / `RECALL_OWN_LLM_MODEL`. It is tried first, costs 0, and reads every message you
+  type, whatever its wording or language. With a server on your own computer or network, nothing leaves
+  it. Plain `http` is allowed only for this computer or a private network. `RECALL_OWN_LLM_BODY` and
+  `RECALL_OWN_LLM_ANSWER_START` cover models that think first. `recall doctor` reports whether the server
+  answered and exits with 1 when it cannot be reached or refuses the key.
+- A message queued for your own model waits for it up to 14 days. It is not dropped while the server is
+  away, is never sent to another provider, and is not shown to other agents. A message that the server
+  refuses waits a day, so one bad message does not block the others.
+- Recall also keeps lasting facts, and not only rules: who owns or decides something, where it runs, what
+  depends on what, names, numbers and deadlines, and what replaced what. How things are at the moment,
+  guesses and plans that are not decided still stay out. This needs a model that reads the message. Your
+  own one reads all of them, and once more when it found nothing in one, because a small model overlooks a
+  plain fact now and then. A paid one still gets only messages in which a few English patterns find a rule,
+  because each call costs, and whatever an agent reports.
+
+### Less gets lost
+
+- What you changed is no longer lost. In a longer sentence, one other name, number or tool counted as the
+  old sentence said again, and what you said last disappeared. Now it makes a memory of its own, and so
+  does any other word, "may" instead of "must", a condition that is gone, or a direction turned round.
+- The daily clean-up no longer throws out a saved sentence because it is short, long, or has no verb of a
+  short fixed list, or because the message it came from asked something as well. That hit most facts and
+  many rules, such as "Never put customer names in screenshots".
+- Merging near-duplicates compares the stored embeddings with each other, so paraphrases in other sessions
+  are found, also for entries without a repo. The model says which of them really say the same thing, and
+  the others are kept. The words that you said last stay as you said them, what you confirmed or said in
+  two sessions is never thrown out, and a merge confirms nothing. So a change of mind that a model takes
+  for a repeat is not lost. Agents that work on a `merge_duplicates` task have to send `same_ids`.
+- A repeat counts as one more often: with another sign at its end ("Always run the tests!"), when a model
+  calls it a rule the first time and a decision the second time, and for a rule for every repo that you
+  repeat while you work in one.
+- `recall explain "part of a sentence"` says what became of something you told an agent: saved, repeated,
+  not saved and why, or waiting for a model. It names the memory and its state now, also when it was merged
+  into another one or deleted. Corrections from before this version have no reason.
+
+### Safer
+
+- A website can no longer read your memories through the local service. A page that points its own domain
+  at your computer (DNS rebinding) got an answer before, and any page could listen to the dashboard's live
+  events while it ran. Both now answer only to `localhost` and to the dashboard itself. A proxy in front of
+  the service that keeps its own host name is refused, too.
+- Recall blanks the passwords, PINs, keys and tokens you type before anything is stored. Before, it knew
+  six forms, such as `sk-…` keys and `--password x`, and "the wifi pass is sommer24" stood in the database.
+  Now rules find them the way people write them, in English, Albanian and the usual German words. Your own
+  model is also asked which words of a message are secrets, because "the ipad unlocks with 140592" has no
+  word that a rule could go by. A sentence about a password is not saved as a memory, and an agent is not
+  shown one that an older version saved. The rest of a text stays as you typed it, also `$TOKEN` and
+  `<password>` in a command. One can still slip through, for example plain words with nothing near them
+  that says "password", so a password belongs into a password manager and not into a chat.
+- A rule that asks for a forced push, for `rm -rf` or for acting without asking now waits for your
+  confirmation, like other destructive rules, and none of them becomes active any more because it was said
+  often. A rule that plainly forbids one of them, for example "never delete the .env file", no longer
+  waits: it protects.
+- A model that merges, refines or checks a memory can no longer put another name or number into it, drop a
+  condition, throw out what you confirmed, or change where a memory holds.
+- `recall correct` outside a terminal and the local `/correct` route save a report of a program, not your
+  own words. Both still learn as before. The notes that T3 Code sends after a restart or a Stop, its word
+  that a pull request was merged, what Claude Code's `/loop` asks by itself, and messages of guests, are no
+  longer taken for your words.
+- The `packageManager` field of a repository becomes an instruction only when it names a known package
+  manager.
+- `rollback` over MCP refuses an audit entry of another memory.
+
 ## 2.1.0 - 2026-12-23
 
 - Reports from delegated T3 tasks no longer teach Recall rules. T3 changed how a

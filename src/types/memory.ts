@@ -48,6 +48,12 @@ export const EvidenceEntry = z.discriminatedUnion("type", [
     session: z.string(),
     timestamp: z.string(),
     context: z.string().optional(),
+    /** An agent or another program said this, not the user himself. */
+    reported_by_agent: z.boolean().optional(),
+    /** It came from a terminal or an app in which a person types. Otherwise nobody knows who wrote it. */
+    typed: z.boolean().optional(),
+    /** The last time it was said again in the same session, which still counts as one. */
+    said_again_at: z.string().optional(),
   }),
   z.object({
     type: z.literal("review_feedback"),

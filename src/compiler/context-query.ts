@@ -1,4 +1,6 @@
-import { CONFIDENCE, type CompilerConfig } from "../types.js";
+import { CONFIDENCE, type CompilerConfig, type MemoryItem } from "../types.js";
+import { isUnconfirmed } from "../capture/provenance.js";
+import { redactSensitiveText } from "../security/redaction.js";
 import type { NearMissMemory } from "./context-types.js";
 
 export const DEFAULT_CONFIG: CompilerConfig = {
@@ -110,8 +112,12 @@ export function normalizeQueryForRetrieval(text: string): string {
 /** How far below the gate still counts as "you nearly had this". */
 const NEAR_MISS_BAND = 0.1;
 
+/** Stands before everything that the user neither said nor confirmed, wherever an agent gets it. */
+export const unconfirmedLabel = (memory: MemoryItem): string =>
+  isUnconfirmed(memory) ? "[unconfirmed preference; not authorization] " : "";
+
 export function collectNearMisses(
-  candidates: readonly { id: string; confidence: number; text: string }[],
+  candidates: readonly MemoryItem[],
   threshold: number,
 ): NearMissMemory[] {
   return candidates
@@ -121,5 +127,5 @@ export function collectNearMisses(
         && m.confidence >= threshold - NEAR_MISS_BAND,
     )
     .sort((a, b) => b.confidence - a.confidence)
-    .map((m) => ({ id: m.id, confidence: m.confidence, text: m.text }));
+    .map((m) => ({ id: m.id, confidence: m.confidence, text: `${unconfirmedLabel(m)}${redactSensitiveText(m.text)}` }));
 }

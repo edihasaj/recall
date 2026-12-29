@@ -1,6 +1,7 @@
 import type { RecallDb } from "../db/client.js";
 import type { ActivitySource, CompilerConfig } from "../types.js";
 import type { RecentToolCall } from "../agents/types.js";
+import type { SessionListMode } from "../compiler/session-list.js";
 
 export const DEFAULT_DAEMON_ORIGIN = `http://127.0.0.1:${process.env.RECALL_PORT ?? "7890"}`;
 export const DEFAULT_DAEMON_TIMEOUT_MS = 15_000;
@@ -29,10 +30,12 @@ export interface PromptHookInput {
   agent?: string;
   /**
    * The prompt was written by another agent or a script (Codex `exec`,
-   * subagent or MCP-server threads), not typed by the user. Memory is still
-   * injected, but the prompt never becomes correction or outcome evidence.
+   * subagent or MCP-server threads, `claude -p`), not typed by the user. Memory
+   * is still injected, but the prompt never becomes correction or outcome evidence.
    */
   automated?: boolean;
+  /** The agent runs in a terminal or an app in which a person types. Then a long text is his word too. */
+  typed?: boolean;
 }
 
 export interface ToolHookInput {
@@ -64,6 +67,28 @@ export interface SessionStartHookInput {
   repo_path?: string;
   path?: string;
   agent: string;
+  /** SessionStart source sent by the agent: startup, resume, clear or compact. */
+  source?: string;
+}
+
+export interface SessionListHookInput {
+  session_id: string;
+  repo?: string;
+  repo_path?: string;
+  path?: string;
+  agent?: string;
+  source?: string;
+  part: number;
+}
+
+export interface SessionListResult {
+  session_id: string;
+  repo: string | null;
+  transport: "daemon" | "fallback" | "direct";
+  part?: number;
+  total_parts?: number;
+  text?: string;
+  memory_ids?: string[];
 }
 
 export interface SessionEndHookInput {
@@ -79,6 +104,8 @@ export interface SessionEndHookInput {
 export interface HookRuntimeOptions {
   db?: RecallDb;
   source?: ActivitySource;
+  /** Wins over RECALL_SESSION_LIST. */
+  session_list?: SessionListMode;
 }
 
 export interface HookExecutionOptions extends HookRuntimeOptions {
@@ -107,6 +134,8 @@ export interface InjectionSurface {
   memories_included: string[];
   history_included: string[];
   token_estimate: number;
+  /** The text has its own heading, or is only the reminder of the list. Nothing is put in front of it. */
+  as_it_is?: boolean;
 }
 
 export interface MaintenanceBacklogSurface {
@@ -132,11 +161,12 @@ export interface ClaudeCodeHookPayload {
   tool_name?: string;
   tool_response?: unknown;
   error?: unknown;
-  transcript_path?: string;
+  transcript_path?: string | null;
 }
 
 export interface CodexNotifyPayload {
   cwd?: string;
+  source?: string;
   event?: string;
   event_name?: string;
   kind?: string;

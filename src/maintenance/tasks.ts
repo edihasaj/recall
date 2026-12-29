@@ -3,6 +3,7 @@ export {
   DEFAULT_ENQUEUE_CONFIG,
   DEFAULT_LEASE_SECONDS,
   targetKey,
+  activeTaskFor,
   hasActiveTaskForTarget,
   insertTaskIdempotent,
   deleteTask,
@@ -15,6 +16,9 @@ export {
   isInvalidTaskRepo,
   abandonInvalidOpenTasks,
   applyBacklogCaps,
+  deferPendingTask,
+  USER_WORDS_MAX_AGE_DAYS,
+  isQueuedForOwn,
 } from "./task-queue.js";
 export type {
   EnqueueConfig,
@@ -40,6 +44,7 @@ export {
 
 export {
   peekTasks,
+  peekAgentTasks,
   TaskClaimConflictError,
   claimTask,
   submitTask,

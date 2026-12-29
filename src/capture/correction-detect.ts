@@ -1,3 +1,4 @@
+import { REDACTED } from "../security/redaction.js";
 import type { MemoryType } from "../types.js";
 import { isNonUserCaptureContext, looksLikePastedOperationalReport } from "./context.js";
 
@@ -51,12 +52,50 @@ const DESCRIPTIVE_MODAL_RE =
 // explicit `recall confirm` before they go active — otherwise an agent could
 // follow them and irreversibly damage user state.
 const DESTRUCTIVE_VERB_RE =
-  /\b(?:remove|delete|drop|wipe|clear|purge|erase|nuke|truncate|reset|destroy)\b/i;
+  /\b(?:remove|delete|drop|wipe|clear|purge|erase|nuke|truncate|reset|destroy)\b/gi;
 const HIGH_RISK_TARGET_RE =
   /\b(?:plugin|plugins|setting|settings|config|configs|configuration|file|files|folder|folders|directory|directories|memor(?:y|ies)|database|db|repo|repos|repository|branch|branches|commit|commits|history|backup|backups|secret|secrets|credential|credentials|key|keys|token|tokens)\b/i;
 
+// A sentence that forbids it protects, so nobody has to confirm it. The word
+// stands right before what it forbids: "never delete", "don't run rm -rf". "Never
+// be afraid to delete", "it can't hurt to delete" and "never ask, just delete" ask for it.
+const NOT = String.raw`\b(?:never(?:,\s*ever)?|avoid|cannot|can['’]t|(?:do|must|should|may|can|shall)(?:\s+not|n['’]t))\s+(?:ever\s+|(?!only\b)\w+ly\s+)?`;
+const FORBIDS_VERB_RE = new RegExp(String.raw`${NOT}(?:(?!(?:ask|wait|hesitat|bother|worr|fear|mind)\w*\b)\w+\s+or\s+)?$`, "i");
+const FORBIDS_DOING_RE = new RegExp(
+  String.raw`(?:${NOT}|(?<!\b(?:never|not)\s+|n['’]t\s+)\b(?:no(?:\s+more)?|stop|quit)\s+)(?:(?:use|using|do|doing|run|running|make|making)\s+)?(?:(?:a|any|the|git)\s+)*$`, "i");
+// "Never merge a pull request without asking", but not "never be shy merging without asking". Behind "it" or "me"
+// a second order begins: "never keep me waiting merge it without asking". Only "never merge it" has one of its own.
+const NEXT_CLAUSE = "if|when\\w*|unless|until|and|but|so|then|because|before|after|that|you|i|we|can|may|just";
+const FORBIDS_WITHOUT_RE = new RegExp(
+  String.raw`${NOT}(?!(?:\w+\s+)?(?:(?:ask|wait|hesitat|bother|worr|stop|forget|fail|need|have|feel|mind|hurt|fear|delay|postpon|hold|block|refus|keep|leav)\w*|be|go\s+wrong)\b)`
+  + String.raw`(?!(?:${NEXT_CLAUSE})\b)[\w./-]+\s+(?:(?:it|them|him|her)\s+)?(?:(?!(?:${NEXT_CLAUSE}|it|them|him|her|me|us)\b)[\w./-]+\s+){0,9}$`, "i");
+// "Force pushing to main is forbidden", but not "force-push whenever a push is not allowed".
+const FORBIDDEN_AFTER_RE =
+  /^(?:ing|es|ed)?(?:-\S+)?(?:\s+-\S+)*(?:\s+(?:me|us|first|here)|\s+(?:to|on|in|into|for|from)(?:\s+[\w./-]+){1,2})?\s+(?:is|are)\s+(?:\w+ly\s+)?(?:forbidden|banned|prohibited|not\s+allowed|off[\s-]limits)\b/i;
+
+// Risky whatever they are about, each with what forbids it.
+const RISKY_ACTIONS: ReadonlyArray<readonly [action: RegExp, forbids: RegExp]> = [
+  [/\bforced?[\s-]?push/gi, FORBIDS_DOING_RE],
+  [/\bpush(?:es|ed|ing)?\b[^,;\n]{0,200}?\s(?:--force\b|-f\b)/gi, FORBIDS_DOING_RE],
+  // Any order and spelling of the two switches: -rf, -fr, -r -f, --recursive --force.
+  [/\brm\s+(?=(?:-\S+\s+)*-\S*r)(?=(?:-\S+\s+)*-\S*f)/gi, FORBIDS_DOING_RE],
+  [/\bwithout\s+(?:\w+\s+){0,4}(?:asking|confirmation|confirming|approval|permission|review)\b/gi, FORBIDS_WITHOUT_RE],
+];
+
+// Every place is judged by the words around it. A text that names it more often than
+// this is no rule that forbids it, and reading around each place would take too long.
+const MOST_PLACES = 50;
+
+function asksFor(text: string, action: RegExp, forbidden: (from: number, to: number) => boolean): boolean {
+  const places = [...text.matchAll(action)];
+  return places.length > MOST_PLACES || places.some(({ 0: words, index }) => !forbidden(index, index + words.length));
+}
+
 export function isDestructiveRisky(text: string): boolean {
-  return DESTRUCTIVE_VERB_RE.test(text) && HIGH_RISK_TARGET_RE.test(text);
+  if (HIGH_RISK_TARGET_RE.test(text)
+    && asksFor(text, DESTRUCTIVE_VERB_RE, (from) => FORBIDS_VERB_RE.test(text.slice(0, from)))) return true;
+  return RISKY_ACTIONS.some(([action, forbids]) => asksFor(text, action, (from, to) =>
+    forbids.test(text.slice(0, from)) || FORBIDDEN_AFTER_RE.test(text.slice(to))));
 }
 
 // A captured rule is "trigger-template-shaped" when it conditions an action on
@@ -119,6 +158,37 @@ export function isPromptWorthLLM(text: string): boolean {
   // Voice-transcripted long rambles always worth a look (LLM can extract)
   if (trimmed.length > 800) return true;
   return PROMPT_SCREEN_RE.test(trimmed);
+}
+
+const FENCED_PART_RE = /```[\s\S]*?(?:```|$)/g;
+
+/**
+ * A message counts when at least 8 characters remain outside its code fences and what was blanked.
+ * The whole message is then sent, code included.
+ */
+export function isEligibleForOwnCapture(text: string): boolean {
+  return text.replace(FENCED_PART_RE, "").replaceAll(REDACTED, "").trim().length >= 8;
+}
+
+const isHighSurrogate = (code: number) => code >= 0xd800 && code <= 0xdbff;
+const isLowSurrogate = (code: number) => code >= 0xdc00 && code <= 0xdfff;
+
+/** Keeps the first 5000 and the last 2000 characters; no emoji is cut in two. */
+export function truncateOwnCaptureText(text: string): string {
+  if (text.length <= 8000) return text;
+  let headEnd = 5000;
+  if (isHighSurrogate(text.charCodeAt(headEnd - 1))) headEnd -= 1;
+  let tailStart = text.length - 2000;
+  if (isLowSurrogate(text.charCodeAt(tailStart))) tailStart += 1;
+  return `${text.slice(0, headEnd)} […] ${text.slice(tailStart)}`;
+}
+
+export function isQuestionOnlyText(text: string): boolean {
+  return QUESTION_ONLY.test(text.trim());
+}
+
+export function isPastedTranscriptText(text: string): boolean {
+  return looksLikePastedTranscript(text.trim());
 }
 
 export function detectCorrections(text: string): CorrectionMatch[] {

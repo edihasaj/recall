@@ -384,6 +384,8 @@ export const memoryMaintenanceTasks = sqliteTable("memory_maintenance_tasks", {
   created_at: text("created_at").notNull(),
   attempts: integer("attempts").notNull().default(0),
   max_attempts: integer("max_attempts").notNull().default(3),
+  // The dispatcher does not take the task before this time (own model retries).
+  not_before: text("not_before"),
 }, (table) => ([
   index("idx_mmt_status_priority").on(table.status, table.priority, table.created_at),
   index("idx_mmt_repo_status").on(table.repo, table.status),

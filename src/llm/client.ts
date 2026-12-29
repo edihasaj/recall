@@ -3,11 +3,25 @@ import {
   getProviderConfig,
   type AzureOpenAiConfig,
   type LlmProvider,
+  type OwnLlmConfig,
 } from "../credentials/keychain.js";
 import type { RecallDb } from "../db/client.js";
 import { llmUsage } from "../db/schema.js";
+import { LlmCredentialError, LlmRequestError } from "./errors.js";
+import { callOwn } from "./own-client.js";
 
 export type { LlmProvider };
+export {
+  LlmCredentialError,
+  LlmRequestError,
+  LlmUnavailableError,
+} from "./errors.js";
+export {
+  OWN_CALL_TIMEOUT_MS,
+  buildOwnRequestBody,
+  checkOwnLlmServer,
+} from "./own-client.js";
+export { ownAnswerText } from "./own-answer.js";
 
 export interface LlmCallInput {
   provider: LlmProvider;
@@ -20,6 +34,8 @@ export interface LlmCallInput {
   task_kind: string;
   task_id?: string | null;
   repo?: string | null;
+  /** Abort limit for one call; used by the own model only. Paid providers keep their own limit. */
+  timeout_ms?: number;
 }
 
 export interface LlmUsageRow {
@@ -37,10 +53,8 @@ export interface LlmCallResult {
   duration_ms: number;
 }
 
-export class LlmCredentialError extends Error {}
-export class LlmRequestError extends Error {}
-
 export const DEFAULT_MODELS: Record<LlmProvider, string> = {
+  own: "",
   openai: "gpt-6-luna",
   anthropic: "claude-haiku-5-5",
   // For Azure the "model" is the deployment name, set by the user when they
@@ -77,14 +91,18 @@ export async function callLlm(
   }
   const model = input.model ?? (provider === "azure-openai"
     ? (config as AzureOpenAiConfig).deployment
-    : DEFAULT_MODELS[provider]);
+    : provider === "own"
+      ? (config as OwnLlmConfig).model
+      : DEFAULT_MODELS[provider]);
 
   const started = Date.now();
   let result: LlmCallResult | null = null;
   let errorMessage: string | undefined;
 
   try {
-    if (provider === "openai") {
+    if (provider === "own") {
+      result = await callOwn(config as OwnLlmConfig, model, input);
+    } else if (provider === "openai") {
       result = await callOpenAi((config as { key: string }).key, model, input);
     } else if (provider === "anthropic") {
       result = await callAnthropic((config as { key: string }).key, model, input);
@@ -103,7 +121,7 @@ export async function callLlm(
         task_kind: input.task_kind,
         task_id: input.task_id ?? null,
         repo: input.repo ?? null,
-        usage: result?.usage ?? { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0, cost_usd: null },
+        usage: result?.usage ?? { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0, cost_usd: provider === "own" ? 0 : null },
         duration_ms: Date.now() - started,
         ok: Boolean(result),
         error: errorMessage,
@@ -339,6 +357,8 @@ async function recordUsage(
 
 function missingCredentialMessage(provider: LlmProvider): string {
   switch (provider) {
+    case "own":
+      return `No own model server is configured. Run \`recall maintenance credentials set own --url http://127.0.0.1:11434/v1 --model my-model\` or set RECALL_OWN_LLM_URL and RECALL_OWN_LLM_MODEL.`;
     case "openai":
       return `No API key for provider "openai". Set it via \`recall maintenance credentials set openai <key>\` or the OPENAI_API_KEY env var.`;
     case "anthropic":

@@ -24,7 +24,48 @@ run would add files to `Recall.app` and invalidate its code signature.
 
 ## Hook injection
 
-Once `recall setup --yes` has installed hooks for supported detected runtimes, the daemon injects a compact repo memory pack on `SessionStart` (once per session). Startup injection is capped at three memory lines and does not emit history-only context, so stale session summaries do not flood new agent sessions. `UserPromptSubmit` also runs per-prompt relevance injection by default; hybrid retrieval scores the prompt against repo memory and only emits matches above the relevance floor (with per-session dedup so already-delivered memories don't repeat). For attachment-heavy prompts, Recall distills the short leading request into content-bearing terms, excluding issue IDs and URLs, instead of allowing an appended PR body, issue description, or transcript to dilute retrieval. Set `RECALL_HOOK_INJECT_PROMPT=false` to opt out and keep prompts silent after SessionStart.
+Once `recall setup --yes` has installed hooks for supported detected runtimes, an agent gets three things:
+
+1. **At `SessionStart`, the whole list** of what you told agents about this project and about working with you: one memory per line, each with the time at which you last said it, the oldest first. What you said more than once or confirmed comes first. What you said only once follows under its own heading, which tells the agent to follow it too, but that it alone is no reason to delete, publish, send or pay for something you did not ask for. When two lines contradict each other, you changed your mind: the later one holds, also when you said it only once. Some agents cut the text of one hook at 10,000 characters, so the list comes in up to four parts of at most 9,000 characters, each from its own hook. That is about 9,000 tokens at most. When more memories fit the project, those you said once and longest ago are left out first, then the oldest of the others, and the last line says how many. Other notices of Recall come behind the first part, and only when they fit whole. A session outside of any project gets what holds everywhere.
+2. **With each `UserPromptSubmit`, one reminder** to go through that list and to follow the later of two lines (about 45 tokens). A note at the start of a session is soon forgotten after other work. The reminder needs no search and comes only when the session really got a list.
+3. **With each `UserPromptSubmit`, new matches** for that message. Hybrid retrieval scores the prompt against repo memory and gives only what is above the relevance floor and was not given in this session before. Your own words carry their time here as well, and what you said later about the same thing comes with an older line, because the older one often matches a request better. The MCP tool `query` answers the same way when it gets a `query_text`. For attachment-heavy prompts, Recall distills the short leading request into content-bearing terms, excluding issue IDs and URLs, instead of allowing an appended PR body, issue description, or transcript to dilute retrieval.
+
+After `clear` and `compact` the list comes again. A resumed session gets only the parts that it was not given before. Being on the list is no evidence: it neither confirms nor weakens a memory, and it does not count in the usage numbers. After an update, run `recall setup` again, so that the hooks for the other parts are installed; `recall doctor` says when they are missing. Codex runs a new hook only after you reviewed it in `/hooks`. Until then an agent there gets the first part.
+
+### What stands on the list
+
+Only your own words do:
+
+| What Recall saved | On the list |
+| --- | --- |
+| You said it in two sessions, or confirmed it | Under `Said more than once, or confirmed:`, also when no message matched it for 90 days |
+| You said it once | Under the second heading, for 60 days. One that became active because it helped or because an agent reported it too stays until it was not used for 90 days. A repeat or a confirmation by you moves it up |
+| You said it once, but it is risky or its scope is unclear | Only once you confirm it. Risky is a sentence that asks to delete, remove or reset files, settings, branches and the like, that asks for a forced push, for `rm -rf` or for acting without asking, or that is written as "when the user says X, do Y". A sentence that plainly forbids it, such as "never delete the .env file", is not |
+| An agent or another program reported it: over MCP, the memory protocol or the local route `/correct`, or with `recall correct` outside a terminal | Only once you say it in a message or confirm it |
+| It stood in a text of 2,000 characters or more, and [nobody knows](reliability.md#agent-authored-prompts) whether a person typed it | The same |
+| An agent changed your words or where they hold while it worked through Recall's queue, or read your message there because no model is set up | The same |
+| It came from a team sync server (`recall sync`) | The same |
+| It came from another computer through Recall Cloud | Like your own, but mostly under the second heading until you say or confirm it here too. The entry brings along whether a person said it, though not which one: in a workspace with several people, their words stand there as yours |
+| Recall found it in the files of the project, in a review or after a failed command | Only once you confirm it |
+| A command that nobody followed, so that Recall stopped giving it | No |
+| A program wrote it, or it was meant for one task | No |
+
+A model that Recall itself asks may shorten what you said, and it still counts as
+your words. When Recall merges two entries that say the same and an agent reported one
+of them, yours keeps its words and holds where it held. A report that contradicts what you
+said does not replace it, only a later word of your own does. The time of a line is when you
+typed it, also when a model read the message hours later, and a repeat in the same session
+renews it. An agent that repeats it does not. An agent's report from before
+this version is known as one when the agent named no session, or when the activity of the
+last weeks still says who sent it. A confirmation counts as yours when an agent passes it
+on with the MCP tool `confirm`, or with `recall confirm`. When an agent or your team
+brings back a rule that you rejected, it is a report. What an agent reported still
+comes with a message that matches it, and in the answer to a query, but it is marked there as
+unconfirmed, however often it was reported. So does what Recall found by itself, without that
+mark once it is active. In the Mac App
+Store edition, what you type into the app counts as confirmed. All this tells your words
+from an agent's report. It is no lock: a program that pretends to be you on your own
+computer could change the store as well.
 
 Recall distinguishes live-task constraints from durable rules. Phrases such as
 `do not commit/push` normally apply to the current task, while habitual
@@ -93,8 +134,9 @@ You can tune that with these env vars (read fresh on each hook invocation — no
 
 | Variable | Default | Effect |
 |---|---|---|
-| `RECALL_HOOK_INJECT_CONTEXT` | `true` | Set to `false` to disable all hook-driven memory injection (SessionStart + UserPromptSubmit). Hooks still fire for telemetry and correction capture. |
-| `RECALL_HOOK_INJECT_PROMPT` | `true` | Per-prompt memory injection on `UserPromptSubmit`. Uses hybrid retrieval with your prompt as the query — if nothing scores above the relevance floor, nothing is injected (no fall-through to a full-repo dump). Per-session dedup also applies: memories already delivered in this session are not re-emitted. Set to `false` to opt out. |
+| `RECALL_HOOK_INJECT_CONTEXT` | `true` | Set to `false` to give agents nothing by hook: no list, no reminder, no matches. Hooks still fire for telemetry and correction capture. |
+| `RECALL_SESSION_LIST` | `all` | What the agent sees at `SessionStart`: `all` gives the whole list, `confirmed` only the confirmed memories, and `off` the old pack of three lines without a reminder. Any other value counts as `all`. |
+| `RECALL_HOOK_INJECT_PROMPT` | `true` | Per-prompt memory injection on `UserPromptSubmit`. Uses hybrid retrieval with your prompt as the query — if nothing scores above the relevance floor, nothing is injected (no fall-through to a full-repo dump). Per-session dedup also applies: memories already delivered in this session are not re-emitted. Set to `false` to opt out. That switches the reminder off too. |
 | `RECALL_HOOK_INJECT_STYLE` | `minimal` | Set to `verbose` to restore the historical format (`Recall memory for this repo:\n# Recall: <slug>\n\n...`). `minimal` strips the prefix and repo header — the section bullets are all that lands in context. |
 | `RECALL_SURFACE_PENDING_CONFIRMATIONS` | `false` | Set to `true` to include high-risk pending candidate confirmations at SessionStart. By default they stay out of injected context so stale destructive candidates do not interrupt unrelated work. |
 | `RECALL_CODEX_HOOKS_MIN_VERSION` | `0.115.0` | Minimum CLI version eligible for that runtime's `hooks.json` install path. Below this, `recall setup --yes` / `recall doctor --fix` fall back to the legacy `notify` bridge so memory capture still works. Override if you've forked/patched that runtime. |
@@ -209,27 +251,34 @@ Consequences worth knowing:
 
 ## Capture path (LLM-primary)
 
-When a user prompt arrives on `UserPromptSubmit`, Recall has to decide whether anything in it is a durable rule worth saving. There are two paths, and the right one is picked automatically.
+When a user prompt arrives on `UserPromptSubmit`, Recall has to decide whether anything in it is worth saving: a durable rule, or a fact that still matters weeks from now (who owns something, where it runs, a name, a limit, a deadline, a decision and its reason). There are two paths, and the right one is picked automatically.
 
 ### Path A — LLM-primary (default when a provider is configured)
 
-The hook does **not** try to extract rules with regex. Instead:
+A model judges what lasts. The patterns of path B only decide who is asked:
 
-1. Recall first quarantines known non-user hook traffic, including system and
-   compaction scaffolding plus Codex task-title, ambient-suggestion,
-   ambient-safety judge, implementation-worker, and generated GitHub workorder
-   prompts. A cheap **multi-language pre-screen** then asks
-   "is this prompt worth showing to the LLM at all?" It looks for
-   imperative/save-intent markers in en/es/fr/de/it/pt/ru/zh/ja/sq/tr (e.g.
-   `always`/`never`/`remember`, `siempre`, `toujours`, `immer`, `всегда`, `总是`,
-   `常に`, `gjithmonë`). Pure code-request prompts with no rule signal are
-   skipped — no LLM call, no cost.
-2. Prompts that pass the screen enqueue an `extract_rules_from_prompt` task (priority 14, top of queue).
-3. The hook calls `POST /dispatch/wake` on the local daemon (debounced 3 s) so the dispatcher fires within seconds instead of waiting for its scheduled tick.
-4. The LLM extracts zero or more durable rules from the prompt, in any language, and returns one canonical English sentence per rule with confidence and scope. Empty list is a valid answer ("nothing worth saving here").
-5. The applier creates one candidate memory per rule with semantic dedup against existing same-repo memories. A similar memory counts as a duplicate only when the new rule restates it: if the rule endorses a host, account, path or tool that the match excludes (or the reverse), it becomes a separate candidate, and a contradiction is recorded for `recall contradictions` review. Duplicate hook deliveries for the same prompt share one extraction task, and near-identical high-risk candidates are deduped even when the LLM varies the rule type. Promotion still flows through repetition or explicit confirm — the LLM judges, never auto-activates.
-6. History snippets can supplement prompt-time memory only when they have a lexical match or clear vector relevance. Weak semantic matches are dropped so stale summaries do not steer unrelated turns.
-7. Strong normalized lexical matches remain eligible when embeddings are
+1. Recall first leaves out what no person typed: system and compaction
+   scaffolding, prompts of other programs, delegated results, Codex task-title,
+   ambient-suggestion, ambient-safety judge, implementation-worker, and generated
+   GitHub workorder prompts, and the notes T3 Code sends after a restart or a Stop.
+   When such a note or a context handoff stands in front of a message, the message
+   behind it is read.
+2. Whose model it is decides which messages it reads:
+
+   | Model | Reads |
+   |---|---|
+   | Your own (`own`) | Every message with at least 8 characters outside code fences, except one that a [program](reliability.md#agent-authored-prompts) wrote, in any language, also one that asks something. A fact often stands beside a question. Of a shorter one it is only asked whether it holds a secret. |
+   | Anthropic, Azure OpenAI, OpenAI | A message in which the patterns of path B find a rule, because each call costs. |
+
+   What an agent reports with `capture_correction` goes to either of them. So a fact in
+   plain words ("Drita owns the support queue now") is kept with your own model, or when
+   an agent reports it.
+3. The message becomes an `extract_rules_from_prompt` task (priority 14, top of queue), and the hook calls `POST /dispatch/wake` on the local daemon (debounced 3 s) so the dispatcher fires within seconds instead of waiting for its scheduled tick.
+4. Your own model is first asked which words of the message are passwords, PINs, keys or tokens, when the message may hold one. They are blanked before anything else happens with it. See [Passwords, PINs and keys](#passwords-pins-and-keys).
+5. The LLM extracts zero or more durable rules and lasting facts from the prompt, in any language, and returns one canonical English sentence for each with confidence and scope. How things are at this moment, guesses and plans that are not decided are left out. Empty list is a valid answer ("nothing worth saving here"). A small model overlooks a plain fact now and then, so your own one is asked a second time when it found nothing. A paid one is not, because each call costs.
+6. The applier creates one candidate memory per rule, unless a similar one of the same repo already says the same. It counts as said again only when it has the same words. Another name, number, day, place or tool, "may" instead of "must", "need not" instead of "do not", "they" instead of "we", a condition that is gone, or a direction turned round ("A depends on B", "B depends on A") makes a memory of its own. Only a whole part ("before pushing, run the tests") or an adverb such as "directly" may stand at another place. So a sentence that only looks alike never disappears. When two memories say the same after all, a [merge](#merging-near-duplicates) can join them later. If the new rule contradicts the similar one, for example because it endorses a host, account, path or tool that the other one excludes, the contradiction is recorded for `recall contradictions` review. Duplicate hook deliveries for the same prompt share one extraction task, and a high-risk rule that is said again is recognised even when the LLM varies the rule type. Promotion still flows through repetition or explicit confirm — the LLM judges, never auto-activates.
+7. History snippets can supplement prompt-time memory only when they have a lexical match or clear vector relevance. Weak semantic matches are dropped so stale summaries do not steer unrelated turns.
+8. Strong normalized lexical matches remain eligible when embeddings are
    enabled, including global memories outside the repo-filtered vector slice.
    Exact short tool queries such as `uv`, `pnpm`, and `shotport` count as
    strong lexical matches; Recall keeps a wider retrieval window before
@@ -242,6 +291,43 @@ Same regex extractor + `qualityReasons` filter as before. Captures `always|never
 - You haven't set an LLM credential yet.
 - You're running tests (vitest pins this path on automatically).
 - You explicitly want the cheap zero-cost path on a particular shell.
+
+### Passwords, PINs and keys
+
+Recall keeps none of them. A message is stored with `[REDACTED]` in their place:
+
+1. **By rules, before anything is stored**, whatever model you use. They know keys and
+   tokens by their form, passwords in addresses and commands, private keys, settings such
+   as `DB_PASSWORD=…`, and the way people type them: "wifi pass: sommer24", "the door
+   code is 4711", "ndrrova passwordin ne …", in English, Albanian and the usual German words.
+   A password that was found once is blanked wherever it stands again in that text, unless it
+   is an ordinary word. One odd word or one number that is a whole message is taken for a key
+   too. What only stands for a password stays: `$TOKEN`, `$(gh auth token)`, `<password>`.
+2. **By your own model**, for what no rule can see. "The ipad unlocks with 140592" has no
+   word for it. When a message has a number of three digits or more, a word that may
+   announce a secret, or an odd word, the model is asked which words in it are secrets.
+   Recall then blanks them in everything it keeps of that session, and only after that asks
+   what lasts in the message. When the agent repeats one later in that session, it is blanked
+   as well, until the daemon starts anew. When the answer names something that does not stand
+   in the message, nothing is saved, and the message is tried again later.
+
+A sentence that is about a password is not kept as a memory. What stands beside it is, and so
+is a command, a header, a setting or an address, with `[REDACTED]` in it: it still tells how to
+call something. An older version may have saved one with the password. What Recall shows to an agent, and what it gives to a model
+or an agent to work on, goes through the rules as well. `recall list` shows you the entry as
+it is stored, so that you can find and reject it.
+
+The limits:
+
+- Until your own model has looked at a message, what only the model can see stands in the local
+  database. Without one it stays there, among the stored activity, and in a rule that the
+  patterns find in that message: "always unlock the ipad with 140592".
+- A paid provider is not asked about secrets. It gets the messages in which the patterns find a
+  rule, with whatever the rules did not see in them.
+- Team sync sends the memories as they are stored, also one that an older version saved.
+- What only your model has named is known to the daemon, not to an MCP server that an agent
+  runs as a process of its own. When the agent reports such a secret there, it is stored. What
+  the rules see is blanked there too.
 
 ### Repo resolution when the session has no repo
 
@@ -318,7 +404,7 @@ By default the purge removes:
 - the resolved Recall data directory (`RECALL_DATA_DIR` or `~/.recall`),
   including its database, WAL files, snapshots, logs, caches, models, and sync
   state;
-- Recall-managed OpenAI, Anthropic, and Azure OpenAI entries from the macOS
+- Recall-managed OpenAI, Anthropic, Azure OpenAI, and own model entries from the macOS
   Keychain;
 - generated `.recall/context.md` files under `RECALL_REPO_ROOTS` or
   `~/Projects`, but never a user-authored file at that path;
@@ -384,11 +470,67 @@ Give Recall an API key and it will run maintenance itself on a schedule, with no
    ```
 4. Let the daemon take over. It runs the dispatcher on the cadence below (default: daily).
 
-Provider auto-selection order when multiple are configured and you don't pass `--provider`: **anthropic → azure-openai → openai**. For Azure, the deployment name stored at setup time is used as the model (unless you pass `--model` to override). If the deployment name matches a known base model (`gpt-4o-mini`, `gpt-4o`, etc.), Recall applies the same per-token cost estimate as direct OpenAI; if it doesn't match, `llm_usage.cost_usd` is left null (tokens still tracked).
+Provider auto-selection order when multiple are configured and you don't pass `--provider`: **own → anthropic → azure-openai → openai**. `--provider` always wins. For Azure, the deployment name stored at setup time is used as the model (unless you pass `--model` to override). If the deployment name matches a known base model (`gpt-4o-mini`, `gpt-4o`, etc.), Recall applies the same per-token cost estimate as direct OpenAI; if it doesn't match, `llm_usage.cost_usd` is left null (tokens still tracked). The `own` provider always records a cost of 0.
+
+### Your own model server
+
+The `own` provider talks to any server that speaks the OpenAI chat format, such as Ollama, LM Studio, vLLM, SGLang, or llama.cpp.
+
+```bash
+recall maintenance credentials set own --url http://127.0.0.1:11434/v1 --model my-model
+# only if the server wants a key, add --key-file <path> (preferred) or --key <key>
+```
+
+Recall records a cost of 0 for an own model, because it does not know what your server costs. Every typed message goes to the address you set. A server on your own computer or network keeps them there. With an `https` address elsewhere, every typed message goes to that service, so choose one you trust with that.
+
+On macOS, `recall maintenance credentials set own` keeps the setting in the Keychain. A stored entry wins over the variables completely: while it exists, no `RECALL_OWN_LLM_*` variable is read. Elsewhere, set `RECALL_OWN_LLM_URL`, `RECALL_OWN_LLM_MODEL`, and, only if the server wants a key, `RECALL_OWN_LLM_KEY_FILE` or `RECALL_OWN_LLM_KEY`. Prefer `--key-file` and `RECALL_OWN_LLM_KEY_FILE`: a key typed on the command line stays in your shell history. With a key file, the key is not stored in any setting or service definition, and a new key counts at once. Without a key, no `Authorization` header is sent.
+
+The address must end in `/v1` (a path may come before it, such as `https://my-proxy.example/llm/v1`) and must not contain a user name, password, query, or fragment. `https` is allowed everywhere. Plain `http` is allowed only when every address the name resolves to is this computer or a private network (loopback, `10/8`, `172.16/12`, `192.168/16`, `100.64/10`, `fc00::/7`); link-local addresses such as `169.254/16` and `fe80::/10` are refused. This is checked again before each request, and redirects are not followed. If any own setting is present but cannot be used, Recall chooses no provider automatically rather than falling back to a paid service; `recall doctor` says why. Passing `--provider` explicitly still works. Messages over 8,000 characters are sent as the first 5,000 and last 2,000 characters with ` […] ` between them.
+
+Two optional settings handle models that think first:
+
+| Variable | Effect |
+|---|---|
+| `RECALL_OWN_LLM_BODY` | A JSON object merged into every request, for example `{"reasoning_effort":"none"}`. It wins over what Recall would send (`temperature`, `max_tokens`, `response_format`), and `null` leaves a field out: `{"temperature":null}`. It may not replace `messages`, `model` or `stream`. |
+| `RECALL_OWN_LLM_ANSWER_START` | How each answer begins, for example `<think>` followed by two line breaks, `</think>`, and two line breaks. Write line breaks as `\n` (two characters); they are turned into real line breaks. Copy this line: `RECALL_OWN_LLM_ANSWER_START='<think>\n\n</think>\n\n'`. When set, the request ends with an assistant message of that text plus `"continue_final_message": true` and `"add_generation_prompt": false`. This form is for vLLM and SGLang. |
+
+`max_tokens` is sent instead of `max_completion_tokens`, because most of these servers only know that name. `response_format` is sent only when JSON is wanted, and if the server refuses it with a 400, the same question is asked once more without it, unless `RECALL_OWN_LLM_BODY` sets it. When the `own` provider would be used, every message you type goes to the model for capture, whatever its wording or language. Code inside code fences does not count toward the length: a message needs at least 8 characters outside its fences. Such a message is sent whole, code included, and code without a fence is sent as well. Agent texts and non-user contexts are still excluded. What a model thought before its answer is cut off: everything up to `</think>`, also when the answer has no opening `<think>`. An answer that quotes these marks inside its JSON stays whole. When the server stops a model at its token limit (`finish_reason: "length"`), Recall uses the answer only when its JSON is complete and can be no draft: the answer or the part right behind a `</think>` begins with it, or the server returned the thoughts in a field of their own. When your message itself holds a `</think>`, only such a field is certain enough. Otherwise it asks again a day later, at most three times. Let the model think less, or raise `max_tokens` in `RECALL_OWN_LLM_BODY`.
+
+Other agents do not see these messages. `maintenance_peek`, `maintenance_claim`, and the session start line leave them out.
+
+A message queued for your own model is never sent to another provider and waits up to 14 days. After `recall maintenance credentials clear own`, waiting messages wait for an own model again and are given up after 14 days. After changing the `RECALL_OWN_LLM_*` variables, the background service has to be installed again to see them; until then the messages wait.
+
+#### When the own server cannot take a message
+
+Each message is tried on its own, so one that keeps failing does not hold back the others.
+
+| What happens | Attempt counted | Next try |
+|---|---|---|
+| The server cannot be used now: no connection, too slow, 401, 403, 404, 408, 429, 5xx, a refused address, or broken settings | No | After 15 minutes. The round ends there, so the server is asked once. |
+| The server refuses this message (any other 4xx, for example 400 for a text that is too long) | Yes | After 1 day. Given up after `max_attempts` (3), with the status as the reason. The text is not stored in the reason. |
+| The answer is not usable (not JSON, the wrong shape, or a secret that does not stand in the message) | Yes | After 1 hour. |
+
+A message that waits is kept for 14 days at most, then it is given up. One call may take up to 2 minutes. A message that may hold a password needs two calls, and while a message is being tried it is claimed for 5 minutes.
+
+`recall doctor` shows the selected provider and the own server state: it answered, it answered without listing its models (a 404 on `/models` still means the server is there), it refused the key, or it could not be reached. `recall doctor` ends with exit code 1 when the own server cannot be reached or refuses the key.
 
 ### Path 2 — Delegated fallback (no API key)
 
 If no key is configured, the daemon still enqueues tasks and dispatches them to zero. Instead, the pending backlog surfaces in the SessionStart context of the next agent session. The active agent can pick a task up and run it against its own LLM — no extra cost because that agent was already running.
+
+#### Merging near-duplicates
+
+When the stored embeddings of memories of one repo are nearly the same, a `merge_duplicates` task asks a model which of them say the same thing. The vectors are compared with each other, so no new embedding is made for the search. Memories without a repo are compared among themselves, and a review pattern or a command only with its own kind; a rule and a decision meet. It picks one and lists the others that say the same in `same_ids`. Only those give way to it, and every other one is kept. An agent that takes such a task has to send `same_ids` too.
+
+When two entries become one, the words that you said last stay, whichever one the model picks. So when it takes a change of mind for a repeat, the change stays and not what you said before. For the same reason a merge confirms nothing: what you said once in these words still counts as said once. It is followed the same way, and you confirm it by saying it again or with `recall confirm`.
+
+Five things do not depend on the model:
+
+- Memories are not merged when a name, a number or a condition differs, when one says "must" and the other "may", or "we" and "they", when two words have changed places ("the client asks the server", "the server asks the client"), or when they contradict each other. One that holds for the whole repo never gives way to one that holds only for a path. The one that stays holds where it held before.
+- What you confirmed or said in two sessions is never thrown out, and neither is what you said after the one that stays. So a wish that you confirmed and later put in other words stands there twice, in both wordings. Before an agent's report your own words stay.
+- An active entry does not give way to one that is not active.
+- When it is known for only one of them which project it is about, both stay.
+- A merge never puts your own words into others. What an agent reported can get a better wording, but only one that keeps every name, number and condition, puts nothing in the place of something else, forbids nothing that was allowed, and brings no other name, number or person than was said around it. The same guard holds when a memory is refined or checked.
 
 The dispatcher handles all LLM-needing task kinds: `extract_rules_from_prompt` (capture, priority 14), `verify_capture` (priority 12), `refine_candidate`, `merge_duplicates`, `summarize_history`, `summarize_session`, `synthesize_repo`. Capture tasks are top-priority so the user sees fresh memories within seconds of a `/dispatch/wake` ping (see the Capture path section above).
 
@@ -399,17 +541,24 @@ The dispatcher handles all LLM-needing task kinds: `extract_rules_from_prompt` (
 | `RECALL_DISPATCHER_ENABLED` | `true` | Set to `false` to disable the daemon-owned dispatcher (delegated path still works). |
 | `RECALL_DISPATCHER_INTERVAL_SECONDS` | `86400` | Seconds between timer-driven dispatcher ticks. Daily by default. `POST /dispatch/wake` (called by the capture hook) bypasses the timer, debounced 3 s — so capture latency stays low regardless. Lower this to 900 (15 min) if you frequently work without the daemon reachable. |
 | `RECALL_DISPATCHER_MAX_TASKS_PER_RUN` | `5` | Max tasks per tick. Floor on memory_maintenance_tasks churn. |
+| `RECALL_DISPATCHER_KINDS` | all | Comma-separated task kinds the background service works off by itself, for example `extract_rules_from_prompt`. Unknown kinds are ignored with one line in the log. Set it before `recall daemon install`, which hands it to the background service. |
 | `OPENAI_API_KEY` | — | Fallback when Keychain is unavailable or `recall maintenance credentials set openai` hasn't been run. |
 | `ANTHROPIC_API_KEY` | — | Same, for Anthropic. |
 | `AZURE_OPENAI_ENDPOINT` | — | Azure resource URL (e.g. `https://myresource.openai.azure.com`). |
 | `AZURE_OPENAI_DEPLOYMENT` | — | Azure deployment name (acts as the model). |
 | `AZURE_OPENAI_API_VERSION` | — | Azure API version (e.g. `2024-10-21`). |
 | `AZURE_OPENAI_API_KEY` | — | Azure API key. All four `AZURE_OPENAI_*` must be set together to count as configured. |
+| `RECALL_OWN_LLM_URL` | — | Own model server address ending in `/v1`. |
+| `RECALL_OWN_LLM_MODEL` | — | Own model name. URL and model are required together. |
+| `RECALL_OWN_LLM_KEY` | — | Own model server key, if the server wants one. A key in the shell history is a risk; prefer the file. |
+| `RECALL_OWN_LLM_KEY_FILE` | — | File that holds this key, read at each call. It wins over `RECALL_OWN_LLM_KEY`. |
+| `RECALL_OWN_LLM_BODY` | — | JSON object merged into every own-model request. |
+| `RECALL_OWN_LLM_ANSWER_START` | — | Answer prefix for vLLM/SGLang prefilled-assistant continuation. |
 
 ### Cleanup env vars
 
 The deterministic cleanup loop (no LLM required) merges exact-text duplicates,
-rejects voice/typing fragments captured as user_correction candidates, rejects
+rejects clear voice/typing fragments captured as user corrections, rejects
 known benchmark/tooling artifacts, rejects generic scanner-derived package
 scripts/tooling facts (`build: ...`, `typecheck: ...`, `lint: ...`,
 `Linting/formatting: ...`), drops temp-path scoped memories, hides repos that
@@ -420,7 +569,9 @@ scope is known-invalid (`Projects`, temp paths, test fixture repos) or whose
 memory targets have already been rejected or disappeared, so stale queue work
 does not keep surfacing to agents.
 
-Fragment-rejection signals: `too_short` (<20 chars), `too_long` (>300 chars), `bare_modal`, `trailing_question`, `trailing_double_dot`, `trailing_dash`, `dangling_connector`, `filler_prefix`, `vague_speech_fragment`, `workspace_only_runtime_rule`, `benchmark_artifact_rule`, `tool_embargo_task_rule`, `e2e_verification_artifact`, `embedded_question`, `no_verb`. The list is intentionally strict — under the regex-fallback path it's the only quality gate; under the LLM-primary path the LLM is the real judge and these signals just keep obvious garbage out of the candidate pool when the LLM is unavailable.
+Fragment-rejection signals: `bare_modal`, `trailing_question`, `trailing_double_dot`, `trailing_dash`, `dangling_connector`, `filler_prefix`, `vague_speech_fragment`, `workspace_only_runtime_rule`, `benchmark_artifact_rule`, `tool_embargo_task_rule`, `e2e_verification_artifact`, `embedded_question`. Each of them shows a broken piece of speech or a tool's artifact, so the loop rejects a stored memory for it.
+
+Three more signals only say that a sentence is unusual: `too_short` (<20 chars), `too_long` (>500 chars) and `no_verb` (no verb of a short fixed list). They keep the patterns of the regex path from storing a scrap. They never throw out a memory that is already stored: "Drita owns the support queue" has no verb of that list.
 
 | Variable | Default | Effect |
 |---|---|---|
@@ -636,7 +787,7 @@ Set under `EnvironmentVariables` in `~/Library/LaunchAgents/com.recall.daemon.pl
 
 | Variable | Default | Effect |
 |---|---|---|
-| `RECALL_PORT` | `7890` | HTTP port the daemon listens on. The daemon is always bound to IPv4 loopback (`127.0.0.1`) and rejects browser requests from non-loopback origins. |
+| `RECALL_PORT` | `7890` | HTTP port the daemon listens on. The daemon is always bound to IPv4 loopback (`127.0.0.1`) and rejects browser requests from non-loopback origins. It also rejects a request whose `Host` is not `127.0.0.1`, `localhost` or `[::1]`, so a proxy in front of it has to send one of those. |
 | `RECALL_DATA_DIR` | `~/.recall` | Where the SQLite DB, models cache, and logs live. |
 | `RECALL_MAINTENANCE_ENABLED` | `true` | Set to `false` to stop the non-LLM maintenance loop (prune, compact, promote-candidates, SQLite housekeeping). |
 | `RECALL_MAINTENANCE_INTERVAL_SECONDS` | `3600` | Interval for the non-LLM maintenance loop. |

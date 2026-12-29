@@ -1,6 +1,13 @@
 import { eq, and, sql } from "drizzle-orm";
-import { hasNonDurableProvenance, isGeneratedCaptureContext, isUmpSourceRecord } from "../capture/provenance.js";
-import { isAgentAuthoredPrompt } from "../capture/agent-authored.js";
+import {
+  asReports,
+  EXPLICIT_CONFIRM_CONTEXT,
+  hasNonDurableProvenance,
+  hasUsersYes,
+  isUmpSourceRecord,
+  isUserWritten,
+} from "../capture/provenance.js";
+import { isHighRiskRule } from "../capture/correction-detect.js";
 import type { RecallDb } from "../db/client.js";
 import { memories } from "../db/schema.js";
 import { memoryDedupeKey } from "./dedupe.js";
@@ -35,6 +42,7 @@ export function promoteMemory(
   // silently turn them into automatic coding instructions.
   if (isUmpSourceRecord(mem)) return false;
   if (reason !== "explicit_confirm" && hasNonDurableProvenance(mem)) return false;
+  if (reason !== "explicit_confirm" && mem.status !== "active" && waitsForTheUser(mem)) return false;
 
   let newConfidence: number;
   if (reason === "explicit_confirm") {
@@ -76,6 +84,10 @@ export function promoteMemory(
   }
   return true;
 }
+
+/** What is risky, and what nobody knows the place of, only becomes active by the user's own yes, however often it was said. */
+const waitsForTheUser = (memory: MemoryItem): boolean =>
+  (memory.capture_context?.scope_unresolved === true || isHighRiskRule(memory.text)) && !hasUsersYes(memory);
 
 export function demoteMemory(
   db: RecallDb,
@@ -192,7 +204,7 @@ export function confirmMemory(db: RecallDb, id: string): boolean {
     type: "session_correction",
     session: "cli",
     timestamp: new Date().toISOString(),
-    context: "user explicitly confirmed",
+    context: EXPLICIT_CONFIRM_CONTEXT,
   });
 }
 
@@ -217,7 +229,8 @@ export function reactivateMemory(
       status: "candidate",
       confidence: CONFIDENCE.TRANSIENT_MAX + 0.05,
       dedupe_key: dedupeKey,
-      evidence: [...mem.evidence, evidence] as any,
+      // What the user said before he rejected it is not his word any more.
+      evidence: [...asReports(mem.evidence), evidence] as any,
       updated_at: now,
     })
     .where(eq(memories.id, id))
@@ -234,12 +247,14 @@ export function appendEvidence(
 ): boolean {
   const mem = getMemory(db, id);
   if (!mem) return false;
-  if (hasEquivalentEvidence(mem.evidence, evidence)) return true;
+  const known = hasEquivalentEvidence(mem.evidence, evidence);
+  const entries = known ? saidAgain(mem.evidence, evidence) : [...mem.evidence, evidence];
+  if (!entries) return true;
 
   const now = new Date().toISOString();
   db.update(memories)
     .set({
-      evidence: [...mem.evidence, evidence] as any,
+      evidence: entries as any,
       updated_at: now,
       last_validated_at: now,
     })
@@ -319,6 +334,22 @@ export function countDistinctCorrectionSessions(mem: MemoryItem): number {
 
 
 
+/**
+ * The user said it again in the same session. It still counts once, but this is now
+ * the last time he said it, and the later one of two contradicting memories holds.
+ * Null when nothing changed.
+ */
+function saidAgain(existing: EvidenceEntry[], next: EvidenceEntry): EvidenceEntry[] | null {
+  if (next.type !== "session_correction" || !isUserWritten(next)) return null;
+  const index = existing.findIndex((entry) =>
+    entry.type === "session_correction" && entry.session === next.session && isUserWritten(entry));
+  const before = existing[index];
+  if (before?.type !== "session_correction") return null;
+  const said_again_at = next.said_again_at ?? next.timestamp;
+  if (Date.parse(said_again_at) <= Date.parse(before.said_again_at ?? before.timestamp)) return null;
+  return existing.map((entry, at) => at === index ? { ...before, said_again_at } : entry);
+}
+
 function hasEquivalentEvidence(
   existing: EvidenceEntry[],
   next: EvidenceEntry,
@@ -328,13 +359,8 @@ function hasEquivalentEvidence(
 
     if (entry.type === "session_correction" && next.type === "session_correction") {
       if (entry.session !== next.session) return false;
-      const existingContext = entry.context ?? "";
-      const nextContext = next.context ?? "";
-      const existingIsNonUser = isAgentAuthoredPrompt(existingContext)
-        || isGeneratedCaptureContext(existingContext);
-      const nextIsUserAuthored = !isAgentAuthoredPrompt(nextContext)
-        && !isGeneratedCaptureContext(nextContext);
-      return !(existingIsNonUser && nextIsUserAuthored);
+      // The first word of his own is news, whatever an agent or a program said in that session before.
+      return isUserWritten(entry) || !isUserWritten(next);
     }
 
     if (entry.type === "review_feedback" && next.type === "review_feedback") {

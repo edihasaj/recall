@@ -1,5 +1,6 @@
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { tmpdir } from "node:os";
 import { describe, expect, it } from "vitest";
 import { sha256, type Case } from "../benchmark/longmemeval-qa-support.js";
 import {
@@ -78,7 +79,7 @@ describe("LongMemEval source turns", () => {
   it("attaches validated spans to copies of selected cases without mutating the input", () => {
     const entries = [rawEntry(), rawEntry({ question_id: "q2" })];
     const { rawBytes, preparedBytes, prepared } = fixture(entries);
-    const dir = mkdtempSync("/tmp/recall-lme-turns-");
+    const dir = mkdtempSync(join(tmpdir(), "recall-lme-turns-"));
     const path = join(dir, "m.json");
     writeFileSync(path, JSON.stringify(buildSourceTurns(rawBytes, preparedBytes)));
     const loaded = loadSourceTurns(path);
@@ -96,7 +97,7 @@ describe("LongMemEval source turns", () => {
 
   it("binds a trial subset through its parent hash and rejects unbound or tampered inputs", () => {
     const { rawBytes, preparedBytes, prepared } = fixture();
-    const dir = mkdtempSync("/tmp/recall-lme-turns-");
+    const dir = mkdtempSync(join(tmpdir(), "recall-lme-turns-"));
     const path = join(dir, "m.json");
     const write = (m: SourceTurns) => { writeFileSync(path, JSON.stringify(m)); return loadSourceTurns(path); };
     const manifest = buildSourceTurns(rawBytes, preparedBytes);

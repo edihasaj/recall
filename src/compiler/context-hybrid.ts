@@ -40,6 +40,7 @@ import {
   selectRelevantHistory,
   selectRepoHistory,
 } from "./context-render.js";
+import { withLaterWords } from "./later-words.js";
 import type { CompileRequest, CompiledContext } from "./context-types.js";
 
 export async function compileContextHybridLocal(
@@ -240,7 +241,7 @@ export async function compileContextHybridLocal(
     .sort((a, b) => b.score - a.score);
   const dedupedRanked = dedupeRankedMemoriesForInjection(ranked);
 
-  const selected: MemoryItem[] = [];
+  let selected: MemoryItem[] = [];
   let commandCount = 0;
   let gotchaCount = 0;
   let lineCount = 0;
@@ -298,6 +299,7 @@ export async function compileContextHybridLocal(
     };
   }
 
+  if (effectiveQuery) selected = withLaterWords(db, selected, passing, embeddingConfig);
   while (
     selected.length > 1 &&
     Math.ceil(renderPack(selected, req.repo, selectedHistory, effectiveQuery, omittedHistory.length).length / 4) > config.token_budget

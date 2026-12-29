@@ -1,6 +1,6 @@
-import type { MemoryItem } from "../types.js";
+import type { EvidenceEntry, MemoryItem } from "../types.js";
 import { isFixedReplyInstruction } from "./fixed-reply.js";
-import { agentAuthoredEnvelope, handoffUserMessages, hasAgentTransportEnvelope } from "./agent-authored.js";
+import { agentAuthoredEnvelope, carriesUserMessage, handoffUserMessages, hasAgentTransportEnvelope } from "./agent-authored.js";
 
 // These are transport envelopes, not natural-language intent heuristics.
 // A generated message arriving on a user-prompt hook is still generated.
@@ -27,15 +27,15 @@ export function containsGeneratedHistory(text: string): boolean {
  *
  * - Only transport envelopes count. A prompt that merely reads like a
  *   delegation brief does not.
- * - Before handoffs were parsed, the whole handoff was stored as evidence and
- *   the rule may have come from its final user message. A handoff counts only
+ * - Before handoffs and notes were parsed, the whole text was stored as evidence
+ *   and the rule may have come from its final user message. Such a text counts only
  *   when no user message survived (for example it was truncated first), or
  *   when its single user message is itself generated or agent-written. Several
  *   separators are ambiguous and keep the memory.
  */
 export function isAgentAuthoredEvidenceContext(context: string): boolean {
   if (!hasAgentTransportEnvelope(context)) return false;
-  if (agentAuthoredEnvelope(context) !== "t3_context_handoff") return true;
+  if (!carriesUserMessage(agentAuthoredEnvelope(context))) return true;
   const userMessages = handoffUserMessages(context);
   if (userMessages.length === 0) return true;
   if (userMessages.length > 1) return false;
@@ -122,6 +122,71 @@ export function isUmpSourceCaptureContext(context: unknown): boolean {
  */
 export function isUmpSourceRecord(memory: MemoryItem): boolean {
   return isUmpSourceCaptureContext(memory.capture_context);
+}
+
+export const EXPLICIT_CONFIRM_CONTEXT = "user explicitly confirmed";
+/** What the user typed into the app as a memory. */
+export const APP_SESSION = "app";
+
+/** The names Recall gave to a program's session before a report had a sign of its own. */
+const PROGRAM_SESSION_RE = /^(?:mcp|mcp\b.*-capture|ump:.*)$/;
+
+/** Hardly anybody types that much to an agent. What is as long is a task that a program wrote, or a pasted document. */
+const LONG_TEXT = 2_000;
+
+/** Whether the user wrote it. An agent's report has the same type, and so has a prompt that an agent wrote. */
+export function isUserWritten(entry: EvidenceEntry): boolean {
+  if (entry.type !== "session_correction" || entry.reported_by_agent) return false;
+  const context = entry.context ?? "";
+  return !PROGRAM_SESSION_RE.test(entry.session)
+    && (entry.typed === true || entry.session === APP_SESSION || context.length < LONG_TEXT)
+    && !isGeneratedCaptureContext(context)
+    && !isAgentAuthoredEvidenceContext(context);
+}
+
+/** What an entry says about its writer: an agent, a person, or nothing when nobody knows. */
+export function whoSaidIt(from: { reported_by_agent?: boolean; typed?: boolean }): { reported_by_agent?: true; typed?: true } {
+  return from.reported_by_agent ? { reported_by_agent: true } : from.typed ? { typed: true } : {};
+}
+
+/** What the user said, or said yes to. One such entry is enough, whoever else reported it. */
+export function isUsersOwn(memory: MemoryItem): boolean {
+  return memory.evidence.some((entry) => isUserWritten(entry)
+    && (memory.source === "user_correction"
+      || (entry.type === "session_correction" && entry.context === EXPLICIT_CONFIRM_CONTEXT)));
+}
+
+/** It waits, or only agents and programs reported it. Repeating it made it active, but the user never said it. */
+export function isUnconfirmed(memory: MemoryItem): boolean {
+  return memory.status === "candidate" || (memory.source === "user_correction" && !isUsersOwn(memory));
+}
+
+/** Said in two sessions, typed into the app as a memory, or confirmed. A report of an agent counts for none of them. */
+export function isConfirmedByUser(memory: MemoryItem): boolean {
+  return hasUsersYes(memory) || new Set(ownWords(memory).map(({ session }) => session)).size > 1;
+}
+
+/** He pressed or typed "confirm" for exactly this one, or wrote it in the app himself. */
+export function hasUsersYes(memory: MemoryItem): boolean {
+  return ownWords(memory).some(({ context, session }) => context === EXPLICIT_CONFIRM_CONTEXT || session === APP_SESSION);
+}
+
+const ownWords = (memory: MemoryItem) =>
+  memory.evidence.flatMap((entry) => (entry.type === "session_correction" && isUserWritten(entry) ? [entry] : []));
+
+/** When the user last said it or said yes to it, in milliseconds. Of what he never said, when it was saved. */
+export function lastSaidAt(memory: Pick<MemoryItem, "evidence" | "created_at">): number {
+  const times = memory.evidence.flatMap((entry) =>
+    entry.type === "session_correction" && isUserWritten(entry)
+      ? [entry.timestamp, entry.said_again_at ?? ""].map((at) => Date.parse(at)).filter(Number.isFinite)
+      : []);
+  return times.length > 0 ? Math.max(...times) : Date.parse(memory.created_at) || 0;
+}
+
+/** Somebody else changed or sent them, so they are not the user's until he says or confirms them. */
+export function asReports(evidence: readonly EvidenceEntry[]): EvidenceEntry[] {
+  return evidence.map((entry) =>
+    entry.type === "session_correction" ? { ...entry, reported_by_agent: true } : entry);
 }
 
 export function hasDirectCorrectionEvidence(memory: MemoryItem): boolean {

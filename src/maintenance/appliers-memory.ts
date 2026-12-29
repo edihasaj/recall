@@ -2,10 +2,12 @@ import { eq } from "drizzle-orm";
 import type { RecallDb } from "../db/client.js";
 import { memories } from "../db/schema.js";
 import { getMemory, setMemoryNote } from "../models/memory.js";
-import { isUmpSourceRecord } from "../capture/provenance.js";
+import { asReports, isConfirmedByUser, isUmpSourceRecord, isUsersOwn, lastSaidAt } from "../capture/provenance.js";
+import { mergeConflict, rewordingConflict } from "../capture/merge-guard.js";
 import { recordAuditWithSnapshot } from "../audit/trail.js";
 import { queueMemoryEmbeddingSync } from "../embeddings/embeddings.js";
-import type { MaintenanceTask } from "../types.js";
+import { sessionListGroup } from "../compiler/session-list.js";
+import type { MaintenanceTask, MemoryItem } from "../types.js";
 import type {
   RefineCandidateResult,
   NoteMemoryResult,
@@ -15,10 +17,30 @@ import type {
 import { ApplyError } from "./appliers-types.js";
 import type { ApplyOutcome } from "./appliers-types.js";
 
+type Wording = Pick<MemoryItem, "text" | "scope" | "path_scope">;
+
+/** A model may put it in better words. When they say something else, the old ones stay. */
+function betterWords(said: MemoryItem, reworded: string, others: readonly MemoryItem[] = []): string {
+  const around = [said, ...others].flatMap(({ text, evidence, capture_context }) =>
+    [text, capture_context?.prev_assistant_text ?? "", ...evidence.map((entry) => ("context" in entry ? entry.context : null) ?? "")]);
+  return rewordingConflict(said, reworded, around.join("\n")) ? said.text : reworded;
+}
+
+/** Whether something that holds at this place also holds where the memory does. */
+function holdsFor(memory: MemoryItem, path_scope: string | null): boolean {
+  return path_scope === null || path_scope === memory.path_scope;
+}
+
+/** What a memory says and where it holds from now on. After an agent's change it is a report. */
+function reworded(before: MemoryItem, next: Wording, byAgent: boolean): Wording & { evidence?: any } {
+  return byAgent ? { ...next, evidence: asReports(before.evidence) } : next;
+}
+
 export function applyRefineCandidate(
   db: RecallDb,
   task: MaintenanceTask,
   result: RefineCandidateResult,
+  byAgent = false,
 ): ApplyOutcome {
   const memoryId = (task.payload as { memory_id?: string }).memory_id;
   if (!memoryId) throw new ApplyError("payload missing memory_id", "invalid-state");
@@ -33,7 +55,8 @@ export function applyRefineCandidate(
   }
 
   const changed: string[] = [];
-  if (before.text !== result.refined_text) changed.push("text");
+  const newText = betterWords(before, result.refined_text);
+  if (before.text !== newText) changed.push("text");
   if (before.scope !== result.scope) changed.push("scope");
   const newPathScope = result.path_scope ?? null;
   if (before.path_scope !== newPathScope) changed.push("path_scope");
@@ -45,9 +68,7 @@ export function applyRefineCandidate(
   const now = new Date().toISOString();
   db.update(memories)
     .set({
-      text: result.refined_text,
-      scope: result.scope,
-      path_scope: newPathScope,
+      ...reworded(before, { text: newText, scope: result.scope, path_scope: newPathScope }, byAgent),
       updated_at: now,
       last_validated_at: now,
     })
@@ -84,6 +105,7 @@ export function applyVerifyCapture(
   db: RecallDb,
   task: MaintenanceTask,
   result: VerifyCaptureResult,
+  byAgent = false,
 ): ApplyOutcome {
   const memoryId = (task.payload as { memory_id?: string }).memory_id;
   if (!memoryId) throw new ApplyError("payload missing memory_id", "invalid-state");
@@ -102,7 +124,7 @@ export function applyVerifyCapture(
   }
 
   // verdict === "rewrite"
-  const newText = result.cleaned_text ?? before.text;
+  const newText = betterWords(before, result.cleaned_text ?? before.text);
   const newScope = result.scope ?? before.scope;
   const newPathScope = result.path_scope ?? before.path_scope;
 
@@ -118,9 +140,7 @@ export function applyVerifyCapture(
   const now = new Date().toISOString();
   db.update(memories)
     .set({
-      text: newText,
-      scope: newScope,
-      path_scope: newPathScope,
+      ...reworded(before, { text: newText, scope: newScope, path_scope: newPathScope }, byAgent),
       updated_at: now,
       last_validated_at: now,
     })
@@ -154,7 +174,8 @@ function rejectMemoryFromTask(
   actor: string,
   reasonText: string | undefined,
 ): ApplyOutcome {
-  if (before.status === "rejected") {
+  // What the user confirmed or said twice is not for a model to throw out.
+  if (before.status === "rejected" || isConfirmedByUser(before)) {
     return { audit_entry_id: null, target_id: memoryId, changed_fields: [] };
   }
   const now = new Date().toISOString();
@@ -190,6 +211,7 @@ export function applyMergeDuplicates(
   db: RecallDb,
   task: MaintenanceTask,
   result: MergeDuplicatesResult,
+  byAgent = false,
 ): ApplyOutcome {
   const payload = task.payload as { candidates?: MergeCandidate[] };
   const candidates = payload.candidates ?? [];
@@ -202,95 +224,103 @@ export function applyMergeDuplicates(
     throw new ApplyError(`winner_id ${winnerId} not in candidates`, "invalid-state");
   }
 
-  const winner = getMemory(db, winnerId);
-  if (!winner) throw new ApplyError(`winner ${winnerId} not found`, "target-missing");
+  const chosen = getMemory(db, winnerId);
+  if (!chosen) throw new ApplyError(`winner ${winnerId} not found`, "target-missing");
   // Editing or superseding a UMP source record from an LLM merge would alter
   // or tombstone the stored protocol record. Producers already keep UMP rows
   // out of clusters; this guards tasks enqueued before that exclusion.
-  if (isUmpSourceRecord(winner)) {
+  if (isUmpSourceRecord(chosen)) {
     throw new ApplyError(`winner ${winnerId} is a UMP source record`, "invalid-state");
   }
+  const others = candidates.filter(({ id }) => id !== winnerId && result.same_ids.includes(id));
+  const same = [chosen, ...others.flatMap(({ id }) => getMemory(db, id) ?? [])]
+    .filter((memory) => memory.status !== "rejected" && !isUmpSourceRecord(memory));
+  // The model says which ones are the same. It can be wrong, and then the user has changed his mind. So what he said last
+  // stays: of those on the list of a session, else of his own words. Only among reports the model's choice counts. And a
+  // merge confirms nothing: the one that stays says what it said before, once or more than once.
+  const winner = saidLast(same.filter((memory) => sessionListGroup(memory) !== null)) ?? saidLast(same.filter(isUsersOwn)) ?? same[0];
+  const losers = same.filter((memory) => memory !== winner && givesWayTo(winner!, memory) && !mergeConflict(winner!, memory.text));
+  if (!winner || losers.length === 0) return { audit_entry_id: null, target_id: winnerId, changed_fields: [] };
+  // The user's own words are never put into others here: a model could write the older ones for the later ones. For a
+  // report better words are taken, when they are meant for that one.
+  const keepsItsWords = isUsersOwn(winner) || winner !== chosen;
 
   const now = new Date().toISOString();
   const changed: string[] = [];
   const actor = `maintenance:${task.claimed_by ?? "unknown"}`;
 
-  // Update winner if requested.
-  const nextText = result.winner_text ?? winner.text;
-  const nextScope = result.winner_scope ?? winner.scope;
-  const nextPathScope = result.winner_path_scope !== undefined
-    ? (result.winner_path_scope ?? null)
-    : winner.path_scope;
-
-  const winnerChanged = nextText !== winner.text
-    || nextScope !== winner.scope
-    || nextPathScope !== winner.path_scope;
-
-  if (winnerChanged) {
+  // Where it holds is what the user said. Joining two sentences does not change that, so winner_scope is not used.
+  const text = result.winner_text && !keepsItsWords ? betterWords(winner, result.winner_text, losers) : winner.text;
+  if (text !== winner.text) {
     db.update(memories)
       .set({
-        text: nextText,
-        scope: nextScope as any,
-        path_scope: nextPathScope,
+        ...reworded(winner, { text, scope: winner.scope, path_scope: winner.path_scope }, byAgent),
         updated_at: now,
         last_validated_at: now,
       })
-      .where(eq(memories.id, winnerId))
+      .where(eq(memories.id, winner.id))
       .run();
-    queueMemoryEmbeddingSync(db, winnerId);
+    queueMemoryEmbeddingSync(db, winner.id);
 
-    const after = getMemory(db, winnerId);
+    const after = getMemory(db, winner.id);
     recordAuditWithSnapshot(
       db,
-      winnerId,
+      winner.id,
       "edited",
       actor,
       `merged_winner:${task.id}`,
       winner,
       after ?? null,
     );
-    changed.push(`winner:${winnerId}`);
+    changed.push(`winner:${winner.id}`);
   }
 
   // Reject losers with supersedes=winner.
-  for (const cand of candidates) {
-    if (cand.id === winnerId) continue;
-    const loser = getMemory(db, cand.id);
-    if (!loser) continue;
-    if (loser.status === "rejected") continue;
-    // A UMP source record is never a merge loser: rejecting it would read as
-    // a UMP tombstone and retention would delete the protocol record.
-    if (isUmpSourceRecord(loser)) continue;
-
+  for (const loser of losers) {
     db.update(memories)
       .set({
         status: "rejected",
-        supersedes: winnerId,
+        supersedes: winner.id,
         dedupe_key: null,
         updated_at: now,
       })
-      .where(eq(memories.id, cand.id))
+      .where(eq(memories.id, loser.id))
       .run();
-    queueMemoryEmbeddingSync(db, cand.id);
+    queueMemoryEmbeddingSync(db, loser.id);
 
-    const afterLoser = getMemory(db, cand.id);
+    const afterLoser = getMemory(db, loser.id);
     recordAuditWithSnapshot(
       db,
-      cand.id,
+      loser.id,
       "rejected",
       actor,
-      `merged_into:${winnerId}:${task.id}`,
+      `merged_into:${winner.id}:${task.id}`,
       loser,
       afterLoser ?? null,
     );
-    changed.push(`loser:${cand.id}`);
+    changed.push(`loser:${loser.id}`);
   }
 
   return {
     audit_entry_id: null,
-    target_id: winnerId,
+    target_id: winner.id,
     changed_fields: changed,
   };
+}
+
+const saidLast = (memories: readonly MemoryItem[]): MemoryItem | undefined =>
+  memories.reduce<MemoryItem | undefined>((last, next) => (last && lastSaidAt(last) >= lastSaidAt(next) ? last : next), undefined);
+
+/**
+ * A report gives way, and of the user's own words what he said once and not after the winner, when it is known for both
+ * where they hold, or for none. What is active never does for what is not, because it would be missing where only active
+ * ones are given.
+ */
+function givesWayTo(winner: MemoryItem, memory: MemoryItem): boolean {
+  if (!holdsFor(memory, winner.path_scope) || (memory.status === "active" && winner.status !== "active")) return false;
+  if (!isUsersOwn(memory)) return true;
+  return !isConfirmedByUser(memory) && lastSaidAt(memory) <= lastSaidAt(winner)
+    && !memory.capture_context?.scope_unresolved === !winner.capture_context?.scope_unresolved;
 }
 
 /** Store a written note unless the memory gained one meanwhile; never overwrite. */

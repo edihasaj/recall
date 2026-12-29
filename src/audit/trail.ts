@@ -9,6 +9,7 @@ import { eq, desc } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import type { RecallDb } from "../db/client.js";
 import { auditTrail, memories } from "../db/schema.js";
+import { asReports } from "../capture/provenance.js";
 import { queueMemoryEmbeddingSync } from "../embeddings/embeddings.js";
 import { getMemory } from "../models/memory.js";
 import type { AuditAction, AuditEntry, MemoryItem } from "../types.js";
@@ -137,6 +138,7 @@ export function rollbackMemory(
   memoryId: string,
   auditEntryId: string,
   actor: string,
+  byAgent = false,
 ): boolean {
   const entry = db
     .select()
@@ -144,7 +146,7 @@ export function rollbackMemory(
     .where(eq(auditTrail.id, auditEntryId))
     .get();
 
-  if (!entry) return false;
+  if (entry?.memory_id !== memoryId) return false;
 
   // Use the before_snapshot to restore state
   const snapshot = entry.before_snapshot;
@@ -162,7 +164,7 @@ export function rollbackMemory(
       status: restored.status,
       confidence: restored.confidence,
       source: restored.source,
-      evidence: restored.evidence as any,
+      evidence: (byAgent ? asReports(restored.evidence) : restored.evidence) as any,
       capture_context: restored.capture_context as any,
       repetition_count: restored.repetition_count,
       updated_at: new Date().toISOString(),

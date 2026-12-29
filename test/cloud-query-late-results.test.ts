@@ -1,5 +1,6 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
+import { tmpdir } from "node:os";
 import { afterEach, expect, it, vi } from "vitest";
 import { initStandaloneDb, type RecallDb } from "../src/db/client.js";
 import { withCloudQueryEnrichment, resetCloudQueryEnrichmentForTests, setCloudQueryGraceMsForTests } from "../src/cloud/query-enrichment.js";
@@ -15,7 +16,7 @@ afterEach(() => {
   for (const fn of cleanup.splice(0).reverse()) fn();
 });
 async function setup() {
-  const home = mkdtempSync("/tmp/recall-cloud-late-");
+  const home = mkdtempSync(join(tmpdir(), "recall-cloud-late-"));
   cleanup.push(() => rmSync(home, { recursive: true, force: true }));
   const env = { HOME: home, RECALL_DATA_DIR: join(home, ".recall"), PATH: "/usr/bin" };
   const { service } = makeService(env);
@@ -23,7 +24,7 @@ async function setup() {
   const db = initStandaloneDb(join(env.RECALL_DATA_DIR, "recall.db"));
   cleanup.push(() => db.$client.close());
   setCloudQueryEnabled(true, env);
-  vi.stubEnv("HOME", home); vi.stubEnv("RECALL_DATA_DIR", env.RECALL_DATA_DIR);
+  vi.stubEnv("HOME", home); vi.stubEnv("RECALL_DATA_DIR", env.RECALL_DATA_DIR); vi.stubEnv("RECALL_EMBEDDINGS_DISABLED", "true");
   return { db, env };
 }
 const local: CompiledContext = { text: "Local context.", token_estimate: 4,

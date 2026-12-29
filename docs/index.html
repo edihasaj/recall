@@ -89,12 +89,12 @@
         <span>Recall</span>
       </a>
       <nav aria-label="Primary links">
-        <a href="#install">Install</a>
+        <a href="#install" data-umami-event="download_click" data-umami-event-location="nav">Install</a>
         <a href="#why">Why Recall</a>
-        <a href="./usage.html">Usage</a>
-        <a href="#cloud" class="nav-cloud">Cloud</a>
-        <a href="https://github.com/edihasaj/recall">GitHub</a>
-        <a href="https://app.recallmemory.dev/login" class="nav-login">Log in</a>
+        <a href="./usage.html" data-umami-event="docs_click" data-umami-event-location="nav">Usage</a>
+        <a href="#cloud" class="nav-cloud" data-umami-event="signup_click" data-umami-event-location="nav">Cloud</a>
+        <a href="https://github.com/edihasaj/recall" data-umami-event="cta_click" data-umami-event-location="nav">GitHub</a>
+        <a href="https://app.recallmemory.dev/login" class="nav-login" data-umami-event="cta_click" data-umami-event-location="nav">Log in</a>
       </nav>
     </header>
 
@@ -109,10 +109,10 @@
           </p>
 
           <div class="hero-actions">
-            <a class="button primary" href="#downloads" data-platform-download>Get Recall free</a>
-            <a class="button secondary" href="#how">See how it works</a>
+            <a class="button primary" href="#downloads" data-platform-download data-umami-event="download_click" data-umami-event-location="hero">Get Recall free</a>
+            <a class="button secondary" href="#how" data-umami-event="docs_click" data-umami-event-location="hero">See how it works</a>
           </div>
-          <p class="download-note"><a href="#downloads" data-platform-note>All platforms &amp; install options</a></p>
+          <p class="download-note"><a href="#downloads" data-platform-note data-umami-event="download_click" data-umami-event-location="hero">All platforms &amp; install options</a></p>
 
           <p class="trust-line">
             <span>Open source</span>
@@ -120,7 +120,7 @@
             <span>Cloud is optional</span>
           </p>
 
-          <p class="benchmark-teaser"><a href="#longmemeval">94.8% on LongMemEval-S <span>See how it compares &darr;</span></a></p>
+          <p class="benchmark-teaser"><a href="#longmemeval" data-umami-event="docs_click" data-umami-event-location="hero">94.8% on LongMemEval-S <span>See how it compares &darr;</span></a></p>
 
         </div>
 
@@ -293,7 +293,7 @@
               <li>No account required</li>
             </ul>
             <p class="tier-upsell">Want memory on every device? <strong>Pro is $9/mo.</strong></p>
-            <a class="button secondary" href="https://app.recallmemory.dev/register">Start free</a>
+            <a class="button secondary" href="https://app.recallmemory.dev/register" data-umami-event="signup_click" data-umami-event-location="pricing">Start free</a>
           </article>
 
           <article class="tier tier-featured">
@@ -307,7 +307,7 @@
               <li>Works with web, remote, and CI agents</li>
               <li>Complete change history</li>
             </ul>
-            <a class="button primary" href="https://app.recallmemory.dev/register">Start a team</a>
+            <a class="button primary" href="https://app.recallmemory.dev/register" data-umami-event="signup_click" data-umami-event-location="pricing">Start a team</a>
           </article>
 
           <article class="tier">
@@ -320,7 +320,7 @@
               <li>Data residency and network controls</li>
               <li>Self-hosting option and SLA</li>
             </ul>
-            <a class="button secondary" href="mailto:edi.hasaj@applifyer.com?subject=Recall%20Cloud%20Enterprise">Contact us</a>
+            <a class="button secondary" href="mailto:edi.hasaj@applifyer.com?subject=Recall%20Cloud%20Enterprise" data-umami-event="cta_click" data-umami-event-location="pricing">Contact us</a>
           </article>
         </div>
       </section>
@@ -343,15 +343,15 @@
             and return to your work with your memories in place.
           </p>
           <div class="downloads" id="downloads" aria-label="Direct downloads">
-            <a class="button primary" href="https://github.com/edihasaj/recall/releases/latest/download/Recall.app.zip">Download for macOS · ZIP</a>
+            <a class="button primary" href="https://github.com/edihasaj/recall/releases/latest/download/Recall.app.zip" data-umami-event="download_click" data-umami-event-location="install">Download for macOS · ZIP</a>
             <p>Unzip, move Recall.app to Applications, then open it and click <strong>Install + Start</strong>.</p>
             <div class="download-options" id="windows-downloads">
-              <a class="button secondary" href="https://github.com/edihasaj/recall/releases/latest/download/recall-tray-amd64.exe">Windows x64 · EXE</a>
-              <a class="button secondary" href="https://github.com/edihasaj/recall/releases/latest/download/recall-tray-arm64.exe">Windows ARM64 · EXE</a>
+              <a class="button secondary" href="https://github.com/edihasaj/recall/releases/latest/download/recall-tray-amd64.exe" data-umami-event="download_click" data-umami-event-location="install">Windows x64 · EXE</a>
+              <a class="button secondary" href="https://github.com/edihasaj/recall/releases/latest/download/recall-tray-arm64.exe" data-umami-event="download_click" data-umami-event-location="install">Windows ARM64 · EXE</a>
             </div>
             <p>The Windows EXEs are tray apps. They need Node.js 22+ and the Recall CLI installed.
               For a first install, install Node.js 22+, then use the PowerShell command below, or
-              <a href="https://github.com/edihasaj/recall/releases/latest/download/Recall-Install.ps1">download the PowerShell installer</a>.</p>
+              <a href="https://github.com/edihasaj/recall/releases/latest/download/Recall-Install.ps1" data-umami-event="download_click" data-umami-event-location="install">download the PowerShell installer</a>.</p>
           </div>
         </div>
         <div class="command-stack" data-reveal="13">
@@ -383,15 +383,15 @@ npm test</code></pre>
       </section>
 
       <section class="links-band" aria-label="Project links">
-        <a href="https://github.com/edihasaj/recall/releases/latest" data-reveal="14">
+        <a href="https://github.com/edihasaj/recall/releases/latest" data-reveal="14" data-umami-event="download_click" data-umami-event-location="footer">
           <span>GitHub Releases</span>
           <strong>Download the app</strong>
         </a>
-        <a href="https://github.com/edihasaj/recall/blob/main/docs/RELEASING.md" data-reveal="15">
+        <a href="https://github.com/edihasaj/recall/blob/main/docs/RELEASING.md" data-reveal="15" data-umami-event="docs_click" data-umami-event-location="footer">
           <span>Maintainers</span>
           <strong>Release checklist</strong>
         </a>
-        <a href="https://github.com/edihasaj/recall/blob/main/CONTRIBUTING.md" data-reveal="16">
+        <a href="https://github.com/edihasaj/recall/blob/main/CONTRIBUTING.md" data-reveal="16" data-umami-event="cta_click" data-umami-event-location="footer">
           <span>Contributors</span>
           <strong>Open a PR</strong>
         </a>

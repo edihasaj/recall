@@ -1,5 +1,6 @@
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { tmpdir } from "node:os";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { evaluateCase, runEvaluation, parseArgs, type Options } from "../benchmark/longmemeval-qa.js";
 import { createModelCall, sha256, type Call, type Case, type ModelCall } from "../benchmark/longmemeval-qa-support.js";
@@ -37,7 +38,7 @@ const evalOptions = { retrieval: "cached" as const, topK: 20, contextChars: 180_
 const call = (text: string): Call => ({ text, error: null, attempts: 1, elapsed_ms: 1, model: "stub", usage: null, prompt_sha256: "stub" });
 
 function files(ranking: Record<string, unknown> = { retrieved_session_occurrences: occurrences }) {
-  const dir = mkdtempSync("/tmp/recall-lme-statement-qa-");
+  const dir = mkdtempSync(join(tmpdir(), "recall-lme-statement-qa-"));
   const input = join(dir, "input.json"), rankings = join(dir, "rankings.json"), raw = join(dir, "raw.json"), sourceTurns = join(dir, "turns.json");
   const rawBytes = Buffer.from(JSON.stringify([{
     question_id: item.question_id, question_type: item.question_type, question, answer: "REFERENCE_SENTINEL",
@@ -300,7 +301,7 @@ describe("LongMemEval statement QA", () => {
     await runEvaluation(options);
     expect(readFileSync(options.input, "utf8")).toBe(before);
 
-    const keyFile = join(mkdtempSync("/tmp/recall-lme-statement-key-"), "key");
+    const keyFile = join(mkdtempSync(join(tmpdir(), "recall-lme-statement-key-")), "key");
     writeFileSync(keyFile, "test-token\n");
     vi.stubEnv("DGX_BASE_URL", "http://127.0.0.1:9/v1");
     vi.stubEnv("DGX_KEY_FILE", keyFile);

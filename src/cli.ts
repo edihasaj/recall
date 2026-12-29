@@ -18,6 +18,7 @@ import { registerActivityCommands } from "./cli/activity.js";
 import { registerServiceCommands } from "./cli/service.js";
 import { registerGraphCommands } from "./cli/graph.js";
 import { registerMaintenanceCommands } from "./cli/maintenance.js";
+import { registerExplainCommands } from "./cli/explain.js";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { realpathSync } from "node:fs";
@@ -47,6 +48,7 @@ registerActivityCommands(program);
 registerServiceCommands(program);
 registerGraphCommands(program);
 registerMaintenanceCommands(program);
+registerExplainCommands(program);
 
 export { program };
 

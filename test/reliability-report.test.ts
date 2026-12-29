@@ -68,7 +68,7 @@ describe("reliability report", () => {
       session_id: "session-1",
       agent: "codex",
       repo: "fixture/reliability",
-    }, { db });
+    }, { db, session_list: "off" });
     expect(start.injection?.memories_included).toHaveLength(1);
 
     await handleAssistantCompletionHook({

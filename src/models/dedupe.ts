@@ -15,11 +15,10 @@ export function compactDedupeKey(
 }
 
 export function normalizeDedupeText(text: string): string {
-  return text
-    .toLowerCase()
-    .replace(/\s+/g, " ")
-    .replace(/[\s.;:,!?`]+$/g, "")
-    .trim();
+  const plain = text.toLowerCase().replace(/\s+/g, " ").trim();
+  let end = plain.length;
+  while (end > 0 && " .;:,!?`".includes(plain[end - 1]!)) end -= 1;
+  return plain.slice(0, end);
 }
 
 export function memoryDedupeKey(input: {
@@ -106,7 +105,9 @@ export function stripVolatileFields(value: unknown): unknown {
 
   const out: Record<string, unknown> = {};
   for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
-    if (/_at$/u.test(key) || key === "timestamp") continue;
+    // A correction delivered twice is one event, although the second delivery
+    // ends as "repeated" and the first as "stored".
+    if (/_at$/u.test(key) || key === "timestamp" || key === "reason_code") continue;
     if (entry === undefined) continue;
     defineOwn(out, key, stripVolatileFields(entry));
   }

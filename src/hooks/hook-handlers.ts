@@ -1,16 +1,19 @@
 import { initDb } from "../db/client.js";
 import type { RecentToolCall } from "../agents/types.js";
 import { createActivityEvent } from "../models/activity.js";
-import { detectCorrections } from "../capture/correction.js";
+import { detectCorrections, processCorrection } from "../capture/correction.js";
 import { isGeneratedCaptureContext } from "../capture/provenance.js";
-import { agentAuthoredEnvelope, isAgentAuthoredPrompt, userAuthoredPortion } from "../capture/agent-authored.js";
+import { agentAuthoredEnvelope, carriesUserMessage, isAgentAuthoredPrompt, userAuthoredPortion } from "../capture/agent-authored.js";
+import { skipReason, type CaptureReason } from "../capture/outcome.js";
+import { forOwnModel } from "../capture/own-capture.js";
 import { captureCorrectionFallback } from "../mcp/fallback.js";
 import {
   detectAndRecordRetrievalMissesSemantic,
   recordCompletionUseValueEventsSemantic,
 } from "../models/memory-value.js";
 import { isShellTool, learnFromToolOutcome } from "../feedback/tool-outcomes.js";
-import { redactSensitiveText } from "../security/redaction.js";
+import { withoutNamed } from "../security/named-secrets.js";
+import { redactSensitiveText, redactTypedMessage } from "../security/redaction.js";
 import {
   MAX_ASSISTANT_COMPLETION_LENGTH,
   MAX_PREV_ASSISTANT_LENGTH,
@@ -19,6 +22,7 @@ import {
   type AssistantCompletionHookInput,
   type HookResult,
   type HookRuntimeOptions,
+  type InjectionSurface,
   type PromptHookInput,
   type ToolHookInput,
 } from "./hook-types.js";
@@ -35,38 +39,87 @@ import {
 import {
   collectInjectionSurface,
   recordInjectionEmission,
+  sessionListEnabled,
 } from "./session-hooks.js";
+import { SESSION_LIST_REMINDER } from "../compiler/session-list.js";
+import { sessionListParts } from "../models/session-list-delivery.js";
 import {
   resolvePendingInjectionOutcomesOnPrompt,
   resolvePendingInjectionOutcomesOnTool,
 } from "./hook-outcomes.js";
 
 export async function handlePromptHook(
-  input: PromptHookInput,
+  given: PromptHookInput,
   opts: HookRuntimeOptions = {},
 ): Promise<HookResult> {
   const db = opts.db ?? initDb();
-  const telemetrySessionId = input.session_id?.trim() || "hook";
+  const telemetrySessionId = given.session_id?.trim() || "hook";
+  const input = withoutNamed(telemetrySessionId, given, "text", "prev_assistant_turn", "recent_tool_calls");
   return withHookTelemetry(db, "prompt_submitted", input.agent ?? "hook", {
     session_id: telemetrySessionId,
     payload: {
       repo: input.repo ?? null,
       repo_path: input.repo_path ?? null,
       path: input.path ?? null,
-      text: truncateText(redactSensitiveText(input.text), MAX_PROMPT_TEXT_LENGTH),
+      // It goes into a key, and nobody may find out a lone number from that.
+      text: truncateText(redactTypedMessage(input.text), MAX_PROMPT_TEXT_LENGTH),
     },
   }, async () => {
     const rawText = requireNonEmpty(input.text, "text");
-    const text = truncateText(
-      redactSensitiveText(rawText),
-      MAX_PROMPT_TEXT_LENGTH,
-    );
+    const redacted = redactTypedMessage(rawText);
+    const text = truncateText(redacted, MAX_PROMPT_TEXT_LENGTH);
     const sessionId = input.session_id?.trim() || "hook";
     const repo = resolveRepo(input.repo, input.repo_path);
     const source = resolveHookSource(opts.source, input.agent);
     const recentToolCalls = normalizeRecentToolCalls(
       input.recent_tool_calls ?? loadRecentToolCalls(db, sessionId),
     );
+
+    const generated = isGeneratedCaptureContext(text);
+    // Classify the original prompt: redacting a secret-like word in a report's
+    // title can remove the status bracket that identifies the report.
+    const envelope = agentAuthoredEnvelope(truncateText(rawText, MAX_PROMPT_TEXT_LENGTH))
+      ?? agentAuthoredEnvelope(text);
+    // What T3 puts in front of a message is not the user's. The message behind it is.
+    const hasPreface = carriesUserMessage(envelope);
+    const portion = hasPreface ? userAuthoredPortion(rawText) : null;
+    const wholeMessage = hasPreface ? portion && redactTypedMessage(portion) : redacted;
+    const captureText = wholeMessage && truncateText(wholeMessage, MAX_PROMPT_TEXT_LENGTH);
+    // Classify unconditionally, then select. The classifiers are plain text
+    // predicates, so there is nothing to guard behind the null check.
+    const captureProbe = captureText ?? "";
+    const captureIsAgentWritten = isAgentAuthoredPrompt(captureProbe);
+    const captureIsGenerated = isGeneratedCaptureContext(captureProbe);
+    const promptIsAgentWritten = envelope !== null && !hasPreface;
+    const safeCaptureText = captureText === null || promptIsAgentWritten || captureIsAgentWritten || captureIsGenerated
+      ? null
+      : captureText;
+    const userAuthored = input.automated !== true && !generated && safeCaptureText !== null;
+    const correctionMatches = userAuthored && safeCaptureText ? detectCorrections(safeCaptureText) : [];
+    const surroundings = {
+      repo: repo ?? undefined,
+      path: input.path,
+      agent: input.agent,
+      typed: input.typed === true,
+      prev_assistant_turn: truncateOptionalText(
+        input.prev_assistant_turn ? redactSensitiveText(input.prev_assistant_turn) : undefined,
+        MAX_PREV_ASSISTANT_LENGTH,
+      ),
+      recent_tool_calls: recentToolCalls,
+    };
+    const forModel = userAuthored && wholeMessage ? forOwnModel(wholeMessage) : null;
+    // A message without a match is no correction, so this event says what became of it.
+    const handedOver = forModel && correctionMatches.length === 0
+      ? await processCorrection(db, forModel, { sessionId, ...surroundings })
+      : null;
+    // A prompt with a match is passed on, and its correction event says how that ended.
+    const captureSkipped: CaptureReason | null = correctionMatches.length > 0 || handedOver?.pendingTaskId
+      ? null
+      : input.automated === true
+        ? "automated"
+        : promptIsAgentWritten || captureIsAgentWritten
+          ? "agent_authored"
+          : safeCaptureText === null || generated ? "not_user_text" : skipReason(safeCaptureText);
 
     createActivityEvent(db, {
       session_id: sessionId,
@@ -81,38 +134,18 @@ export async function handlePromptHook(
         ...(input.automated === true ? { automated: true } : {}),
       },
       result: {
-        text,
-        prev_assistant_turn: truncateOptionalText(
-          input.prev_assistant_turn ? redactSensitiveText(input.prev_assistant_turn) : undefined,
-          MAX_PREV_ASSISTANT_LENGTH,
-        ),
+        // No more than the own model has seen, so that no secret stays in a part that nobody looked at.
+        text: forModel ?? text,
+        prev_assistant_turn: surroundings.prev_assistant_turn,
         recent_tool_calls: recentToolCalls,
         submitted_at: new Date().toISOString(),
+        ...(captureSkipped ? { capture_skipped: captureSkipped } : {}),
+        ...(handedOver?.pendingTaskId
+          ? { reason_code: handedOver.reason_code, pending_task_id: handedOver.pendingTaskId }
+          : {}),
       },
     });
 
-    const generated = isGeneratedCaptureContext(text);
-    // Classify the original prompt: redacting a secret-like word in a report's
-    // title can remove the status bracket that identifies the report.
-    const envelope = agentAuthoredEnvelope(truncateText(rawText, MAX_PROMPT_TEXT_LENGTH))
-      ?? agentAuthoredEnvelope(text);
-    const handoffPortion = envelope === "t3_context_handoff" ? userAuthoredPortion(rawText) : null;
-    const captureCandidate = envelope === "t3_context_handoff" ? handoffPortion : text;
-    const captureText = captureCandidate === null
-      ? null
-      : envelope === "t3_context_handoff"
-        ? truncateText(redactSensitiveText(captureCandidate), MAX_PROMPT_TEXT_LENGTH)
-        : captureCandidate;
-    // Classify unconditionally, then select. The classifiers are plain text
-    // predicates, so there is nothing to guard behind the null check.
-    const captureProbe = captureText ?? "";
-    const captureIsAgentWritten = isAgentAuthoredPrompt(captureProbe);
-    const captureIsGenerated = isGeneratedCaptureContext(captureProbe);
-    const promptIsAgentWritten = envelope !== null && envelope !== "t3_context_handoff";
-    const safeCaptureText = captureText === null || promptIsAgentWritten || captureIsAgentWritten || captureIsGenerated
-      ? null
-      : captureText;
-    const userAuthored = input.automated !== true && !generated && safeCaptureText !== null;
     if (userAuthored && safeCaptureText) await resolvePendingInjectionOutcomesOnPrompt(
       db,
       sessionId,
@@ -121,7 +154,6 @@ export async function handlePromptHook(
       recentToolCalls,
     );
 
-    const correctionMatches = userAuthored && safeCaptureText ? detectCorrections(safeCaptureText) : [];
     if (userAuthored && safeCaptureText && correctionMatches.length > 0) {
       await detectAndRecordRetrievalMissesSemantic(db, {
         correction_texts: correctionMatches.map((match) => match.text),
@@ -131,18 +163,11 @@ export async function handlePromptHook(
         path: input.path,
         source,
       });
-      await captureCorrectionFallback(db, {
-        text: safeCaptureText,
-        repo: repo ?? undefined,
-        path: input.path,
-        session_id: sessionId,
-        agent: input.agent,
-        prev_assistant_turn: truncateOptionalText(
-          input.prev_assistant_turn ? redactSensitiveText(input.prev_assistant_turn) : undefined,
-          MAX_PREV_ASSISTANT_LENGTH,
-        ),
-        recent_tool_calls: recentToolCalls,
-      }, source);
+      await captureCorrectionFallback(
+        db,
+        { text: forModel ?? safeCaptureText, session_id: sessionId, ...surroundings },
+        source,
+      );
     }
 
     // UserPromptSubmit performs per-prompt relevance injection by default.
@@ -169,23 +194,41 @@ export async function handlePromptHook(
       });
     }
 
+    // The list at the start of a session is soon forgotten. One line brings an agent back to it.
+    const remind = promptInjectionEnabled && !generated && sessionListEnabled()
+      && sessionListParts(db, sessionId).length > 0;
+    const promptInjection = remind ? withReminder(injection) : injection;
+
     return {
       event: "prompt_submitted",
       session_id: sessionId,
       repo,
       recent_tool_calls: recentToolCalls,
       transport: "direct",
-      ...(injection ? { injection } : {}),
+      ...(promptInjection ? { injection: promptInjection } : {}),
     };
   });
 }
 
+/** The reminder behind the matches of a message, or alone. */
+function withReminder(matches: InjectionSurface | undefined): InjectionSurface {
+  if (matches) return { ...matches, text: `${matches.text}\n\n${SESSION_LIST_REMINDER}` };
+  return {
+    text: SESSION_LIST_REMINDER,
+    memories_included: [],
+    history_included: [],
+    token_estimate: Math.ceil(SESSION_LIST_REMINDER.length / 4),
+    as_it_is: true,
+  };
+}
+
 export async function handleToolHook(
-  input: ToolHookInput,
+  given: ToolHookInput,
   opts: HookRuntimeOptions = {},
 ): Promise<HookResult> {
   const db = opts.db ?? initDb();
-  const telemetrySessionId = input.session_id?.trim() || "hook";
+  const telemetrySessionId = given.session_id?.trim() || "hook";
+  const input = withoutNamed(telemetrySessionId, given, "input_summary", "error");
   return withHookTelemetry(db, "tool_invoked", input.agent ?? "hook", {
     session_id: telemetrySessionId,
     payload: {
@@ -265,11 +308,12 @@ export async function handleToolHook(
 }
 
 export async function handleAssistantCompletionHook(
-  input: AssistantCompletionHookInput,
+  given: AssistantCompletionHookInput,
   opts: HookRuntimeOptions = {},
 ): Promise<HookResult> {
   const db = opts.db ?? initDb();
-  const telemetrySessionId = input.session_id?.trim() || "hook";
+  const telemetrySessionId = given.session_id?.trim() || "hook";
+  const input = withoutNamed(telemetrySessionId, given, "text");
   return withHookTelemetry(db, "assistant_completed", input.agent ?? "hook", {
     session_id: telemetrySessionId,
     payload: {

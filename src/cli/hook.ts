@@ -3,6 +3,8 @@ export type {
   ToolHookInput,
   AssistantCompletionHookInput,
   SessionStartHookInput,
+  SessionListHookInput,
+  SessionListResult,
   SessionEndHookInput,
   HookRuntimeOptions,
   HookExecutionOptions,
@@ -17,6 +19,7 @@ export {
   executeToolHook,
   executeAssistantCompletionHook,
   executeSessionStartHook,
+  executeSessionListHook,
   executeSessionEndHook,
   hookDaemonTimeoutMs,
 } from "../hooks/hook-client.js";
@@ -29,10 +32,12 @@ export {
 
 export {
   handleSessionStartHook,
+  handleSessionListHook,
   handleSessionEndHook,
   formatPendingConfirmationsContext,
   formatMaintenanceBacklogContext,
   formatInjectionContext,
+  formatSessionStartContext,
 } from "../hooks/session-hooks.js";
 
 export {
@@ -41,10 +46,12 @@ export {
   readClaudeCodePromptInputFromStdin,
   readClaudeCodeToolInputFromStdin,
   readClaudeCodeSessionStartInputFromStdin,
+  readClaudeCodeSessionListInputFromStdin,
   readClaudeCodeSessionEndInputFromStdin,
   readCodexPromptInputFromStdin,
   readCodexToolInputFromStdin,
   readCodexSessionStartInputFromStdin,
+  readCodexSessionListInputFromStdin,
   readCodexSessionEndInputFromStdin,
   dispatchCodexNotify,
 } from "../hooks/hook-input.js";

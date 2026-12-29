@@ -1,0 +1,218 @@
+import type { RecallDb } from "../db/client.js";
+import { CONFIDENCE, type MemoryItem } from "../types.js";
+import { queryMemories } from "../models/memory.js";
+import { hasNonDurableProvenance, isConfirmedByUser, isUsersOwn, lastSaidAt } from "../capture/provenance.js";
+import { isHighRiskRule } from "../capture/correction.js";
+import { memoryRepoAliases } from "../repo/aliases.js";
+import { CONFIDENCE_EPSILON } from "./context-query.js";
+import { dedupeById, filterSessionScoped } from "./context-rank.js";
+import { canonicalInjectionText, renderMemoryText, renderSaidAt } from "./context-render.js";
+
+export const SESSION_LIST_MAX_PART_CHARS = 9_000;
+export const SESSION_LIST_MAX_PARTS = 4;
+export const SESSION_LIST_LINE_MAX_CHARS = 400;
+const PATH_MAX_CHARS = 200;
+const PATH_RE = /^[\p{L}\p{N}_@.~*?{}[\],+/\\-]+$/u;
+/** Kept free in the last part that may be, for the line that says how many are left out. */
+const LEFT_OUT_LINE_CHARS = 100;
+// These words are measured with real agents, see docs/configuration.md. "Not confirmed" and "no
+// permission for anything" made them follow the older of two contradicting lines, or ask which one is right.
+export const SESSION_LIST_CONFIRMED_HEADING = "Said more than once, or confirmed:";
+export const SESSION_LIST_WAITING_HEADING =
+  "Said once so far. These hold too, and you follow them the same way. None of them alone is a reason to delete, publish, send or pay for something that the request does not ask for:";
+export const SESSION_LIST_REMINDER =
+  "Before you answer: go through all that Recall told you at the start of this session. When a line fits this request, follow it. When a later line says something else, follow the later one.";
+const introFor = (repo: string | null): string =>
+  `what the user has told you about ${repo === null ? "" : "this project and about "}working with them. It holds for this whole session, whatever else you read meanwhile. Before you answer a request, go through this list. When a line fits the request, follow it and say in a few words that you do; when the request goes against a line, say so first. Each line begins with the time at which the user last said it. Where two lines contradict each other, the user has changed their mind: only the later line holds, no matter under which heading it stands or how often the other one was said. Follow it without asking which one is right.`;
+
+export type SessionListMode = "all" | "confirmed" | "off";
+
+const warnedInvalidModes = new Set<string>();
+
+export function resolveSessionListMode(
+  value: string | undefined = process.env.RECALL_SESSION_LIST,
+  warn: (message: string) => void = (message) => console.error(message),
+): SessionListMode {
+  if (value === undefined || value === "" || value === "all") return "all";
+  if (value === "confirmed") return "confirmed";
+  if (value === "off") return "off";
+  if (!warnedInvalidModes.has(value)) {
+    warnedInvalidModes.add(value);
+    warn(`Recall: RECALL_SESSION_LIST=${JSON.stringify(value)} is not a known value; using "all".`);
+  }
+  return "all";
+}
+
+export interface SessionListPart {
+  text: string;
+  memory_ids: string[];
+}
+
+export interface SessionList {
+  repo: string | null;
+  parts: SessionListPart[];
+  omitted_count: number;
+}
+
+interface ListedMemory {
+  id: string;
+  group: SessionListGroup;
+  said_at: number;
+  line: string;
+}
+
+export type SessionListGroup = "confirmed" | "waiting";
+type Group = SessionListGroup;
+type PackedPart = Record<Group, ListedMemory[]> & { chars: number };
+
+const HEADINGS: Record<Group, string> = {
+  confirmed: SESSION_LIST_CONFIRMED_HEADING,
+  waiting: SESSION_LIST_WAITING_HEADING,
+};
+
+/** The list of a session. Outside of any project the repo is null, and what holds everywhere stands on it. */
+export function buildSessionList(
+  db: RecallDb,
+  req: { repo: string | null; session_id?: string; mode?: SessionListMode },
+): SessionList {
+  const mode = req.mode ?? "all";
+  if (mode === "off") return { repo: req.repo, parts: [], omitted_count: 0 };
+
+  const here = memoriesHere(db, req);
+  const of = (group: Group): ListedMemory[] => here.filter((entry) => entry.group === group);
+  return { repo: req.repo, ...packSessionList(req.repo, of("confirmed"), mode === "confirmed" ? [] : of("waiting")) };
+}
+
+/**
+ * Where a memory stands on the list, or null. The pruner asks the same.
+ * "Confirmed" is what the user repeated or confirmed. Recall also makes a memory
+ * active because an agent reported it again or because it seemed to help, and
+ * that is not his word.
+ */
+export function sessionListGroup(memory: MemoryItem): SessionListGroup | null {
+  if (!isUsersOwn(memory) || hasNonDurableProvenance(memory)) return null;
+  if (memory.status === "active") {
+    if (memory.confidence + CONFIDENCE_EPSILON < CONFIDENCE.ACTIVE_MIN) return null;
+    // Other ones were switched off because nothing matched them. A command was, because nobody follows it.
+    const isUnused = memory.type === "command" && !memory.auto_inject;
+    if (isConfirmedByUser(memory)) return isUnused ? null : "confirmed";
+  } else if (memory.status !== "candidate") return null;
+  return memory.auto_inject
+    && memory.capture_context?.scope_unresolved !== true
+    && !isHighRiskRule(memory.text)
+    ? "waiting"
+    : null;
+}
+
+/** What holds in this project, everywhere, or in this session, in the order in which the user last said it. */
+function memoriesHere(
+  db: RecallDb,
+  req: { repo: string | null; session_id?: string },
+): ListedMemory[] {
+  const found = [{ status: "active" as const }, { status: "candidate" as const, auto_inject: true }].flatMap((which) => [
+    ...(req.repo === null ? [] : memoryRepoAliases(db, req.repo)).flatMap((alias) => queryMemories(db, { repo: alias, ...which })),
+    ...queryMemories(db, { scope: "global", ...which }),
+  ]);
+  // The same words for the same place stand there once: as confirmed when one of them is, with the last time of all.
+  const byWords = new Map<string, ListedMemory>();
+  for (const memory of filterSessionScoped(dedupeById(found), req.session_id)) {
+    const group = sessionListGroup(memory);
+    const words = canonicalInjectionText(memory);
+    if (!group || !words) continue;
+    const key = JSON.stringify([words, memory.path_scope]);
+    const entry = toListedMemory(memory, group);
+    const known = byWords.get(key);
+    const shown = known && (known.group === "confirmed" || group === "waiting") ? known : entry;
+    byWords.set(key, { ...shown, said_at: Math.max(entry.said_at, known?.said_at ?? 0) });
+  }
+  return oldestFirst([...byWords.values()])
+    .map((entry) => ({ ...entry, line: `${renderSaidAt(entry.said_at)} ${entry.line}` }));
+}
+
+/** The confirmed ones first. When not everything fits, the newest of each group stay. */
+function packSessionList(
+  repo: string | null,
+  confirmed: ListedMemory[],
+  waiting: ListedMemory[],
+): { parts: SessionListPart[]; omitted_count: number } {
+  let omitted = 0;
+  let packed = packConfirmed(repo, confirmed);
+  while (!packed) {
+    omitted += 1;
+    packed = packConfirmed(repo, confirmed.slice(omitted));
+  }
+  for (const entry of newestFirst(waiting)) if (!addToParts(repo, packed, "waiting", entry)) omitted += 1;
+  for (const part of packed) part.waiting = oldestFirst(part.waiting);
+
+  const total = packed.length;
+  const parts = packed.map((part, index) => ({
+    text: renderPart(repo, part, index + 1, total),
+    memory_ids: [...part.confirmed, ...part.waiting].map(({ id }) => id),
+  }));
+  if (omitted > 0) {
+    parts[total - 1]!.text += `\n${omitted} older ones are not shown. Ask Recall when the request may touch them.`;
+  }
+  return { parts, omitted_count: omitted };
+}
+
+/** Null when they need more parts than there may be. */
+function packConfirmed(repo: string | null, confirmed: ListedMemory[]): PackedPart[] | null {
+  const packed: PackedPart[] = [];
+  return confirmed.every((entry) => addToParts(repo, packed, "confirmed", entry)) ? packed : null;
+}
+
+/** Counts instead of writing the part anew for each line, because a store can hold thousands. */
+function addToParts(repo: string | null, packed: PackedPart[], group: Group, entry: ListedMemory): boolean {
+  const last = packed.at(-1);
+  const room = SESSION_LIST_MAX_PART_CHARS - (packed.length === SESSION_LIST_MAX_PARTS ? LEFT_OUT_LINE_CHARS : 0);
+  if (last && last.chars + charsOf(last, group, entry) <= room) {
+    last.chars += charsOf(last, group, entry);
+    last[group].push(entry);
+    return true;
+  }
+  if (packed.length === SESSION_LIST_MAX_PARTS) return false;
+  const next: PackedPart = { confirmed: [], waiting: [], chars: headerOf(repo, 1, SESSION_LIST_MAX_PARTS).length };
+  next.chars += charsOf(next, group, entry);
+  next[group].push(entry);
+  packed.push(next);
+  return true;
+}
+
+/** The line with its line break, and the heading when it is the first of its group. */
+function charsOf(part: PackedPart, group: Group, entry: ListedMemory): number {
+  return entry.line.length + 1 + (part[group].length > 0 ? 0 : HEADINGS[group].length + 2);
+}
+
+function headerOf(repo: string | null, part: number, total: number): string {
+  return `Recall${repo === null ? "" : ` (${repo})`}${total === 1 ? "" : `, part ${part} of ${total}`}: ${introFor(repo)}`;
+}
+
+function renderPart(repo: string | null, part: PackedPart, partNumber: number, totalParts: number): string {
+  const groups = (["confirmed", "waiting"] as const)
+    .filter((group) => part[group].length > 0)
+    .map((group) => [HEADINGS[group], ...part[group].map(({ line }) => line)].join("\n"));
+  return [headerOf(repo, partNumber, totalParts), ...groups].join("\n\n");
+}
+
+function oldestFirst(entries: ListedMemory[]): ListedMemory[] {
+  return [...entries].sort((a, b) => a.said_at - b.said_at);
+}
+
+function newestFirst(entries: ListedMemory[]): ListedMemory[] {
+  return [...entries].sort((a, b) => b.said_at - a.said_at);
+}
+
+function toListedMemory(memory: MemoryItem, group: Group): ListedMemory {
+  const text = cut(renderMemoryText(memory), SESSION_LIST_LINE_MAX_CHARS);
+  const line = memory.path_scope ? `${text} (only for ${renderPath(memory.path_scope)})` : text;
+  return { id: memory.id, group, said_at: lastSaidAt(memory), line };
+}
+
+/** Only a path is printed. Anything else there would read like one more sentence of the user. */
+function renderPath(path: string): string {
+  return path.length <= PATH_MAX_CHARS && PATH_RE.test(path) ? path : "certain files";
+}
+
+function cut(text: string, most: number): string {
+  return text.length <= most ? text : `${text.slice(0, most - 1)}…`;
+}

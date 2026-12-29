@@ -7,19 +7,21 @@ import {
   executeAssistantCompletionHook,
   executePromptHook,
   executeSessionEndHook,
+  executeSessionListHook,
   executeSessionStartHook,
   executeToolHook,
   formatInjectionContext,
-  formatMaintenanceBacklogContext,
-  formatPendingConfirmationsContext,
+  formatSessionStartContext,
   parseInteger,
   parseRecentToolCallsOption,
   readClaudeCodePromptInputFromStdin,
   readClaudeCodeSessionEndInputFromStdin,
+  readClaudeCodeSessionListInputFromStdin,
   readClaudeCodeSessionStartInputFromStdin,
   readClaudeCodeToolInputFromStdin,
   readCodexPromptInputFromStdin,
   readCodexSessionEndInputFromStdin,
+  readCodexSessionListInputFromStdin,
   readCodexSessionStartInputFromStdin,
   readCodexToolInputFromStdin,
 } from "./hook.js";
@@ -219,23 +221,54 @@ export function registerHookCommands(program: Command): void {
             };
       const result = await executeSessionStartHook(input);
       if (stdinAgent) {
-        const parts: string[] = [];
-        if (result.injection) parts.push(formatInjectionContext(result.injection));
-        if (result.maintenance_backlog) {
-          parts.push(formatMaintenanceBacklogContext(result.maintenance_backlog));
-        }
-        if (result.pending_confirmations) {
-          parts.push(formatPendingConfirmationsContext(result.pending_confirmations));
-        }
-        if (parts.length > 0) {
+        const text = formatSessionStartContext(result);
+        if (text) {
           const output = {
             hookSpecificOutput: {
               hookEventName: "SessionStart",
-              additionalContext: parts.join("\n\n"),
+              additionalContext: text,
             },
           };
           process.stdout.write(`${JSON.stringify(output)}\n`);
         }
+      }
+    }));
+
+  hookCmd
+    .command("session-list")
+    .description("Give one extra part of the session-start memory list")
+    .requiredOption("--part <n>", "Part number (2, 3 or 4)")
+    .option("--session <id>", "Session ID")
+    .option("--agent <agent>", "Agent name")
+    .option("--repo <repo>", "Repository slug")
+    .option("--repo-path <path>", "Repository path")
+    .option("--path <path>", "File path context")
+    .option("--claude-code-stdin", "Read Claude Code hook JSON from stdin")
+    .option("--codex-stdin", "Read Codex hook JSON from stdin")
+    .action(safeHookAction("session-list", async (opts) => {
+      const stdinAgent = opts.claudeCodeStdin ? "claude-code" : opts.codexStdin ? "codex" : null;
+      const part = parseInteger(opts.part, "part");
+      const input = stdinAgent === "claude-code"
+        ? await readClaudeCodeSessionListInputFromStdin(part)
+        : stdinAgent === "codex"
+          ? await readCodexSessionListInputFromStdin(part)
+          : {
+              session_id: opts.session,
+              agent: opts.agent,
+              repo: opts.repo,
+              repo_path: opts.repoPath,
+              path: opts.path,
+              part,
+            };
+      const result = await executeSessionListHook(input);
+      if (stdinAgent && result.text) {
+        const output = {
+          hookSpecificOutput: {
+            hookEventName: "SessionStart",
+            additionalContext: result.text,
+          },
+        };
+        process.stdout.write(`${JSON.stringify(output)}\n`);
       }
     }));
 

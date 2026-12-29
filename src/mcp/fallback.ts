@@ -1,5 +1,7 @@
 import type { RecallDb } from "../db/client.js";
 import { processCorrection } from "../capture/correction.js";
+import type { CaptureReason } from "../capture/outcome.js";
+import { withoutSecret } from "../security/redaction.js";
 import { recordFeedback, getMemory, setMemoryNote } from "../models/memory.js";
 import { createActivityEvent } from "../models/activity.js";
 import { endSessionLifecycle } from "../session/lifecycle.js";
@@ -18,6 +20,8 @@ export interface CaptureCorrectionInput {
   recent_tool_calls?: readonly RecentToolCall[];
   /** What the correction affects, written by the capturing agent; stored as memories.note. */
   affects?: string;
+  /** Only the prompt hook knows it, never an agent that calls. */
+  typed?: boolean;
 }
 
 export interface CaptureCorrectionResult {
@@ -27,6 +31,8 @@ export interface CaptureCorrectionResult {
   pendingTaskId?: string;
   /** Captures skipped because they resembled a human-rejected memory. */
   blockedByRejectedExemplar?: number;
+  /** Why the capture ended the way it did. */
+  reason_code: CaptureReason;
 }
 
 export interface SignalOutcomeInput {
@@ -61,9 +67,10 @@ export interface SessionEndResult {
  * note in its task instead, and the extraction applies it.
  */
 function attachNote(db: RecallDb, ids: readonly string[], affects: string | undefined) {
-  if (!affects?.trim()) return;
+  const note = withoutSecret(affects ?? "");
+  if (!note?.trim()) return;
   for (const id of ids) {
-    if (!getMemory(db, id)?.note) setMemoryNote(db, id, affects);
+    if (!getMemory(db, id)?.note) setMemoryNote(db, id, note);
   }
 }
 
@@ -73,7 +80,7 @@ export async function captureCorrectionFallback(
   source: ActivitySource,
 ): Promise<CaptureCorrectionResult> {
   const sessionId = input.session_id ?? `${source}-capture`;
-  const { ids, pendingTaskId, blockedByRejectedExemplar } = await processCorrection(db, input.text, {
+  const { ids, pendingTaskId, blockedByRejectedExemplar, reason_code, unsaved_reason_codes } = await processCorrection(db, input.text, {
     sessionId,
     repo: input.repo,
     path: input.path,
@@ -82,6 +89,8 @@ export async function captureCorrectionFallback(
     recent_tool_calls: input.recent_tool_calls,
     force_semantic_capture: true,
     affects: input.affects,
+    reported_by_agent: source.startsWith("mcp"),
+    typed: input.typed === true,
   });
   attachNote(db, ids, input.affects);
 
@@ -102,6 +111,8 @@ export async function captureCorrectionFallback(
       created: ids,
       created_count: ids.length,
       pending_task_id: pendingTaskId ?? null,
+      reason_code,
+      unsaved_reason_codes,
     },
   });
 
@@ -110,6 +121,7 @@ export async function captureCorrectionFallback(
     session_id: sessionId,
     pendingTaskId,
     blockedByRejectedExemplar,
+    reason_code,
   };
 }
 
