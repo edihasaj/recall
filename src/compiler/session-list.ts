@@ -113,18 +113,17 @@ function memoriesHere(
     ...(req.repo === null ? [] : memoryRepoAliases(db, req.repo)).flatMap((alias) => queryMemories(db, { repo: alias, ...which })),
     ...queryMemories(db, { scope: "global", ...which }),
   ]);
-  const oldestCreatedFirst = filterSessionScoped(dedupeById(found), req.session_id)
-    .sort((a, b) => a.created_at.localeCompare(b.created_at));
-  // The same words stand there once: as confirmed when one of them is, with the last time of all.
+  // The same words for the same place stand there once: as confirmed when one of them is, with the last time of all.
   const byWords = new Map<string, ListedMemory>();
-  for (const memory of oldestCreatedFirst) {
+  for (const memory of filterSessionScoped(dedupeById(found), req.session_id)) {
     const group = sessionListGroup(memory);
     const words = canonicalInjectionText(memory);
     if (!group || !words) continue;
+    const key = JSON.stringify([words, memory.path_scope]);
     const entry = toListedMemory(memory, group);
-    const known = byWords.get(words);
+    const known = byWords.get(key);
     const shown = known && (known.group === "confirmed" || group === "waiting") ? known : entry;
-    byWords.set(words, { ...shown, said_at: Math.max(entry.said_at, known?.said_at ?? 0) });
+    byWords.set(key, { ...shown, said_at: Math.max(entry.said_at, known?.said_at ?? 0) });
   }
   return oldestFirst([...byWords.values()])
     .map((entry) => ({ ...entry, line: `${renderSaidAt(entry.said_at)} ${entry.line}` }));
