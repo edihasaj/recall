@@ -263,8 +263,8 @@ export function applyMergeDuplicates(
     queueMemoryEmbeddingSync(db, winner.id);
   }
   takeOver(db, winner, losers, byAgent);
-  // A session in which only an agent reported it is no second time.
-  const isConfirmed = !byAgent && isConfirmedByUser(getMemory(db, winner.id)!)
+  // A session in which only an agent reported it is no second time, and neither is what an agent's merge brought.
+  const isConfirmed = isConfirmedByUser(getMemory(db, winner.id)!)
     && confirmWhenSaidAgain(db, winner.id, getRepoQualityProfile(db, winner.repo ?? undefined).repeat_sessions_required);
 
   const after = getMemory(db, winner.id) ?? null;
