@@ -94,6 +94,19 @@ describe("redactSensitiveText", () => {
   });
 });
 
+describe("a value that stands there twice", () => {
+  it("is left alone where it is an ordinary word, a year or a part of something longer", () => {
+    expect(redactSensitiveText("The admin password is admin. Open the admin page.")).toBe("The admin password is [REDACTED]. Open the admin page.");
+    expect(redactSensitiveText("The pin is 2026. We ship in 2026.")).toBe("The pin is [REDACTED]. We ship in 2026.");
+    expect(redactSensitiveText("The wifi pass is sommer24. The room is sommer245.")).toBe("The wifi pass is [REDACTED]. The room is sommer245.");
+  });
+
+  it("does not stop a long text full of them", () => {
+    const shown = redactSensitiveText("password k7Qm2xV9pL4w ".repeat(5000));
+    expect(shown).toBe("password [REDACTED] ".repeat(5000));
+  });
+});
+
 describe("redactTypedMessage", () => {
   it.each(["Tr0ub4dor-Q8x", " sess-41de-88aa-20bc-7f3e\n", "xK9#mQ2vL!", "$&aB3$'x9Q"])("takes %j for a key that an agent asked for", (message) => {
     expect(redactTypedMessage(message)).toBe(message.replace(message.trim(), () => "[REDACTED]"));

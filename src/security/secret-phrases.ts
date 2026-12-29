@@ -49,9 +49,31 @@ const NEVER = 5;
 
 export function redactSecretPhrases(text: string): string {
   const reader = new SecretReader(text);
-  const found = passwordLikeWords(reader);
-  if (NAMES_A_SECRET.test(text)) found.push(...besideSecretWords(reader), ...besideEmails(reader));
-  return blank(text, found);
+  const beside = NAMES_A_SECRET.test(text) ? besideSecretWords(reader).concat(besideEmails(reader)) : [];
+  const found = passwordLikeWords(reader).concat(beside);
+  return blank(text, found.concat(sameAgain(text, found)));
+}
+
+/**
+ * "The wifi pass is sommer24. I typed sommer24 on the phone": the second one has no secret word beside it, but it is the
+ * same. An ordinary word or a year that happens to be a password is left alone there.
+ */
+function sameAgain(text: string, found: readonly Span[]): Span[] {
+  const values = new Set(found.map(({ start, end }) => text.slice(start, end).replace(/^["'`“„«‘]+|["'`”“»’]+$/gu, "")));
+  const lower = text.toLowerCase();
+  const again: Span[] = [];
+  for (const value of [...values].filter(isTelling).slice(0, 50)) {
+    const [where, what] = lower.length === text.length ? [lower, value.toLowerCase()] : [text, value];
+    for (let start = where.indexOf(what); start >= 0; start = where.indexOf(what, start + what.length)) {
+      const end = start + what.length;
+      if (!/[\p{L}\p{N}]/u.test(`${where[start - 1] ?? " "}${where[end] ?? " "}`)) again.push({ start, end });
+    }
+  }
+  return again;
+}
+
+function isTelling(value: string): boolean {
+  return strengthOf(value) >= 2 || /\S\s+\S/.test(value) || (isPin(value) && !/^(?:19|20)\d\d$/.test(value));
 }
 
 /** "The gate opens with …": whatever comes there is a code. */
@@ -68,9 +90,11 @@ function besideSecretWords(reader: SecretReader): Span[] {
   const { text } = reader;
   const found: Span[] = [];
   const before: string[] = [];
-  let done = 0;
+  let ahead: Span[] = [];
   for (const { 0: name, index: start } of text.matchAll(NAME)) {
-    if (start < done) continue;
+    // A secret word inside a value is a part of it. Between two values it has one of its own.
+    ahead = ahead.filter((span) => span.end > start);
+    if (ahead.some((span) => span.start <= start)) continue;
     const end = start + name.length;
     const kind = isReference(text, start, end) ? null : secretKind(name, before, () => reader.names(end));
     if (kind) {
@@ -78,10 +102,8 @@ function besideSecretWords(reader: SecretReader): Span[] {
       const spans = kind === "login" || kind === "account"
         ? pairAfter(reader, term)
         : [...valuesBefore(reader, term), ...valuesAfter(reader, term)];
-      for (const span of spans) {
-        found.push(span);
-        done = Math.max(done, span.end);
-      }
+      found.push(...spans);
+      ahead.push(...spans);
     }
     before.push(joinedForm(name));
     if (before.length > 6) before.shift();

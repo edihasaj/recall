@@ -195,3 +195,10 @@ wh_33kd92Lx0Qa	sekreti i webhookut osht wh_33kd92Lx0Qa, i perket llogarise live
 Vlora_1912!	kom vendos passwordin e ri te adminit, Vlora_1912!, mos harro me e ndrru para lansimit
 Gartenzaun-88	das wlan passwort im büro ist Gartenzaun-88, der drucker geht nur im 2.4er netz
 5503	die pin für die ec-karte ist 5503, nur jon benutzt sie
+# The same value stands there once more, or inside a sentence in quotes.
+sommer24	The wifi pass is sommer24. On the guest phone I typed sommer24 and it worked.
+Sommer24	The wifi pass is Sommer24. On the guest phone I typed sommer24, in small letters.
+sommer24	"Use the wifi password sommer24 for tests" and "Never use the wifi password sommer24 for tests" disagree about sommer24
+k7Qm2xV9pL4w	"Use the token k7Qm2xV9pL4w in staging" and "Never use the token k7Qm2xV9pL4w in staging" disagree.
+4711	The alarm code is 4711. Press 4711 twice.
+correct horse battery staple	The passphrase is correct horse battery staple. I typed correct horse battery staple twice.
