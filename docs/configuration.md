@@ -248,19 +248,25 @@ When a user prompt arrives on `UserPromptSubmit`, Recall has to decide whether a
 
 ### Path A — LLM-primary (default when a provider is configured)
 
-The hook does **not** try to extract rules with regex. Instead:
+A model judges what lasts. The patterns of path B only decide who is asked:
 
-1. Recall first quarantines known non-user hook traffic, including system and
-   compaction scaffolding plus Codex task-title, ambient-suggestion,
-   ambient-safety judge, implementation-worker, and generated GitHub workorder
-   prompts. A cheap **multi-language pre-screen** then asks
-   "is this prompt worth showing to the LLM at all?" It looks for
-   imperative/save-intent markers in en/es/fr/de/it/pt/ru/zh/ja/sq/tr (e.g.
-   `always`/`never`/`remember`, `siempre`, `toujours`, `immer`, `всегда`, `总是`,
-   `常に`, `gjithmonë`). Pure code-request prompts with no rule signal are
-   skipped — no LLM call, no cost.
-2. Prompts that pass the screen enqueue an `extract_rules_from_prompt` task (priority 14, top of queue).
-3. The hook calls `POST /dispatch/wake` on the local daemon (debounced 3 s) so the dispatcher fires within seconds instead of waiting for its scheduled tick.
+1. Recall first leaves out what no person typed: system and compaction
+   scaffolding, prompts of other programs, delegated results, Codex task-title,
+   ambient-suggestion, ambient-safety judge, implementation-worker, and generated
+   GitHub workorder prompts, and the notes T3 Code sends after a restart or a Stop.
+   When such a note or a context handoff stands in front of a message, the message
+   behind it is read.
+2. Whose model it is decides which messages it reads:
+
+   | Model | Reads |
+   |---|---|
+   | Your own (`own`) | Every message you type with at least 8 characters outside code fences, in any language, also one that asks something. A fact often stands beside a question. |
+   | Anthropic, Azure OpenAI, OpenAI | A message in which the patterns of path B find a rule, because each call costs. |
+
+   What an agent reports with `capture_correction` goes to either of them. So a fact in
+   plain words ("Drita owns the support queue now") is kept with your own model, or when
+   an agent reports it.
+3. The message becomes an `extract_rules_from_prompt` task (priority 14, top of queue), and the hook calls `POST /dispatch/wake` on the local daemon (debounced 3 s) so the dispatcher fires within seconds instead of waiting for its scheduled tick.
 4. The LLM extracts zero or more durable rules and lasting facts from the prompt, in any language, and returns one canonical English sentence for each with confidence and scope. How things are at this moment, guesses and plans that are not decided are left out. Empty list is a valid answer ("nothing worth saving here").
 5. The applier creates one candidate memory per rule with semantic dedup against existing same-repo memories. A similar memory counts as a duplicate only when the new rule restates it: if the rule endorses a host, account, path or tool that the match excludes (or the reverse), it becomes a separate candidate, and a contradiction is recorded for `recall contradictions` review. Duplicate hook deliveries for the same prompt share one extraction task, and near-identical high-risk candidates are deduped even when the LLM varies the rule type. Promotion still flows through repetition or explicit confirm — the LLM judges, never auto-activates.
 6. History snippets can supplement prompt-time memory only when they have a lexical match or clear vector relevance. Weak semantic matches are dropped so stale summaries do not steer unrelated turns.
@@ -443,7 +449,7 @@ Two optional settings handle models that think first:
 | `RECALL_OWN_LLM_BODY` | A JSON object merged into every request, for example `{"reasoning_effort":"none"}`. It wins over what Recall would send (`temperature`, `max_tokens`, `response_format`), and `null` leaves a field out: `{"temperature":null}`. It may not replace `messages`, `model` or `stream`. |
 | `RECALL_OWN_LLM_ANSWER_START` | How each answer begins, for example `<think>` followed by two line breaks, `</think>`, and two line breaks. Write line breaks as `\n` (two characters); they are turned into real line breaks. Copy this line: `RECALL_OWN_LLM_ANSWER_START='<think>\n\n</think>\n\n'`. When set, the request ends with an assistant message of that text plus `"continue_final_message": true` and `"add_generation_prompt": false`. This form is for vLLM and SGLang. |
 
-`max_tokens` is sent instead of `max_completion_tokens`, because most of these servers only know that name. `response_format` is sent only when JSON is wanted, and if the server refuses it with a 400, the same question is asked once more without it, unless `RECALL_OWN_LLM_BODY` sets it. When the `own` provider would be used, every user message goes to the model for capture, without the signal-word pre-screen. Code inside code fences does not count toward the length: a message needs at least 8 characters outside its fences. Such a message is sent whole, code included, and code without a fence is sent as well. Agent texts and non-user contexts are still excluded. What a model thought before its answer is cut off: everything up to `</think>`, also when the answer has no opening `<think>`. An answer that quotes these marks inside its JSON stays whole. When the server stops a model at its token limit (`finish_reason: "length"`), Recall uses the answer only when its JSON is complete and can be no draft: the answer or the part right behind a `</think>` begins with it, or the server returned the thoughts in a field of their own. When your message itself holds a `</think>`, only such a field is certain enough. Otherwise it asks again a day later, at most three times. Let the model think less, or raise `max_tokens` in `RECALL_OWN_LLM_BODY`.
+`max_tokens` is sent instead of `max_completion_tokens`, because most of these servers only know that name. `response_format` is sent only when JSON is wanted, and if the server refuses it with a 400, the same question is asked once more without it, unless `RECALL_OWN_LLM_BODY` sets it. When the `own` provider would be used, every message you type goes to the model for capture, whatever its wording or language. Code inside code fences does not count toward the length: a message needs at least 8 characters outside its fences. Such a message is sent whole, code included, and code without a fence is sent as well. Agent texts and non-user contexts are still excluded. What a model thought before its answer is cut off: everything up to `</think>`, also when the answer has no opening `<think>`. An answer that quotes these marks inside its JSON stays whole. When the server stops a model at its token limit (`finish_reason: "length"`), Recall uses the answer only when its JSON is complete and can be no draft: the answer or the part right behind a `</think>` begins with it, or the server returned the thoughts in a field of their own. When your message itself holds a `</think>`, only such a field is certain enough. Otherwise it asks again a day later, at most three times. Let the model think less, or raise `max_tokens` in `RECALL_OWN_LLM_BODY`.
 
 Other agents do not see these messages. `maintenance_peek`, `maintenance_claim`, and the session start line leave them out.
 
@@ -493,7 +499,7 @@ The dispatcher handles all LLM-needing task kinds: `extract_rules_from_prompt` (
 ### Cleanup env vars
 
 The deterministic cleanup loop (no LLM required) merges exact-text duplicates,
-rejects voice/typing fragments captured as user_correction candidates, rejects
+rejects clear voice/typing fragments captured as user corrections, rejects
 known benchmark/tooling artifacts, rejects generic scanner-derived package
 scripts/tooling facts (`build: ...`, `typecheck: ...`, `lint: ...`,
 `Linting/formatting: ...`), drops temp-path scoped memories, hides repos that
@@ -504,7 +510,9 @@ scope is known-invalid (`Projects`, temp paths, test fixture repos) or whose
 memory targets have already been rejected or disappeared, so stale queue work
 does not keep surfacing to agents.
 
-Fragment-rejection signals: `too_short` (<20 chars), `too_long` (>300 chars), `bare_modal`, `trailing_question`, `trailing_double_dot`, `trailing_dash`, `dangling_connector`, `filler_prefix`, `vague_speech_fragment`, `workspace_only_runtime_rule`, `benchmark_artifact_rule`, `tool_embargo_task_rule`, `e2e_verification_artifact`, `embedded_question`, `no_verb`. The list is intentionally strict — under the regex-fallback path it's the only quality gate; under the LLM-primary path the LLM is the real judge and these signals just keep obvious garbage out of the candidate pool when the LLM is unavailable.
+Fragment-rejection signals: `bare_modal`, `trailing_question`, `trailing_double_dot`, `trailing_dash`, `dangling_connector`, `filler_prefix`, `vague_speech_fragment`, `workspace_only_runtime_rule`, `benchmark_artifact_rule`, `tool_embargo_task_rule`, `e2e_verification_artifact`, `embedded_question`. Each of them shows a broken piece of speech or a tool's artifact, so the loop rejects a stored memory for it.
+
+Three more signals only say that a sentence is unusual: `too_short` (<20 chars), `too_long` (>500 chars) and `no_verb` (no verb of a short fixed list). They keep the patterns of the regex path from storing a scrap. They never throw out a memory that is already stored: "Drita owns the support queue" has no verb of that list.
 
 | Variable | Default | Effect |
 |---|---|---|

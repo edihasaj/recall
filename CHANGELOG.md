@@ -25,8 +25,8 @@
   OpenAI chat format (Ollama, LM Studio, vLLM, SGLang, llama.cpp) with
   `recall maintenance credentials set own --url http://127.0.0.1:11434/v1 --model my-model`
   or `RECALL_OWN_LLM_URL` / `RECALL_OWN_LLM_MODEL`. It is tried first, costs 0,
-  and capture sends what you type to it without the signal-word pre-screen.
-  With a server on your own computer or network, nothing leaves it. Plain `http`
+  and reads every message you type, whatever its wording or language, also one that
+  asks something. With a server on your own computer or network, nothing leaves it. Plain `http`
   is allowed only for this computer or a private network. Optional `RECALL_OWN_LLM_BODY`
   and `RECALL_OWN_LLM_ANSWER_START` settings cover models that think first.
   `recall doctor` reports whether the server answered and exits with 1 when it
@@ -38,10 +38,19 @@
   agents. A Keychain entry wins over the variables.
 - Recall also keeps lasting facts, and not only rules: who owns or decides
   something, where it runs, what depends on what, names, numbers and deadlines,
-  and what replaced what. Until now the model was asked only for rules, so "Drita
-  owns the support queue now" was dropped. How things are at the moment, guesses
-  and plans that are not decided still stay out. A fact waits for a second mention
-  or a confirmation, as a rule does.
+  and what replaced what. How things are at the moment, guesses and plans that are
+  not decided still stay out. A fact waits for a second mention or a confirmation,
+  as a rule does. This needs a model that reads the message: your own one reads all
+  of them. A paid one still gets only messages in which a few English patterns find a
+  rule, because each call costs, and whatever an agent reports. "Drita owns the support
+  queue now" is therefore kept with your own model, or when an agent reports it.
+- The daily clean-up no longer throws out a saved sentence because it is short, long,
+  or has no verb of a short fixed list. That hit most facts and many rules, such as
+  "Never put customer names in screenshots", a day after they had been saved. It also
+  no longer rejects a memory because the message it came from asked something as well.
+- The notes that T3 Code sends after a restart or a Stop, and messages of guests, are
+  no longer taken for your words. When such a note stands in front of your message,
+  only the message is read.
 - `recall explain "part of a sentence"` says what became of something you told an
   agent: saved, repeated, not saved and why, or waiting for a model. It names the
   memory and its state now, also when it was merged into another one or deleted,
