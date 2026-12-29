@@ -80,7 +80,8 @@ export async function handleSessionStartHook(
     const list = asList
       ? giveSessionListPart(db, {
           session_id: result.session_id,
-          repo: result.repo,
+          // As the hooks of the other parts see it, so that all are parts of one list.
+          repo: resolveRepo(input.repo, input.repo_path),
           part: 1,
           started_by: input.source,
           source,

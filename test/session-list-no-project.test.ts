@@ -65,6 +65,17 @@ describe("a session outside of any project", () => {
     expect(second).toMatchObject({ repo: null, part: 2, total_parts: 2, text: expect.stringMatching(/^Recall, part 2 of 2: /) });
   });
 
+  // The start of a session drops a bare name and keeps "Projects", and the other parts did it the other way round.
+  it.each([["Projects", null], ["shop", "shop"]])("gets the parts of one list when the project is called %j", async (repo, listed) => {
+    for (let i = 0; i < 90; i += 1) tell(`Rule ${i}: ${"word ".repeat(25)}`);
+    tell("Use tabs in there.", { scope: "repo", repo });
+    const heading = (part: number) => `Recall${listed ? ` (${listed})` : ""}, part ${part} of 2: `;
+    const first = await start({ repo });
+    const second = await handleSessionListHook({ session_id: "s1", agent: "claude-code", repo, part: 2 }, { db });
+    expect([first, second.text].map((text) => text!.slice(0, text!.indexOf(": ") + 2))).toEqual([heading(1), heading(2)]);
+    expect([first, second.text].join("\n").includes("Use tabs in there.")).toBe(listed !== null);
+  });
+
   it("gets none when the list is switched off", async () => {
     vi.stubEnv("RECALL_SESSION_LIST", "off");
     everywhere();
