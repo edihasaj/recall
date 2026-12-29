@@ -1,6 +1,9 @@
+import { inArray } from "drizzle-orm";
 import { isUsersOwn, lastSaidAt } from "../capture/provenance.js";
 import type { RecallDb } from "../db/client.js";
-import { cosineSimilarity, loadEmbedding } from "../embeddings/embeddings.js";
+import { memoryEmbeddings } from "../db/schema.js";
+import { deserializeEmbedding } from "../embeddings/embeddings-store.js";
+import { cosineSimilarity } from "../embeddings/embeddings.js";
 import { textMatchScore } from "../text/match.js";
 import type { EmbeddingConfig, MemoryItem } from "../types.js";
 
@@ -29,16 +32,19 @@ export function withLaterWords(
   known: readonly MemoryItem[],
   config: EmbeddingConfig | null,
 ): MemoryItem[] {
-  const own = known.filter(isUsersOwn).map((memory) => ({ memory, said_at: lastSaidAt(memory) }));
+  if (!selected.some(isUsersOwn)) return [...selected];
+  const vectors = config ? vectorsOf(db, [...selected, ...known]) : new Map<string, Float32Array>();
   const taken = new Set(selected.map(({ id }) => id));
   return selected.flatMap((memory) => {
     if (!isUsersOwn(memory)) return [memory];
     const said = lastSaidAt(memory);
-    const likenessTo = likenessOf(db, memory, config);
-    const later: LaterWord[] = own
-      .filter((other) => other.said_at > said && !taken.has(other.memory.id))
-      .map((other) => ({ ...other, likeness: likenessTo(other.memory) }))
-      .filter(({ likeness }) => likeness > 0);
+    // Whose words they are is the slow question, so it comes last.
+    const later: LaterWord[] = known
+      .filter(({ id }) => !taken.has(id))
+      .map((other) => ({ memory: other, likeness: likeness(memory, other, vectors, config) }))
+      .filter((other) => other.likeness > 0 && isUsersOwn(other.memory))
+      .map((other) => ({ ...other, said_at: lastSaidAt(other.memory) }))
+      .filter(({ said_at }) => said_at > said);
     if (later.length === 0) return [memory];
     const nearest = later.reduce((best, next) => (next.likeness > best.likeness ? next : best));
     const last = later.reduce((best, next) => (next.said_at > best.said_at ? next : best));
@@ -48,14 +54,24 @@ export function withLaterWords(
   });
 }
 
-/** How alike another line is, or 0 when it is about something else. */
-function likenessOf(db: RecallDb, memory: MemoryItem, config: EmbeddingConfig | null): (other: MemoryItem) => number {
-  const vector = config ? loadEmbedding(db, memory.id) : null;
-  return (other) => {
-    const others = config && vector ? loadEmbedding(db, other.id) : null;
-    const similarity = vector && others ? cosineSimilarity(vector, others) : 0;
-    if (config && similarity >= config.similarity_threshold) return similarity;
-    const words = textMatchScore(memory.text, other.text).score;
-    return words >= SAME_THING_WORDS ? words : 0;
-  };
+/** How alike two lines are, or 0 when they are about different things. */
+function likeness(
+  one: MemoryItem,
+  other: MemoryItem,
+  vectors: ReadonlyMap<string, Float32Array>,
+  config: EmbeddingConfig | null,
+): number {
+  const [a, b] = [vectors.get(one.id), vectors.get(other.id)];
+  if (config && a && b) {
+    const similarity = cosineSimilarity(a, b);
+    return similarity >= config.similarity_threshold ? similarity : 0;
+  }
+  const words = textMatchScore(one.text, other.text).score;
+  return words >= SAME_THING_WORDS ? words : 0;
+}
+
+function vectorsOf(db: RecallDb, all: readonly MemoryItem[]): Map<string, Float32Array> {
+  const rows = db.select({ id: memoryEmbeddings.memory_id, embedding: memoryEmbeddings.embedding })
+    .from(memoryEmbeddings).where(inArray(memoryEmbeddings.memory_id, all.map(({ id }) => id))).all();
+  return new Map(rows.flatMap(({ id, embedding }) => (embedding ? [[id, deserializeEmbedding(embedding as Buffer)]] : [])));
 }

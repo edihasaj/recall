@@ -90,6 +90,14 @@ describe("withLaterWords", () => {
     expect(withLater(wish, null)).toEqual(both);
   });
 
+  it("goes by the vectors when both have one, whatever the words", () => {
+    const wish = have(
+      say("Format the Python code with black.", [1, 2], { vector: [1, 0, 0] }),
+      say("Format the Python code with ruff.", [5], { vector: [0, 1, 0] }),
+    );
+    expect(withLater(wish)).toEqual(["Format the Python code with black."]);
+  });
+
   it("takes no agent's report for a later word of the user, and adds none to one", () => {
     const report = { evidence: [typed(9, { reported_by_agent: true })] };
     const wish = have(
