@@ -139,14 +139,14 @@ describe("tier-2 maintenance tasks — phase 3 (effect appliers)", () => {
     claimTask(db, taskId, "claude-code");
     const outcome = submitTask(db, taskId, "claude-code", {
       verdict: "rewrite",
-      cleaned_text: "Always use uv for Python dependencies, not pip.",
+      cleaned_text: "Always use uv for dependencies, not pip.",
       scope: "global",
       reason: "speech filler removed; cross-language convention",
     });
 
     expect(outcome.status).toBe("applied");
     const mem = getMemory(db, memId)!;
-    expect(mem.text).toBe("Always use uv for Python dependencies, not pip.");
+    expect(mem.text).toBe("Always use uv for dependencies, not pip.");
     expect(mem.scope).toBe("global");
     expect(mem.status).toBe("candidate"); // never auto-promotes
 

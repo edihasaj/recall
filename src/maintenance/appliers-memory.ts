@@ -247,23 +247,12 @@ export function applyMergeDuplicates(
   const changed: string[] = [];
   const actor = `maintenance:${task.claimed_by ?? "unknown"}`;
 
-  // Update winner if requested.
-  const place = result.winner_path_scope === undefined ? winner.path_scope : result.winner_path_scope;
-  const isNarrower = result.winner_scope === "session" || ![winner, ...losers].every((memory) => holdsFor(memory, place));
-  const next: Wording = keepsItsWords ? winner : {
-    text: result.winner_text ? betterWords(winner, result.winner_text, losers) : winner.text,
-    scope: isNarrower ? winner.scope : (result.winner_scope as MemoryItem["scope"] | undefined) ?? winner.scope,
-    path_scope: isNarrower ? winner.path_scope : place,
-  };
-
-  const winnerChanged = next.text !== winner.text
-    || next.scope !== winner.scope
-    || next.path_scope !== winner.path_scope;
-
-  if (winnerChanged) {
+  // Where it holds is what the user said. Joining two sentences does not change that, so winner_scope is not used.
+  const text = result.winner_text && !keepsItsWords ? betterWords(winner, result.winner_text, losers) : winner.text;
+  if (text !== winner.text) {
     db.update(memories)
       .set({
-        ...reworded(winner, next, byAgent),
+        ...reworded(winner, { text, scope: winner.scope, path_scope: winner.path_scope }, byAgent),
         updated_at: now,
         last_validated_at: now,
       })

@@ -66,7 +66,10 @@
   also had the smaller id. What you confirmed or said yourself stays, whichever one the model
   picks. Agents that work on a `merge_duplicates` task have to send `same_ids`.
 - A model that merges, refines or checks a memory can no longer put another name or number into
-  it, drop a condition, or throw out what you confirmed or said in two sessions.
+  it, drop a condition, or throw out what you confirmed or said in two sessions. A merge no
+  longer changes where a memory holds.
+- Something you say in a second session counts as said again also when a model calls it a rule
+  the first time and a decision the second time, or writes another sign at its end.
 - "Do not add new dependencies to the orchard API without asking first" forbids something, so
   it no longer waits for a confirmation. Only four words could stand before "without asking".
 - The notes that T3 Code sends after a restart or a Stop, and messages of guests, are

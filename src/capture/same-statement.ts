@@ -6,12 +6,12 @@ const list = (...words: string[]): ReadonlySet<string> => new Set(words.join(" "
 const EMPTY_WORDS = [
   "a an the this that these those it its is are be been being am do does did and so also just there here now currently",
   "i me my mine we us our ours you your yours they them their theirs",
-  "always please must should shall would sure uh um er hmm ok okay well yeah instead",
+  "always please must should shall sure uh um er hmm ok okay well yeah instead",
 ];
 /** They say nothing of their own. "Always" is one: "use pnpm" is meant to last as well. */
 const EMPTY = list(...EMPTY_WORDS);
 /** A better wording may change these too. When something is said again, "with Drita" is not "for Drita", and "$5" is not "€5". */
-const FILLERS = list(...EMPTY_WORDS, "of in on at with for as has have had need needs make note remember", "+ # % $ € £ ¥ < > = ~ ^ -");
+const FILLERS = list(...EMPTY_WORDS, "would of in on at with for as has have had need needs make note remember", "+ # % $ € £ ¥ < > = ~ ^ -");
 /** What stands right behind these belongs to them, wherever they stand in the sentence. */
 const RELATIONS = list("not from to before after over under than into by until without except behind of in on at with for");
 /** "Remember: the api is new" says the same without it, "a note to Arben" does not. */
@@ -34,7 +34,7 @@ const SAME: Readonly<Record<string, string>> = {
 const FIRST_WORDS = list(
   "use run keep set add put write read do take get give ask tell show send open close start begin stop skip avoid check fix build test",
   "deploy install commit push pull merge move copy delete remove rename create update store save load call follow treat report ensure",
-  "require allow let try wait look work think switch turn replace return leave limit log mark all any every each both some most then next",
+  "require allow let try wait look work think switch turn replace return leave limit log mark prefer choose all any every each both some most then next",
 );
 const NUMBERS: Readonly<Record<string, number>> = Object.fromEntries([
   ..."zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen"
@@ -98,6 +98,8 @@ function inContext(key: string, before: string, behind: string): string {
   if (isNeed && /^\s+not\b/i.test(behind)) return "needless";
   if ((isNeed || (/^(?:have|has)$/.test(key) && /^\s+to\b/i.test(behind))) && (SAME[before] ?? before) === "not") return "necessary";
   if (key === "make" && /^\s+sure\b/i.test(behind)) return "please";
+  // "Just Arben may merge" is not "just merge it".
+  if (key === "just" && /^\s+\p{Lu}/u.test(behind)) return "only";
   // "In this repo" is here.
   if (key === "in" && /^\s+(?:here\b|this\s+(?:repo|project|codebase))/i.test(behind)) return "here";
   if (before === "this" && /^(?:repo|repository|project|codebase)$/.test(key)) return "here";
@@ -152,10 +154,10 @@ function stem(key: string): string {
 }
 
 function plainKey({ key, isNumber }: Word): string {
-  if (Object.hasOwn(SAME, key)) return SAME[key]!;
-  const word = isNumber || RELATIONS.has(key) || LIMITS.has(key) ? key : stem(key);
+  const known = Object.hasOwn(SAME, key) ? SAME[key]! : key;
+  const word = isNumber || RELATIONS.has(known) || LIMITS.has(known) ? known : stem(known);
   // "Notes" are not a "not".
-  return RELATIONS.has(word) || LIMITS.has(word) ? key : word;
+  return RELATIONS.has(word) || LIMITS.has(word) ? known : word;
 }
 
 function contentOf(words: Word[], empty = FILLERS): Word[] {
@@ -163,7 +165,7 @@ function contentOf(words: Word[], empty = FILLERS): Word[] {
   let beginsPart = false;
   for (const word of words) {
     const key = plainKey(word);
-    beginsPart ||= RELATIONS.has(key) || key === "when" || key === "unless";
+    beginsPart ||= (RELATIONS.has(key) && key !== "not") || key === "when" || key === "unless";
     if (!word.isName && empty.has(word.key)) continue;
     content.push({ ...word, key, beginsPart });
     beginsPart = false;
@@ -206,12 +208,19 @@ function plainlyOther(a: Word[], b: Word[]): Word | undefined {
 
 /** What tells two statements apart so plainly that it overrules a model that calls them the same. */
 export function changedDetail(before: string, next: string): string | null {
-  return plainlyOther(wordsOf(before), wordsOf(next))?.raw ?? null;
+  const [a, b] = [wordsOf(before), wordsOf(next)];
+  const [had, has] = [limitsOf(a), limitsOf(b)];
+  return (plainlyOther(a, b) ?? otherPeople(a, b) ?? missingIn(had, has) ?? missingIn(has, had))?.raw ?? null;
+}
+
+/** "May", "only", "before" and the like. Whether something is forbidden is looked at elsewhere, because it has many words. */
+function limitsOf(words: Word[]): Word[] {
+  return contentOf(words).filter(({ key }) => LIMITS.has(key) && key !== "not");
 }
 
 /**
- * What a better wording may not change: a name, a number, "only", "not", "may" and the like, and who depends on whom.
- * It may say more than the first one did, but no other number or name unless it was said `around` it.
+ * What a better wording may not change: a name, a number, "only", "not", "may" and the like, who does it, and who
+ * depends on whom. It may say more than the first one did, but no number or name that was not said `around` it.
  */
 export function lostInRewording(said: string, reworded: string, around = ""): string | null {
   const [a, b] = [wordsOf(said), wordsOf(reworded)];
@@ -220,9 +229,7 @@ export function lostInRewording(said: string, reworded: string, around = ""): st
   const limits = (words: Word[]) => words.filter(({ key }) => LIMITS.has(key));
   const isLost = missingIn(numbersOf(b), numbersOf(a)) ?? lostName(a, b)
     ?? missingIn(limits(has), limits(had)) ?? missingIn(limits(had), limits(has).filter(({ key }) => key !== "not")) ?? denied(had, has);
-  const isNew = missingIn(known, numbersOf(b))
-    // "For Python" may be added. In the place of another word it can be somebody else.
-    ?? (missingIn(has, had) && missingIn(known, namesOf(b)));
+  const isNew = missingIn(known, numbersOf(b)) ?? lostName(b, known) ?? otherPeople(a, b);
   // One part in the place of another. "She" may become the name that was said before.
   const isKnown = new Set(known.map(plainKey));
   const [gone, put] = difference(had.map((word, at) => (SHE.has(word.raw.toLowerCase()) && isKnown.has(has[at]?.key ?? "") ? has[at]! : word)), has);

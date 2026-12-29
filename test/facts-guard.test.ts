@@ -297,10 +297,12 @@ describe("merge step", () => {
     const [inApi, everywhere] = [at("packages/api", "Use zod for input"), at(null, "Check input with zod")];
     applyMergeDuplicates(db, task([inApi, everywhere]), { winner_id: inApi, same_ids: [everywhere] });
     expect(getMemory(db, everywhere)!.status).not.toBe("rejected");
-    // The other way round it holds there as well, and a model does not make the winner smaller.
-    applyMergeDuplicates(db, task([everywhere, inApi]), { winner_id: everywhere, same_ids: [inApi], winner_scope: "path", winner_path_scope: "packages/api" });
+    // The other way round it holds there as well, and a model may put it in better words, but not somewhere else.
+    applyMergeDuplicates(db, task([everywhere, inApi]), {
+      winner_id: everywhere, same_ids: [inApi], winner_text: "Check all input with zod", winner_scope: "path", winner_path_scope: "packages/api",
+    });
     expect(getMemory(db, inApi)!.status).toBe("rejected");
-    expect(getMemory(db, everywhere)).toMatchObject({ scope: "repo", path_scope: null });
+    expect(getMemory(db, everywhere)).toMatchObject({ text: "Check all input with zod", scope: "repo", path_scope: null });
   });
 
   it("merges nothing into one that the user has rejected meanwhile", () => {
@@ -408,10 +410,10 @@ describe("refine step", () => {
     const said = "um ask Drita before you touch the 3 billing tables";
     const [fine, noName, otherNumber] = [said, said, said].map((text) => ordinary(db, text)) as [string, string, string];
     const reword = (id: string, refined_text: string) => applyRefineCandidate(db, about("refine_candidate", id), { refined_text, scope: "repo" });
-    reword(fine, "Ask Drita before touching the 3 billing tables in Postgres.");
+    reword(fine, "Ask Drita before touching the 3 billing tables.");
     reword(noName, "Ask before touching the 3 billing tables.");
     applyVerifyCapture(db, about("verify_capture", otherNumber), { verdict: "rewrite", cleaned_text: "Ask Drita before touching the 4 billing tables." });
-    expect([fine, noName, otherNumber].map((id) => getMemory(db, id)!.text)).toEqual(["Ask Drita before touching the 3 billing tables in Postgres.", said, said]);
+    expect([fine, noName, otherNumber].map((id) => getMemory(db, id)!.text)).toEqual(["Ask Drita before touching the 3 billing tables.", said, said]);
   });
 
   it("takes a name that was said beside it, but none of its own", () => {
@@ -434,6 +436,8 @@ describe("refine step", () => {
     ["Never push to main without a review", "Push to main without a review"],
     ["Use tabs in the api package", "Avoid tabs in the whole api package"],
     ["You need not sign the commits", "Do not sign the commits"],
+    ["Drita owns the support queue.", "Drita and Arben own the support queue."],
+    ["We deploy on Fridays.", "They deploy on Fridays."],
   ])("keeps %j when the better words say %j", (said, other) => {
     const db = freshDb();
     const [refined, checked, chosen, twin] = [said, said, said, said].map((text) => ordinary(db, text)) as [string, string, string, string];

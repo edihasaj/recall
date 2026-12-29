@@ -300,9 +300,9 @@ Recall keeps none of them. A message is stored with `[REDACTED]` in their place:
    word for it. When a message has a number of three digits or more, a word that may
    announce a secret, or an odd word, the model is asked which words in it are secrets.
    Recall then blanks them in everything it keeps of that session, and only after that asks
-   what lasts in the message. When the agent repeats one later, it is blanked as well, as long
-   as the daemon runs. When the answer names something that does not stand in the message,
-   nothing is saved, and the message is tried again later.
+   what lasts in the message. When the agent repeats one later in that session, it is blanked
+   as well, until the daemon starts anew. When the answer names something that does not stand
+   in the message, nothing is saved, and the message is tried again later.
 
 A sentence that is about a password is not kept as a memory. What stands beside it is. An
 older version may have saved one. What Recall shows to an agent, and what it gives to a model
@@ -317,6 +317,9 @@ The limits:
 - A paid provider is not asked about secrets. It gets the messages in which the patterns find a
   rule, with whatever the rules did not see in them.
 - Team sync sends the memories as they are stored, also one that an older version saved.
+- What only your model has named is known to the daemon, not to an MCP server that an agent
+  runs as a process of its own. When the agent reports such a secret there, it is stored. What
+  the rules see is blanked there too.
 
 ### Repo resolution when the session has no repo
 
@@ -513,7 +516,7 @@ When the embeddings of memories of one repo and type are nearly the same, a `mer
 
 Three things do not depend on the model:
 
-- Memories are not merged when a name or a number differs, when two words have changed places ("the client asks the server", "the server asks the client"), when they contradict each other, or when one holds only for a path and the other one for the whole repo.
+- Memories are not merged when a name, a number or a condition differs, when one says "must" and the other "may", or "we" and "they", when two words have changed places ("the client asks the server", "the server asks the client"), when they contradict each other, or when one holds only for a path and the other one for the whole repo. The one that stays holds where it held before.
 - What you confirmed or said in two sessions is never thrown out, and before an agent's report your own words stay, even when the model picks another one.
 - A better wording is taken only when it keeps every name, number and condition, puts nothing in the place of something else, forbids nothing that was allowed, and brings no other name or number than was said around it. This also holds when a memory is refined or checked.
 

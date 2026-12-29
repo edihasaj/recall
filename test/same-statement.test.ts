@@ -127,6 +127,10 @@ describe("something else in nearly the same words", () => {
     ["a note and nothing", "Write a note to Arben", "Write to Arben"],
     ["whose code who reviews", "We review their code", "They review our code"],
     ["whom to tell", "Tell me before you deploy", "Tell them before we deploy"],
+    ["who asks", "Never ask Drita", "Drita never asks"],
+    ["out with it and not", "Don't print the token", "Print the token out"],
+    ["only he", "Arben may merge to main", "Just Arben may merge to main"],
+    ["would and do", "We would deploy on Fridays", "We deploy on Fridays"],
     ["what the part at the beginning belongs to", "In tests the worker needs the api key", "The api key in tests needs the worker"],
   ])("%s", (_, a, b) => expect(bothWays(a, b)).not.toContain(null));
 });
@@ -152,8 +156,13 @@ describe("what overrules a model", () => {
   ])("two entries: %j and %j", (before, next, changed) => expect(changedDetail(before, next)).toBe(changed));
 
   it.each([
-    ["um ask Drita before you touch the 3 billing tables", "Ask Drita before touching the 3 billing tables in Postgres.", null],
-    ["always uh use uv not pip", "Use uv for Python, not pip.", null],
+    ["um ask Drita before you touch the 3 billing tables", "Ask Drita before touching the 3 billing tables.", null],
+    ["always uh use uv not pip", "Use uv for installs, not pip.", null],
+    ["I prefer pnpm", "Use pnpm.", null],
+    ["Ask Drita about the billing tables", "Ask Drita about the billing tables in Postgres.", "Postgres"],
+    ["Drita owns the support queue.", "Drita and Arben own the support queue.", "Arben"],
+    ["the queue belongs to him", "Arben owns the queue.", "Arben"],
+    ["We deploy on Fridays.", "They deploy on Fridays.", "We"],
     ["always use pnpm", "Always use pnpm, never npm.", null],
     ["The cache depends on the database", "The database depends on the cache", "database"],
     ["Use pnpm instead of npm", "Use npm instead of pnpm for installs", "pnpm"],
