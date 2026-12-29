@@ -1,0 +1,99 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { closeDb, type RecallDb } from "../src/db/client.js";
+import { dispatchPendingTasks } from "../src/maintenance/dispatcher.js";
+import { secondLook } from "../src/maintenance/second-look.js";
+import { enqueueExtractRulesFromPrompt, listTasks } from "../src/maintenance/tasks.js";
+import { queryMemories } from "../src/models/memory.js";
+import type { MaintenanceTask } from "../src/types.js";
+import { freshOwnStore, keepEnv, startOwnStub, useOwnEnv, type OwnStub, type StubAnswer, type StubRequest } from "./helpers/own-server.js";
+
+// A small model at home overlooks a plain fact now and then. When it found nothing, it reads the message once more.
+
+const SENTENCE = "A first reader found nothing in this prompt.";
+const MESSAGE = "Drita owns the support queue now.";
+const found = (text: string, durability = "durable") => ({ text, type: "decision", scope: "repo", confidence: 0.9, durability });
+const answer = (content: unknown): StubAnswer => ({
+  status: 200, json: { choices: [{ message: { content: typeof content === "string" ? content : JSON.stringify(content) } }] },
+});
+const isSecond = ({ body }: StubRequest): boolean => JSON.stringify(body).includes(SENTENCE);
+
+keepEnv();
+let stub: OwnStub;
+let db: RecallDb;
+
+beforeEach(async () => {
+  stub = await startOwnStub();
+  useOwnEnv(stub.url);
+  vi.stubEnv("RECALL_EMBEDDINGS_DISABLED", "true");
+  db = freshOwnStore();
+  enqueueExtractRulesFromPrompt(db, { prompt_id: "m-1", raw_prompt: MESSAGE, repo: "acme/shop", path: null, agent: "claude-code", session_id: "s1", queued_for: "own" });
+});
+afterEach(async () => {
+  closeDb();
+  await stub.close();
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+});
+
+/** What the model says at first and at the second look. */
+async function read(first: unknown, second: unknown): Promise<string[]> {
+  stub.respond((request) => answer(isSecond(request) ? second : first));
+  await dispatchPendingTasks(db, { provider: "own" });
+  return queryMemories(db, { repo: "acme/shop" }).map(({ text }) => text);
+}
+const questions = (request: StubRequest) => (request.body.messages as Array<{ role: string; content: string }>);
+
+describe("the second look", () => {
+  it("finds what the first one overlooked, with the same question", async () => {
+    expect(await read({ rules: [] }, { rules: [found("Drita owns the support queue.")] })).toEqual(["Drita owns the support queue."]);
+    expect([stub.requests.length, stub.secondLooks.length]).toEqual([1, 1]);
+    const [first, second] = [questions(stub.requests[0]!), questions(stub.secondLooks[0]!)];
+    expect(second[0]).toEqual(first[0]);
+    expect(second[1]!.content.startsWith(`${first[1]!.content}\n${SENTENCE}`)).toBe(true);
+  });
+
+  it("is not needed when something was found", async () => {
+    expect(await read({ rules: [found("Drita owns the support queue.")] }, { rules: [found("Something else.")] })).toEqual(["Drita owns the support queue."]);
+    expect(stub.secondLooks).toHaveLength(0);
+  });
+
+  it("comes also when all that was found holds only now", async () => {
+    expect(await read({ rules: [found("Drita is on the train.", "ephemeral")] }, { rules: [found("Drita owns the support queue.")] })).toEqual(["Drita owns the support queue."]);
+  });
+
+  it.each([["nothing either", { rules: [] }], ["words that are no answer", "I am sorry, there is nothing."]])(
+    "ends the task when it brings %s", async (_, second) => {
+      expect(await read({ rules: [] }, second)).toEqual([]);
+      expect(stub.secondLooks).toHaveLength(1);
+      expect(listTasks(db, { status: "pending" })).toHaveLength(0);
+    });
+
+  it("comes again later when the server goes away in between", async () => {
+    stub.respond((request) => (isSecond(request) ? { status: 503, json: {} } : answer({ rules: [] })));
+    await dispatchPendingTasks(db, { provider: "own" });
+    expect(listTasks(db, { status: "pending" })).toHaveLength(1);
+  });
+
+  it("is asked of no paid model", async () => {
+    const asked: string[] = [];
+    vi.stubEnv("OPENAI_API_KEY", "test-key-not-real");
+    vi.stubGlobal("fetch", async (_url: string, init: { body: string }) => {
+      asked.push(init.body);
+      return new Response(JSON.stringify({ choices: [{ message: { content: '{"rules":[]}' } }] }), { status: 200 });
+    });
+    closeDb();
+    db = freshOwnStore();
+    enqueueExtractRulesFromPrompt(db, { prompt_id: "m-2", raw_prompt: MESSAGE, repo: "acme/shop", path: null, agent: "claude-code", session_id: "s1" });
+    await dispatchPendingTasks(db, { provider: "openai" });
+    expect(asked).toHaveLength(1);
+  });
+
+  it("belongs to typed messages only, and to an answer with a list", () => {
+    const question = { system: "a", user: "b" };
+    const task = (kind: string) => ({ kind }) as MaintenanceTask;
+    expect(secondLook(task("merge_duplicates"), question, { rules: [] })).toBeNull();
+    expect(secondLook(task("extract_rules_from_prompt"), question, { dropped_reason: "nothing" })).toBeNull();
+    expect(secondLook(task("extract_rules_from_prompt"), question, { rules: [{ text: "x" }] })).toBeNull();
+    expect(secondLook(task("extract_rules_from_prompt"), question, { rules: [] })?.system).toBe("a");
+  });
+});
