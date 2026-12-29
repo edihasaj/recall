@@ -288,11 +288,15 @@ describe("what an agent worked out for a task is not the user's own", () => {
     }
   });
 
-  it("lets Recall itself put two of his into one sentence", () => {
-    const db = freshDb();
-    const [one, two] = [add(db, [entry()]), add(db, [entry({ session: "s2" })], { text: "uv, please" })];
-    expect(merge(db, one!, two!, "Install everything with uv", false).status).toBe("applied");
-    expect(listText(db)).toContain("Install everything with uv");
+  it("puts two of his into no new sentence, whoever merges them", () => {
+    for (const byAgent of [false, true]) {
+      const db = freshDb();
+      const [one, two] = [add(db, [entry()]), add(db, [entry({ session: "s2" })], { text: "uv, please" })];
+      expect(merge(db, one!, two!, "Install everything with uv", byAgent).status).toBe("applied");
+      expect(getMemory(db, two!)!.status).toBe("rejected");
+      expect(listText(db)).toContain("use uv for the dependencies");
+      expect(listText(db)).not.toContain("Install everything with uv");
+    }
   });
 
   it("asks nothing about one of his that was rejected", () => {
@@ -301,13 +305,6 @@ describe("what an agent worked out for a task is not the user's own", () => {
     rejectMemory(db, rejected, "user");
     const reported = add(db, [entry({ session: "mcp-capture" })], { text: "uv is the tool here" });
     expect(merge(db, reported, rejected).status).toBe("applied");
-  });
-
-  it("takes the winner off when an agent wrote it anew", () => {
-    const db = freshDb();
-    const [one, two] = [add(db, [entry()]), add(db, [entry({ session: "s2" })], { text: "uv, please" })];
-    expect(merge(db, one!, two!, "Install everything with uv").status).toBe("applied");
-    expect(listText(db)).not.toContain("uv");
   });
 });
 

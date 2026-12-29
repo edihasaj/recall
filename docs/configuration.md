@@ -525,7 +525,7 @@ Five things do not depend on the model:
 - What you confirmed or said in two sessions is never thrown out, and neither is what you said after the one that stays. So a wish that you confirmed and later put in other words stands there twice, in both wordings. Before an agent's report your own words stay.
 - An active entry does not give way to one that is not active.
 - When it is known for only one of them which project it is about, both stay.
-- A better wording is taken only when it keeps every name, number and condition, puts nothing in the place of something else, forbids nothing that was allowed, and brings no other name, number or person than was said around it. This also holds when a memory is refined or checked.
+- A merge never puts your own words into others. What an agent reported can get a better wording, but only one that keeps every name, number and condition, puts nothing in the place of something else, forbids nothing that was allowed, and brings no other name, number or person than was said around it. The same guard holds when a memory is refined or checked.
 
 The dispatcher handles all LLM-needing task kinds: `extract_rules_from_prompt` (capture, priority 14), `verify_capture` (priority 12), `refine_candidate`, `merge_duplicates`, `summarize_history`, `summarize_session`, `synthesize_repo`. Capture tasks are top-priority so the user sees fresh memories within seconds of a `/dispatch/wake` ping (see the Capture path section above).
 

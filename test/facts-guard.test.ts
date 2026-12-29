@@ -18,7 +18,7 @@ import { listTasks } from "../src/maintenance/task-queue.js";
 import { DEFAULT_ENQUEUE_CONFIG } from "../src/maintenance/task-queue.js";
 import { flushEmbeddingJobs, storeEmbedding } from "../src/embeddings/embeddings.js";
 import { retrievalText } from "../src/models/retrieval-text.js";
-import type { EmbeddingConfig } from "../src/types.js";
+import type { EmbeddingConfig, EvidenceEntry } from "../src/types.js";
 import type { MaintenanceTask } from "../src/types.js";
 
 let counter = 0;
@@ -325,14 +325,18 @@ describe("merge step", () => {
     const [before, onlyThere] = [at(one, null, "Check input with zod", 1), at(one, "packages/api", "Use zod for input", 2)];
     applyMergeDuplicates(one, task([onlyThere, before]), { winner_id: onlyThere, same_ids: [before] });
     expect([before, onlyThere].map((id) => getMemory(one, id)!.status)).toEqual(["active", "active"]);
-    // The other way round it holds there as well, and a model may put it in better words, but not somewhere else.
-    const db = freshDb();
-    const [inApi, everywhere] = [at(db, "packages/api", "Use zod for input", 1), at(db, null, "Check input with zod", 2)];
-    applyMergeDuplicates(db, task([everywhere, inApi]), {
-      winner_id: everywhere, same_ids: [inApi], winner_text: "Check all input with zod", winner_scope: "path", winner_path_scope: "packages/api",
-    });
-    expect(getMemory(db, inApi)!.status).toBe("rejected");
-    expect(getMemory(db, everywhere)).toMatchObject({ text: "Check all input with zod", scope: "repo", path_scope: null });
+    // The other way round it holds there as well. A model may put a report in better words, but it never moves it.
+    for (const reported_by_agent of [undefined, true] as const) {
+      const db = freshDb();
+      const [inApi, everywhere] = [at(db, "packages/api", "Use zod for input", 1), at(db, null, "Check input with zod", 2)];
+      const reports = [{ type: "session_correction", session: "s1", timestamp: "2026-01-03T09:00:00Z", context: "", reported_by_agent }] as EvidenceEntry[];
+      if (reported_by_agent) db.update(memories).set({ evidence: reports }).run();
+      applyMergeDuplicates(db, task([everywhere, inApi]), {
+        winner_id: everywhere, same_ids: [inApi], winner_text: "Check all input with zod", winner_scope: "path", winner_path_scope: "packages/api",
+      });
+      expect(getMemory(db, inApi)!.status).toBe("rejected");
+      expect(getMemory(db, everywhere)).toMatchObject({ text: reported_by_agent ? "Check all input with zod" : "Check input with zod", scope: "repo", path_scope: null });
+    }
   });
 
   it("merges nothing into one that the user has rejected meanwhile", () => {
