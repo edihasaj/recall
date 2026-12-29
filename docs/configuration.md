@@ -313,9 +313,12 @@ A model judges what lasts. The patterns of path B only decide who is asked:
    Much of what you type is an answer: "not on elm, keep that one clean" says nothing without the question before it.
    So your own model also gets the end of what the agent wrote before your message, at most 1,500 characters, from the
    file in which Claude Code or Codex keeps the session. It is only told to understand you with it. What the agent says
-   or proposes is not your word, also when you say ok to it. Recall deletes it as soon as your model has answered, or
-   when Recall gives up on the message. A paid model does not get it. Of 60 invented answers with something lasting,
-   all came onto the list with it, and 34 without it.
+   or proposes is not your word, also when you say ok to it: a line is saved only when your message holds the words that
+   it is based on. A paid model does not get this text. Of 60 invented answers with something lasting, all came onto the
+   list with it, and 34 without it.
+   The text waits in Recall's database together with your message, and leaves it when your model has answered or when
+   Recall gives up on the message. A [daily backup](reliability.md#backup-guarantees) that is made in between holds it too, until a
+   newer one takes its place.
 3. The message becomes an `extract_rules_from_prompt` task (priority 14, top of queue), and the hook calls `POST /dispatch/wake` on the local daemon (debounced 3 s) so the dispatcher fires within seconds instead of waiting for its scheduled tick.
 4. Your own model is first asked which words of the message are passwords, PINs, keys or tokens, when the message may hold one. They are blanked before anything else happens with it. See [Passwords, PINs and keys](#passwords-pins-and-keys).
 5. The LLM extracts zero or more durable rules and lasting facts from the prompt, in any language, and returns one canonical English sentence for each with confidence and scope. How things are at this moment, guesses and plans that are not decided are left out. Empty list is a valid answer ("nothing worth saving here"). A paid one is asked only this. Your own one is asked more, because it costs nothing:
@@ -356,6 +359,13 @@ Recall keeps none of them. A message is stored with `[REDACTED]` in their place:
    what lasts in the message. When the agent repeats one later in that session, it is blanked
    as well, until the daemon starts anew. When the answer names something that does not stand
    in the message, nothing is saved, and the message is tried again later.
+   The [text of the agent before a message](#path-a--llm-primary-default-when-a-provider-is-configured) is asked about in the
+   same way, on its own. Without a usable answer the message is read without it. A short message
+   is shown together with it: "copper lantern 7" is a password only for somebody who has read
+   the question. Of 280 invented secrets in what an agent wrote the model named all, of 280 in
+   messages all but one, and of 290 harmless texts it took one number for a secret.
+
+What is blanked or deleted is also overwritten in the database file (`secure_delete` of SQLite).
 
 A sentence that is about a password is not kept as a memory. What stands beside it is, and so
 is a command, a header, a setting or an address, with `[REDACTED]` in it: it still tells how to

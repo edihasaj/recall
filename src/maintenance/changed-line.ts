@@ -175,7 +175,7 @@ export function withAboutLines(task: MaintenanceTask, found: readonly ExtractedR
   const message = flat(String(task.payload.raw_prompt));
   const twin = ({ rule }: ChangedLine): ExtractedRule | undefined => found.find((one) => isSamePlace(message, quoteOf(one), quoteOf(rule)));
   const asked = String(task.payload.agent_said ?? "");
-  const kept = changed.filter((one) => !twin(one) || (NAMES_WHAT_IS_OVER.test(one.rule.text) && isAboutOlder(message, asked, one)));
+  const kept = changed.filter((one) => !twin(one) || (namesWhatIsOver(one) && isAboutOlder(message, asked, one)));
   const replaced = new Set(kept.map(twin));
   const isFault = (one: ExtractedRule): boolean => faults.some((words) => isSamePlace(message, quoteOf(one), words));
   return [
@@ -186,9 +186,13 @@ export function withAboutLines(task: MaintenanceTask, found: readonly ExtractedR
 
 /**
  * "And start a CHANGELOG.md" was read as a new version of an outdated line about release notes, and gave it a new date.
- * What only adds something is no new version, when the message alone says it as well.
+ * What only adds something is no new version, when the message alone says it as well. "At 9, not at 8" is one, but a
+ * "not" that the older line has too says nothing about it.
  */
-const NAMES_WHAT_IS_OVER = /\b(?:no longer|except)\b/i;
+function namesWhatIsOver({ older, rule }: ChangedLine): boolean {
+  const count = (text: string): number => text.match(/\b(?:not|never|instead of|rather than)\b/gi)?.length ?? 0;
+  return /\b(?:no longer|except)\b/i.test(rule.text) || count(rule.text) > count(older.text);
+}
 
 const quoteOf = ({ durability_evidence }: ExtractedRule): string => String(durability_evidence ?? "");
 

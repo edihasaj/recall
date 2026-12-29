@@ -9,8 +9,11 @@
 - A short answer is now read together with what the agent wrote before it. "Not on elm, keep
   that one clean" says nothing without the question. Only a model of your own gets the end of
   the agent's text, and what the agent says never counts as your word.
-- A line that names a file no longer says "(only for docs/api.md)" behind it. Most of them are
-  about the file and hold everywhere.
+- A password that you type as a short answer ("copper lantern 7") is now recognised by the
+  question before it, with a model of your own.
+- What Recall blanks or deletes is now overwritten in its database file too.
+- A line that names a file with its whole path no longer says "(only for docs/api.md)" behind
+  it. Most of them are about the file and hold everywhere.
 - A fault that you report ("the total shows no tax, fix that") is no longer saved as a fact.
   A model of your own that sees the older line about it also knows that this line still holds.
 - When you write in another language than English, your own sentence now stands behind the

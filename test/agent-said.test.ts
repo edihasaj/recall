@@ -1,9 +1,10 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readable } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { processCorrection } from "../src/capture/correction-capture.js";
+import { captureStories } from "../src/capture/explain.js";
 import { clearKeychainReadCache } from "../src/credentials/keychain.js";
 import { closeDb, type RecallDb } from "../src/db/client.js";
 import { memoryMaintenanceTasks } from "../src/db/schema.js";
@@ -68,6 +69,13 @@ const everythingKept = (): string => {
     .map(({ name }) => { try { return JSON.stringify($client.prepare(`select * from "${String(name)}"`).all()); } catch { return ""; } }).join("\n");
 };
 
+const texts = () => queryMemories(db, { repo }).map(({ text }) => text);
+/** A model that finds these rules. */
+function finds(...rules: object[]): void {
+  const found = rules.map((rule) => ({ type: "decision", scope: "repo", confidence: 0.9, durability: "durable", ...rule }));
+  stub.respond(() => ({ status: 200, json: { choices: [{ message: { content: JSON.stringify({ rules: found }) } }] } }));
+}
+
 describe("a short answer", () => {
   it("is read together with what the agent wrote before it", async () => {
     await type(ANSWER, session(ASKED));
@@ -78,13 +86,45 @@ describe("a short answer", () => {
   });
 
   it("is kept without what the agent wrote", async () => {
-    const rule = { text: "The exporter does not run on elm.", type: "decision", scope: "repo", confidence: 0.9, durability: "durable", durability_evidence: "not on elm" };
-    stub.respond(() => ({ status: 200, json: { choices: [{ message: { content: JSON.stringify({ rules: [rule] }) } }] } }));
+    finds({ text: "The exporter does not run on elm.", durability_evidence: "not on elm" });
     await type(ANSWER, session(ASKED));
     await dispatchPendingTasks(db, { provider: "own" });
-    expect(queryMemories(db, { repo }).map(({ text }) => text)).toEqual(["The exporter does not run on elm."]);
+    expect(texts()).toEqual(["The exporter does not run on elm."]);
     expect(everythingKept()).toContain(ANSWER);
     expect(everythingKept()).not.toContain("next to the database");
+  });
+
+  it("saves nothing that only the agent wrote, whatever the model says", async () => {
+    finds(
+      { text: "The database is on elm.", durability_evidence: "elm, next to the database" },
+      { text: "The exporter is written.", durability_evidence: null },
+      { text: "The exporter does not run on elm.", durability_evidence: "Not on Elm – keep that one clean" },
+    );
+    await type(ANSWER, session(ASKED));
+    await dispatchPendingTasks(db, { provider: "own" });
+    expect(texts()).toEqual(["The exporter does not run on elm."]);
+  });
+
+  it("keeps nothing of what the model set aside, and still says what came of the message", async () => {
+    finds({ text: "The exporter does not run on elm.", durability_evidence: "not on elm" }, { text: "The exporter runs next to the database today.", durability: "ephemeral", durability_evidence: ANSWER });
+    await type(ANSWER, session(ASKED));
+    await dispatchPendingTasks(db, { provider: "own" });
+    expect(everythingKept()).not.toContain("next to the database");
+    expect(captureStories(db).map(({ memories }) => memories.map(({ text }) => text))).toEqual([["The exporter does not run on elm."]]);
+    // Read alone, the whole answer stays, as before.
+    await type("keep the other one clean as well");
+    await dispatchPendingTasks(db, { provider: "own" });
+    expect(everythingKept()).toContain("next to the database today");
+  });
+
+  it("leaves no trace of the agent's words in the file either", async () => {
+    // Long enough to need pages of its own, which are only set free later.
+    await type(`${ANSWER}. ${"And the third one stays as it is. ".repeat(150)}`, session(`${"We looked at the garden wall. ".repeat(45)}${ASKED}`));
+    const file = (): string => { db.$client.pragma("wal_checkpoint(TRUNCATE)"); return readFileSync(db.$client.name, "latin1"); };
+    expect(file()).toContain("garden wall");
+    await dispatchPendingTasks(db, { provider: "own" });
+    expect(listTasks(db, {}).map(({ status }) => status)).toEqual(["completed"]);
+    expect(file()).not.toContain("garden wall");
   });
 
   it("is read that way too when it looks like a correction", async () => {
@@ -145,12 +185,72 @@ describe("a short answer", () => {
 
 describe("what the agent wrote", () => {
   it("comes without the PIN that only the sentence of the user gives away", async () => {
-    stub.named = { secrets: ["140592"] };
+    stub.named = (asked: string) => ({ secrets: asked.includes('"yes, the ipad') ? ["140592"] : [] });
     await type("yes, the ipad unlocks with 140592", session("The ipad is set up. Is 140592 right?"));
     await dispatchPendingTasks(db, { provider: "own" });
     expect(stub.requests).toHaveLength(1);
     expect(JSON.stringify(stub.requests)).toContain("Is [REDACTED] right?");
     expect(JSON.stringify(stub.requests)).not.toContain("140592");
+  });
+
+  it("comes without a PIN that only the agent wrote, and the same number of the user stays", async () => {
+    stub.named = (asked: string) => ({ secrets: asked.includes("140592") ? ["140592"] : [] });
+    await type(ANSWER, session("The ipad unlocks with 140592 now. Shall the exporter run on elm?"));
+    const [before] = waiting();
+    await dispatchPendingTasks(db, { provider: "own" });
+    expect(JSON.stringify(stub.requests)).toContain("unlocks with [REDACTED] now");
+    expect(everythingKept()).not.toContain("140592");
+    // Its id was made of the text, so the number could be found out from it.
+    expect(everythingKept()).not.toContain(before!.prompt_id);
+    // It was no word of his, so it says nothing about the numbers that he types.
+    stub.named = { secrets: [] };
+    await type("the parcel 140592 is lost, send another one");
+    expect(waiting()).toMatchObject([{ raw_prompt: "the parcel 140592 is lost, send another one" }]);
+  });
+
+  it("gives away a PIN that the user only repeats", async () => {
+    stub.named = (asked: string) => ({ secrets: asked.includes("unlocks") ? ["140592"] : [] });
+    await type("140592 is right, and keep the exporter off elm for as long as it runs", session("The ipad unlocks with 140592 now, right?"));
+    await dispatchPendingTasks(db, { provider: "own" });
+    expect(everythingKept()).toContain("[REDACTED] is right, and keep the exporter");
+    expect(everythingKept()).not.toContain("140592");
+  });
+
+  it("is left out when nobody can say which words in it are secret, and the message is still read", async () => {
+    // The last one stands for an answer that breaks off or is refused.
+    for (const [day, answer] of Object.entries({ monday: {}, tuesday: { secrets: ["150493"] }, friday: null })) {
+      stub.requests.length = 0;
+      stub.named = answer;
+      stub.respond(({ body }) => ({ status: JSON.stringify(body).includes("You guard a notebook.") ? 400 : 200, json: { choices: [{ message: { content: '{"rules": []}' } }] } }));
+      await type(`${ANSWER} until ${day}`, session("The ipad unlocks with 140592 now. Shall the exporter run on elm?"));
+      await dispatchPendingTasks(db, { provider: "own" });
+      const read = stub.requests.filter(({ body }) => !JSON.stringify(body).includes("You guard a notebook."));
+      expect(read, day).toHaveLength(1);
+      expect(JSON.stringify(read), day).toContain(`${ANSWER} until ${day}`);
+      expect(JSON.stringify(read), day).not.toContain("WHAT THE AGENT WROTE");
+    }
+    expect(everythingKept()).not.toContain("140592");
+  });
+
+  it("waits with the message while the server is away", async () => {
+    await type(ANSWER, session("The ipad unlocks with 140592 now. Shall the exporter run on elm?"));
+    await stub.close();
+    await dispatchPendingTasks(db, { provider: "own" });
+    expect(waiting()).toMatchObject([{ agent_said: "The ipad unlocks with 140592 now. Shall the exporter run on elm?" }]);
+    stub = await startOwnStub();
+  });
+
+  it("says what a short message means, and a longer one is asked about alone", async () => {
+    const asked = (): string[] => stub.aboutSecrets.map(({ body }) => (body.messages as Array<{ content: string }>)[1]!.content);
+    const question = "What is the PIN of the ipad?";
+    await type("copper lantern 7", session(question));
+    await dispatchPendingTasks(db, { provider: "own" });
+    expect(JSON.stringify(stub.aboutSecrets.at(-1))).toContain("Use it only to understand the message");
+    expect(asked().at(-1)).toContain(`WHAT THE AGENT WROTE BEFORE THE MESSAGE:\n${JSON.stringify(question)}\n\nMESSAGE:\n"copper lantern 7"`);
+    await type("the parcel 140592 is lost, please send another one to the shop", session(question));
+    await dispatchPendingTasks(db, { provider: "own" });
+    expect(asked().at(-1)).toContain('MESSAGE:\n"the parcel');
+    expect(asked().at(-1)).not.toContain("WHAT THE AGENT WROTE");
   });
 
   it("comes without a PIN that was named earlier in the session", async () => {

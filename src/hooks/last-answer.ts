@@ -1,4 +1,5 @@
-import { closeSync, fstatSync, openSync, readSync } from "node:fs";
+import { closeSync, fstatSync, readSync } from "node:fs";
+import { openWithoutWaiting } from "./open-file.js";
 
 // "not on that one, put it on the other" says nothing by itself. What it is about stands in what the agent wrote before.
 
@@ -40,7 +41,7 @@ function wordsOf(content: unknown): string {
 function endOf(path: string): string {
   let file: number | undefined;
   try {
-    file = openSync(path, "r");
+    file = openWithoutWaiting(path);
     const { size } = fstatSync(file);
     const end = Buffer.alloc(Math.min(size, MOST_BYTES));
     return end.toString("utf-8", 0, readSync(file, end, 0, end.length, size - end.length));

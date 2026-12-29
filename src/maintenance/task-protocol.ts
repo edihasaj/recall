@@ -301,10 +301,12 @@ export function submitTask(
   }
 
   const now = new Date().toISOString();
+  // What the model set aside, and why, can repeat what the agent wrote before the message. That goes with the task.
+  const answer = "agent_said" in existing.payload ? {} : parsed.data as object;
   db.update(memoryMaintenanceTasks)
     .set({
       ...over("completed", now),
-      result: { ...(parsed.data as object), ...(applyOutcome.memory_ids ? { memory_ids: applyOutcome.memory_ids } : {}) } as any,
+      result: { ...answer, ...(applyOutcome.memory_ids ? { memory_ids: applyOutcome.memory_ids } : {}) } as any,
       submitted_at: now,
       failure_reason: null,
     })

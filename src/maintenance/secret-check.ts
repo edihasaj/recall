@@ -7,6 +7,7 @@ import { REDACTED } from "../security/redaction.js";
 import { isTelling, mayHoldSecret } from "../security/secret-phrases.js";
 import { isFunctionWord } from "../security/secret-values.js";
 import type { MaintenanceTask } from "../types.js";
+import { isOwnServerAway } from "./own-retry.js";
 import { targetKey } from "./task-queue.js";
 import type { Prompt } from "./dispatcher-prompts.js";
 
@@ -26,43 +27,77 @@ const SYSTEM = [
   "Return JSON only.",
 ].join(" ");
 
-/** The question about this task, or null when there is nothing to ask. */
-export function secretQuestion(task: MaintenanceTask): Prompt | null {
-  const { raw_prompt: message, secrets_checked: isChecked } = task.payload;
-  if (task.kind !== "extract_rules_from_prompt" || isChecked || typeof message !== "string" || !mayHoldSecret(message)) return null;
-  const user = `MESSAGE:\n${JSON.stringify(message)}\n\nReturn JSON: {"secrets": [string]}. Return {"secrets": []} when there is none.`;
-  return { system: SYSTEM, user, max_output_tokens: 800 };
+/** Longer than this, a message says by itself what stands in it. */
+const SHORT = 40;
+// "copper lantern 7" is a password only for somebody who has read the question. Of 17 invented ones 16 were named after
+// it and 2 alone. (A mere number is blanked before anybody asks, see redactTypedMessage.)
+const AFTER_THE_AGENT =
+  "Before the message stands the end of what the agent wrote. Use it only to understand the message: after a question for the code of a door a mere number is that code, and after one for a port, a price or a phone it is none.";
+
+function questionAbout(message: string, before = ""): Prompt {
+  const user = [
+    ...(before ? [`WHAT THE AGENT WROTE BEFORE THE MESSAGE:\n${JSON.stringify(before)}`] : []),
+    `MESSAGE:\n${JSON.stringify(message)}`,
+    'Return JSON: {"secrets": [string]}. Return {"secrets": []} when there is none.',
+  ].join("\n\n");
+  return { system: before ? `${SYSTEM} ${AFTER_THE_AGENT}` : SYSTEM, user, max_output_tokens: 800 };
 }
 
 /**
- * Blanks what the model has named wherever Recall keeps words of this session, and returns the task as it is now.
- * Null when the answer cannot be used. A value that does not stand in the message is such an answer: the model means
- * something there and has not said where it is.
+ * Asks which words of this task are secrets, blanks them wherever Recall keeps words of this session, and returns the
+ * task as it is now. Null when the answer about the message cannot be used.
+ *
+ * What the agent wrote before it is asked about alone, because beside the message the model named only 261 of 280
+ * invented secrets in it, and alone 279. No message is lost for that text: without a usable answer it is left out.
  */
-export function blankNamedSecrets(db: RecallDb, task: MaintenanceTask, answer: unknown): MaintenanceTask | null {
+export async function blankSecrets(db: RecallDb, task: MaintenanceTask, ask: (question: Prompt) => Promise<unknown>): Promise<MaintenanceTask | null> {
+  const { raw_prompt: message, agent_said, secrets_checked: isChecked, ...others } = task.payload;
+  if (task.kind !== "extract_rules_from_prompt" || isChecked || typeof message !== "string") return task;
+  const agentSaid = typeof agent_said === "string" ? agent_said : "";
+  if (!mayHoldSecret(agentSaid) && !mayHoldSecret(message)) return task;
+
+  const byAgent = mayHoldSecret(agentSaid) ? namedIn(agentSaid, await ask(questionAbout(agentSaid)).catch(unlessServerIsAway)) : [];
+  const surroundings: MaintenanceTask["payload"] = byAgent ? blankFields({ ...others, agent_said }, byAgent) : others;
+  const beside = message.length <= SHORT ? String(surroundings.agent_said ?? "") : "";
+  const byUser = mayHoldSecret(message) || mayHoldSecret(beside) ? namedIn(message, await ask(questionAbout(message, beside))) : [];
+  if (!byUser) return null;
+  // What the agent has given away, and he repeats, is as secret in his message.
+  const values = longestFirst([...byUser, ...(byAgent ?? []).flatMap((value) => asTyped(value, message) ?? [])]);
+  // Everything else first. When it stops in between, the question comes again.
+  if (values.length > 0) blankInSession(db, task, message, values);
+
+  const payload = { ...blankFields({ ...surroundings, raw_prompt: message }, values), secrets_checked: true };
+  const isSame = values.length === 0 && byAgent?.length === 0;
+  const next = { ...task, payload, ...(isSame ? {} : withNewId(payload)) };
+  db.update(memoryMaintenanceTasks).set({ payload: next.payload, target_key: next.target_key }).where(eq(memoryMaintenanceTasks.id, task.id)).run();
+  return next;
+}
+
+function unlessServerIsAway(err: unknown): null {
+  if (isOwnServerAway(err)) throw err;
+  return null;
+}
+
+const longestFirst = (values: readonly string[]): string[] => [...new Set(values)].sort((a, b) => b.length - a.length);
+
+/**
+ * What the model has named, as it stands in the text, the longest first. Null when the answer cannot be used. A value
+ * that does not stand there is such an answer: the model means something and has not said where it is.
+ */
+function namedIn(text: string, answer: unknown): string[] | null {
   const named = (answer as { secrets?: unknown } | null)?.secrets;
   if (!Array.isArray(named)) return null;
-  const message = String(task.payload.raw_prompt);
   const values = new Set<string>();
   for (const one of named) {
     if (typeof one !== "string") return null;
     const value = one.trim();
     // One or two signs and "the" are no secret.
     if (value.length < 3 || isFunctionWord(value) || REDACTED.includes(value)) continue;
-    const typed = asTyped(value, message);
+    const typed = asTyped(value, text);
     if (!typed) return null;
     for (const place of typed) values.add(place);
   }
-  const longestFirst = [...values].sort((a, b) => b.length - a.length);
-  const payload: MaintenanceTask["payload"] = { ...blankFields(task.payload, longestFirst), secrets_checked: true };
-  const next = { ...task, payload };
-  if (longestFirst.length > 0) {
-    // Everything else first. When it stops in between, the question comes again.
-    blankInSession(db, task, message, longestFirst);
-    Object.assign(next, withNewId(payload));
-  }
-  db.update(memoryMaintenanceTasks).set({ payload: next.payload, target_key: next.target_key }).where(eq(memoryMaintenanceTasks.id, task.id)).run();
-  return next;
+  return longestFirst([...values]);
 }
 
 /** The old id was made of the message, so whoever knows the rest of it could find out the number that is gone. */
