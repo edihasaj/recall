@@ -12,6 +12,7 @@ import { processReviewFeedback } from "../../capture/correction.js";
 import { CAPTURE_REASONS } from "../../capture/outcome.js";
 import { ensureRepoBootstrapped } from "../../repo/discovery.js";
 import { createActivityEvent } from "../../models/activity.js";
+import { redactSensitiveText } from "../../security/redaction.js";
 import { captureCorrectionFallback } from "../fallback.js";
 import { HISTORY_EVIDENCE_POLICY } from "../../history/evidence-policy.js";
 import type { ToolContext } from "./context.js";
@@ -157,7 +158,7 @@ export function registerMemoryTools({ db, tool, mcpSource }: ToolContext): void 
 
       const lines = items.map(
         (m) =>
-          `[${m.status}] (${m.confidence.toFixed(2)}) ${m.type}: ${m.text} [${m.id.slice(0, 8)}]`,
+          `[${m.status}] (${m.confidence.toFixed(2)}) ${m.type}: ${redactSensitiveText(m.text)} [${m.id.slice(0, 8)}]`,
       );
 
       return {

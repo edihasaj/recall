@@ -194,7 +194,7 @@ describe("what is blanked", () => {
   it.each([
     ["the safe opens with 73\u201118\u201142", ["73-18-42"], "the safe opens with [REDACTED]"],
     ["it is “nata  e bardhë”", ["\"nata e bardhë\""], "it is [REDACTED]"],
-    ["passi i wifit osht Mirësevini2030", ["miresevini2030"], "passi i wifit osht [REDACTED]"],
+    ["tek garazhi thuj Mirësevini2030", ["miresevini2030"], "tek garazhi thuj [REDACTED]"],
     ["1234 opens the door, order 512345 does not, and 1234 again", ["1234"], "[REDACTED] opens the door, order 512345 does not, and [REDACTED] again"],
     ["sunny and sunny-meadow", ["sunny", "sunny-meadow"], "[REDACTED] and [REDACTED]"],
     ["a (b) [c] costs $5.00 *", ["(b) [c]", "$5.00 *"], "a [REDACTED] costs [REDACTED]"],

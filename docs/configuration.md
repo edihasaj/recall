@@ -293,6 +293,8 @@ Recall keeps none of them. A message is stored with `[REDACTED]` in their place:
    tokens by their form, passwords in addresses and commands, private keys, settings such
    as `DB_PASSWORD=…`, and the way people type them: "wifi pass: sommer24", "the door
    code is 4711", "ndrrova passwordin ne …", in English, Albanian and the usual German words.
+   A password that was found once is blanked wherever it stands again in that text, unless it
+   is an ordinary word. One odd word that is a whole message is taken for a key too.
 2. **By your own model**, for what no rule can see. "The ipad unlocks with 140592" has no
    word for it. When a message has a number of three digits or more, a word that may
    announce a secret, or an odd word, the model is asked which words in it are secrets.
@@ -300,9 +302,10 @@ Recall keeps none of them. A message is stored with `[REDACTED]` in their place:
    only after that asks what lasts in the message. When the answer names something that does
    not stand in the message, nothing is saved, and the message is tried again later.
 
-A sentence that is about a password is not kept as a memory. What stands beside it is. What
-Recall shows to an agent goes through the rules as well, so a password that an older version
-saved does not get there.
+A sentence that is about a password is not kept as a memory. What stands beside it is. An
+older version may have saved one. What Recall shows to an agent, and what it gives to a model
+or an agent to work on, goes through the rules as well. `recall list` shows you the entry as
+it is stored, so that you can find and reject it.
 
 Two limits: until your own model has looked at a message, what only the model can see stands
 in the local database. Without one it stays there, as one message among the stored activity.

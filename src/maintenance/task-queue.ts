@@ -4,6 +4,7 @@ import type { RecallDb } from "../db/client.js";
 import { memories, memoryMaintenanceTasks } from "../db/schema.js";
 import { NOT_QUEUED_FOR_OWN } from "./task-backlog.js";
 import { isMachinePrompt } from "../capture/context.js";
+import { redactSensitiveValue } from "../security/redaction.js";
 import type {
   MaintenanceTask,
   MaintenanceTaskKind,
@@ -134,7 +135,8 @@ export function insertTaskIdempotent(
     priority: input.priority ?? DEFAULT_PRIORITIES[input.kind] ?? 0,
     repo: input.repo ?? null,
     target_key: targetKey(input.kind, input.target),
-    payload: input.payload as any,
+    // A model or an agent works on it, so it holds no password that an older version stored.
+    payload: redactSensitiveValue(input.payload) as any,
     result: null,
     failure_reason: null,
     claimed_by: null,

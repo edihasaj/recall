@@ -8,6 +8,7 @@ import {
   type RelationType,
 } from "../../graph/store.js";
 import { loadEmbeddingConfigFromEnv } from "../../embeddings/embeddings.js";
+import { redactSensitiveText } from "../../security/redaction.js";
 import type { ToolContext } from "./context.js";
 
 export function registerGraphTools({ db, tool }: ToolContext): void {
@@ -55,7 +56,7 @@ export function registerGraphTools({ db, tool }: ToolContext): void {
         expanded_entities: result.expanded_entities,
         hits: result.hits.map((h) => ({
           memory_id: h.memory.id,
-          text: h.memory.text,
+          text: redactSensitiveText(h.memory.text),
           repo: h.memory.repo,
           scope: h.memory.scope,
           status: h.memory.status,
