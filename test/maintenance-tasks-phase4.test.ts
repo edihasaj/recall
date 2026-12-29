@@ -293,6 +293,20 @@ describe("tier-2 maintenance tasks — phase 4 (merge / session / repo)", () => 
     expect(loser2.supersedes).toBe(w);
   });
 
+  it("merge_duplicates needs to be told which ones say the same", () => {
+    const db = freshDb();
+    const [a, b] = ["Use pnpm", "Install with pnpm"].map((text) => createMemory(db, {
+      type: "rule", text, scope: "repo", path_scope: null, repo: "merge/test", source: "user_correction", confidence: 0.5,
+    })) as [string, string];
+    const taskId = insertTaskIdempotent(db, {
+      kind: "merge_duplicates", target: [a, b].sort().join(","), repo: "merge/test",
+      payload: { repo: "merge/test", type: "rule", candidates: [a, b].map((id) => ({ id, text: "x", scope: "repo", path_scope: null })) },
+    })!;
+    claimTask(db, taskId, "claude-code");
+    expect(submitTask(db, taskId, "claude-code", { winner_id: a })).toMatchObject({ status: "rejected", reason: expect.stringContaining("same_ids") });
+    expect([a, b].map((id) => getMemory(db, id)!.status)).toEqual(["candidate", "candidate"]);
+  });
+
   it("merge_duplicates rejects when winner_id is not in candidates", () => {
     const db = freshDb();
     const a = createMemory(db, {

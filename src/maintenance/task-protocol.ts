@@ -262,7 +262,7 @@ export function submitTask(
     return {
       status: "rejected",
       task_id: taskId,
-      reason: `validation-failed: ${parsed.error.issues[0]?.message ?? "shape mismatch"}`,
+      reason: `validation-failed: ${parsed.error.issues.map(({ path, message }) => `${path.join(".")}: ${message}`)[0] ?? "shape mismatch"}`,
       attempts,
       abandoned,
     };
