@@ -42,7 +42,8 @@ export function blankNamedSecrets(db: RecallDb, task: MaintenanceTask, answer: u
   const values = new Set<string>();
   for (const value of named) {
     if (typeof value !== "string") return null;
-    if (!value.trim() || REDACTED.includes(value.trim())) continue;
+    // One or two signs are no secret, and blanking them would hit the whole session.
+    if (value.trim().length < 3 || REDACTED.includes(value.trim())) continue;
     const places = placesOf(value.trim(), message);
     if (places.length === 0) return null;
     for (const place of places) values.add(place);
