@@ -136,6 +136,24 @@ describe("buildSessionList selection", () => {
     expect(memory_ids).toEqual([id]);
   });
 
+  it("shows the same words for one folder and for the whole project as two lines, because only one holds everywhere", () => {
+    const db = freshDb();
+    addActive(db, "use tabs", { scope: "path", path_scope: "src/api" });
+    addCandidate(db, "use tabs");
+    const { text } = buildSessionList(db, { repo: "owner/widget" }).parts[0]!;
+    expect(text.split("\n").filter((one) => one.includes("use tabs"))).toEqual([line("use tabs (only for src/api)"), line("use tabs")]);
+  });
+
+  it("shows the same words of two memories as confirmed when one of them is, whichever was there first", () => {
+    const db = freshDb();
+    addCandidate(db, "same words in both", { scope: "global", repo: null });
+    const id = addActive(db, "same words in both");
+    const { text, memory_ids } = buildSessionList(db, { repo: "owner/widget" }).parts[0]!;
+    expect(text).toContain(`${SESSION_LIST_CONFIRMED_HEADING}\n${line("same words in both")}`);
+    expect(text).not.toContain(SESSION_LIST_WAITING_HEADING);
+    expect(memory_ids).toEqual([id]);
+  });
+
   it.each([
     ["what he said later everywhere", "2026-03-01T00:00:00.000Z", "2026-03-01T00:00:00.000Z"],
     ["what he said before everywhere", "2025-03-01T00:00:00.000Z", SAID],

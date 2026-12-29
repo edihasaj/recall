@@ -76,6 +76,12 @@ describe("what he says again in the same session", () => {
     expect(last(id)).toBe(FRIDAY);
   });
 
+  it("is said again in that session, not in the one before", () => {
+    const id = save([said(MONDAY, { session: "s0" }), said(MONDAY)]);
+    appendEvidence(db, id, said(FRIDAY));
+    expect(getMemory(db, id)!.evidence).toEqual([said(MONDAY, { session: "s0" }), said(MONDAY, { said_again_at: FRIDAY })]);
+  });
+
   it("counts with its own last time, when it comes from another memory", () => {
     const id = save([said(MONDAY)]);
     appendEvidence(db, id, said(MONDAY, { said_again_at: FRIDAY }));
@@ -130,6 +136,17 @@ describe("a message that a model reads later", () => {
     read(wish, "Deploys go to harbor-02.", FRIDAY);
     const lines = buildSessionList(db, { repo: REPO }).parts[0]!.text.split("\n").slice(-2);
     expect(lines.map((line) => line.slice("2027-01-04 10:00 ".length))).toEqual(["Deploys go to harbor-02.", "Deploys go to harbor-07."]);
+  });
+
+  it("still puts away what only an agent reported since then", () => {
+    vi.setSystemTime(new Date(TUESDAY));
+    const report = createMemory(db, {
+      type: "rule", text: "Use pnpm as the package manager.", scope: "repo", repo: REPO, source: "user_correction", confidence: 0.5,
+      evidence: [said(TUESDAY, { session: "s2", reported_by_agent: true })], dedupe: false,
+    });
+    const wish = type("use npm here", MONDAY, "s1");
+    read(wish, "Use npm as the package manager.", FRIDAY);
+    expect(getMemory(db, report)!.status).toBe("rejected");
   });
 
   it("does not put away the tool that he chose since then", () => {
