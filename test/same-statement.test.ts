@@ -13,6 +13,9 @@ describe("the same said again", () => {
     ["Run the tests before pushing", "Run tests before you push"],
     ["The limit is 100MB", "The limit is 100 MB"],
     ["1,000 rows are kept", "1000 rows are kept"],
+    ["Keep 10% of the logs", "Keep 10 % of the logs."],
+    ["Ask @drita & **Arben**", "Ask @drita and Arben"],
+    ["Build on `node_modules`, twenty-five of 5-10", "Build on node_modules, 25 of 5 - 10"],
     ["Keep eight hundred and five rows", "Keep 805 rows"],
     ["Keep forty-five backups", "Keep 45 backups"],
     ["Keep 12000 rows", "Keep twelve thousand rows"],
@@ -106,6 +109,12 @@ describe("something else in nearly the same words", () => {
     ["two numbers that changed places", "Team 3 has 5 members", "Team 5 has 3 members"],
     ["who are what", "Admins are owners", "Owners are admins"],
     ["who are what in one place", "Guests in Berlin are members", "Members are guests in Berlin"],
+    ["one sign more", "Write the engine in C", "Write the engine in C++"],
+    ["another currency", "The licence costs $5", "The licence costs €5"],
+    ["more and less", "Retry when the load is > 80", "Retry when the load is < 80"],
+    ["below zero", "Set the offset to 5", "Set the offset to -5"],
+    ["part and whole", "Keep 10 of the logs", "Keep 10% of the logs"],
+    ["a note and no", "Send notes to Arben", "Send no to Arben"],
     ["with and for", "Write the report with Arben", "Write the report for Arben"],
     ["at and in", "Restart it at 5", "Restart it in 5"],
     ["as and and", "Use the port as the key", "Use the port and the key"],
@@ -168,6 +177,7 @@ describe("what overrules a model", () => {
     ["the cache is off, um, for now", "The cache is off.", null],
     ["we don't have a staging server", "There is no staging server.", null],
     ["use pnpm here", "Use pnpm in this repository.", null],
+    ["it costs 5$ each time", "It costs 5 dollars each time.", null],
   ])("better words for %j: %j", (said, reworded, lost) => expect(lostInRewording(said, reworded)).toBe(lost));
 
   it("may take a name or a number from what was said around it", () => {

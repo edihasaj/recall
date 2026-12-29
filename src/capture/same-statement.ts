@@ -10,8 +10,8 @@ const EMPTY_WORDS = [
 ];
 /** They say nothing of their own. "Always" is one: "use pnpm" is meant to last as well. */
 const EMPTY = list(...EMPTY_WORDS);
-/** A better wording may change these too. When something is said again, "with Drita" is not "for Drita". */
-const FILLERS = list(...EMPTY_WORDS, "of in on at with for as has have had need needs make note remember");
+/** A better wording may change these too. When something is said again, "with Drita" is not "for Drita", and "$5" is not "€5". */
+const FILLERS = list(...EMPTY_WORDS, "of in on at with for as has have had need needs make note remember", "+ # % $ € £ ¥ < > = ~ ^ -");
 /** What stands right behind these belongs to them, wherever they stand in the sentence. */
 const RELATIONS = list("not from to before after over under than into by until without except behind of in on at with for");
 /** "Remember: the api is new" says the same without it, "a note to Arben" does not. */
@@ -58,7 +58,8 @@ interface Word {
   beginsPart?: boolean;
 }
 
-const WORD = /\p{Nd}+(?:[.,:]\p{Nd}+)*|\p{L}[\p{L}\p{M}]*(?:['’]\p{L}+)?/gu;
+/** A number, a word, or a sign that changes them: "C++", "10%", "> 80", "-5". */
+const WORD = /\p{Nd}+(?:[.,:]\p{Nd}+)*|\p{L}[\p{L}\p{M}]*(?:['’]\p{L}+)?|[+#%$€£¥<>=~^]|(?<!\S)-(?=\p{Nd})/gu;
 
 function wordsOf(text: string): Word[] {
   const words: Word[] = [];
@@ -152,7 +153,9 @@ function stem(key: string): string {
 
 function plainKey({ key, isNumber }: Word): string {
   if (Object.hasOwn(SAME, key)) return SAME[key]!;
-  return isNumber || RELATIONS.has(key) || LIMITS.has(key) ? key : stem(key);
+  const word = isNumber || RELATIONS.has(key) || LIMITS.has(key) ? key : stem(key);
+  // "Notes" are not a "not".
+  return RELATIONS.has(word) || LIMITS.has(word) ? key : word;
 }
 
 function contentOf(words: Word[], empty = FILLERS): Word[] {
