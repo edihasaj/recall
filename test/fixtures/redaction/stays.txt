@@ -295,3 +295,4 @@ Never pass --password inline
 The --token comes from the vault
 Call it with --token github-token
 GET /services/E2E1234/run
+Call it with --api-key my-api-key

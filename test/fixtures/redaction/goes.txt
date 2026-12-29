@@ -236,3 +236,4 @@ sunflowerfield	run it with --password sunflowerfield and restart it
 sunflowerfield	docker login -p sunflowerfield registry.test
 sunflowerfield	redis-cli -a sunflowerfield
 supersecret	deploy it with --password supersecret now
+vault	mysql -u root -pvault shop

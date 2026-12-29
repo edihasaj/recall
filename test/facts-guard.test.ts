@@ -166,6 +166,18 @@ describe("capture keeps a changed detail as its own memory", () => {
     expect(now().map(([, count]) => count).sort()).toEqual([0, 1, 2]);
   });
 
+  it("counts it for the folder when it was said for the folder, and else for the whole repo", () => {
+    const db = freshDb();
+    const at = (path_scope: string | null, text: string) => getMemory(db, createMemory(db, {
+      type: "rule", text, scope: path_scope ? "path" : "repo", path_scope, repo: "test/repo", source: "user_correction", confidence: 0.5,
+    }))!;
+    const [everywhere, inApi, other] = [at(null, "Always use tabs"), at("packages/api", "Use tabs"), at("packages/api", "Use tabs in tables")];
+    const said = { text: "Please use tabs", path_scope: "packages/api" };
+    expect(closestStatement([other, everywhere, inApi], said)).toEqual({ memory: inApi, conflict: null });
+    expect(closestStatement([other, everywhere], said)).toEqual({ memory: everywhere, conflict: null });
+    expect(closestStatement([other], said)).toMatchObject({ memory: other, conflict: { reason: "changed detail: in" } });
+  });
+
   it("does not take what holds for one session, or what a reviewer wants, for what the user says", async () => {
     const db = freshDb();
     const text = "Use tabs for the tables.";
