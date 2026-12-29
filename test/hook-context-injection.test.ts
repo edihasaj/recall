@@ -23,6 +23,7 @@ beforeEach(() => {
   delete process.env.RECALL_HOOK_INJECT_CONTEXT;
   delete process.env.RECALL_HOOK_INJECT_PROMPT;
   delete process.env.RECALL_HOOK_INJECT_STYLE;
+  delete process.env.RECALL_SESSION_LIST;
 });
 
 afterEach(async () => {
@@ -48,6 +49,7 @@ describe("hook context injection", () => {
       repo: "edihasaj/recall",
       source: "user_correction",
       confidence: 0.9,
+      evidence: [{ type: "session_correction", session: "s0", timestamp: "2026-01-01T00:00:00.000Z", context: "x" }],
     });
 
     const result = await handlePromptHook(
@@ -73,6 +75,7 @@ describe("hook context injection", () => {
       repo: "dayshape/dayshape",
       source: "user_correction",
       confidence: 0.9,
+      evidence: [{ type: "session_correction", session: "s0", timestamp: "2026-01-01T00:00:00.000Z", context: "x" }],
     });
     createMemory(db, {
       type: "review_pattern",
@@ -81,6 +84,7 @@ describe("hook context injection", () => {
       repo: "dayshape/dayshape",
       source: "user_correction",
       confidence: 0.9,
+      evidence: [{ type: "session_correction", session: "s0", timestamp: "2026-01-01T00:00:00.000Z", context: "x" }],
     });
 
     const prompt = [
@@ -117,6 +121,7 @@ describe("hook context injection", () => {
       repo: "edihasaj/recall",
       source: "user_correction",
       confidence: 0.9,
+      evidence: [{ type: "session_correction", session: "s0", timestamp: "2026-01-01T00:00:00.000Z", context: "x" }],
     });
 
     process.env.RECALL_HOOK_INJECT_PROMPT = "false";
@@ -156,6 +161,7 @@ describe("hook context injection", () => {
       repo: "dayshape/dayshape",
       source: "user_correction",
       confidence: 0.9,
+      evidence: [{ type: "session_correction", session: "s0", timestamp: "2026-01-01T00:00:00.000Z", context: "x" }],
     });
 
     const result = await handlePromptHook(
@@ -185,8 +191,9 @@ ${"Economic materialization details. ".repeat(100)}`,
       text: "pnpm test runs vitest",
       scope: "repo",
       repo: "edihasaj/recall",
-      source: "repo_scan",
+      source: "user_correction",
       confidence: 0.85,
+      evidence: [{ type: "session_correction", session: "s0", timestamp: "2026-01-01T00:00:00.000Z", context: "x" }],
     });
 
     const result = await handleSessionStartHook(
@@ -202,6 +209,23 @@ ${"Economic materialization details. ".repeat(100)}`,
     expect(result.injection!.text).toContain("pnpm test");
   });
 
+  it("brings a line that Recall found by itself with a fitting message, not at the start", async () => {
+    const db = freshDb();
+    createMemory(db, {
+      type: "command",
+      text: "pnpm test runs vitest",
+      scope: "repo",
+      repo: "edihasaj/recall",
+      source: "repo_scan",
+      confidence: 0.85,
+    });
+    const session = { session_id: "sess-found", agent: "claude-code", repo: "edihasaj/recall" } as const;
+
+    expect((await handleSessionStartHook(session, { db })).injection).toBeUndefined();
+    const asked = await handlePromptHook({ ...session, text: "does pnpm test run vitest here" }, { db });
+    expect(asked.injection?.text).toContain("pnpm test runs vitest");
+  });
+
   it("respects RECALL_HOOK_INJECT_CONTEXT=false on session-start", async () => {
     const db = freshDb();
     createMemory(db, {
@@ -211,6 +235,7 @@ ${"Economic materialization details. ".repeat(100)}`,
       repo: "edihasaj/recall",
       source: "user_correction",
       confidence: 0.9,
+      evidence: [{ type: "session_correction", session: "s0", timestamp: "2026-01-01T00:00:00.000Z", context: "x" }],
     });
 
     process.env.RECALL_HOOK_INJECT_CONTEXT = "false";
@@ -238,6 +263,7 @@ ${"Economic materialization details. ".repeat(100)}`,
       repo: "edihasaj/recall",
       source: "user_correction",
       confidence: 0.9,
+      evidence: [{ type: "session_correction", session: "s0", timestamp: "2026-01-01T00:00:00.000Z", context: "x" }],
     });
 
     const result = await handlePromptHook(
@@ -261,6 +287,7 @@ ${"Economic materialization details. ".repeat(100)}`,
       repo: "edihasaj/recall",
       source: "user_correction",
       confidence: 0.9,
+      evidence: [{ type: "session_correction", session: "s0", timestamp: "2026-01-01T00:00:00.000Z", context: "x" }],
     });
 
     const result = await handleSessionStartHook(
@@ -295,7 +322,8 @@ ${"Economic materialization details. ".repeat(100)}`,
     expect(result.injection).toBeUndefined();
   });
 
-  it("handleSessionStartHook limits startup injection to three memory lines", async () => {
+  it("handleSessionStartHook limits startup injection to three memory lines with RECALL_SESSION_LIST=off", async () => {
+    process.env.RECALL_SESSION_LIST = "off";
     const db = freshDb();
     for (const text of [
       "rule one",
@@ -311,6 +339,7 @@ ${"Economic materialization details. ".repeat(100)}`,
         repo: "edihasaj/recall",
         source: "user_correction",
         confidence: 0.9,
+        evidence: [{ type: "session_correction", session: "s0", timestamp: "2026-01-01T00:00:00.000Z", context: "x" }],
       });
     }
 
@@ -336,6 +365,7 @@ ${"Economic materialization details. ".repeat(100)}`,
       repo: "edihasaj/recall",
       source: "user_correction",
       confidence: 0.9,
+      evidence: [{ type: "session_correction", session: "s0", timestamp: "2026-01-01T00:00:00.000Z", context: "x" }],
     });
 
     const sessionId = "sess-dedup";
@@ -349,7 +379,7 @@ ${"Economic materialization details. ".repeat(100)}`,
 
     // Per-prompt injection is on by default. A prompt that semantically
     // matches the same memory should NOT re-emit it because the session has
-    // already seen it.
+    // already seen it — only the session-list reminder comes back.
     const prompted = await handlePromptHook(
       {
         session_id: sessionId,
@@ -359,7 +389,10 @@ ${"Economic materialization details. ".repeat(100)}`,
       },
       { db },
     );
-    expect(prompted.injection).toBeUndefined();
+    expect(prompted.injection?.memories_included).toEqual([]);
+    expect(prompted.injection?.text).toBe(
+      "Before you answer: go through what Recall told you at the start of this session. When a line fits this request, follow it.",
+    );
   });
 });
 

@@ -9,11 +9,13 @@ describe("reliability canary", () => {
     expect(result.ok).toBe(true);
     expect(result.real_embeddings).toBe(false);
     expect(result.checks).toMatchObject({
+      list_given: true,
       selected_and_emitted: true,
       emission_coverage: true,
       outcome_observed: true,
       database_integrity: true,
     });
-    expect(result.reliability.sessions).toBe(1);
+    // One that gets the list, and one that shows how a picked memory did.
+    expect(result.reliability.sessions).toBe(2);
   });
 });

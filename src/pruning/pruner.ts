@@ -24,13 +24,14 @@ import { queueMemoryEmbeddingSync } from "../embeddings/embeddings.js";
 import { queryMemories } from "../models/memory.js";
 import { computeHealthScore } from "../health/scoring.js";
 import { recordAudit } from "../audit/trail.js";
-import type { PruneConfig } from "../types.js";
+import type { MemoryItem, PruneConfig } from "../types.js";
 import {
   createLoopCoverageCache,
   loadInjectedMemoryIds,
   loopRepoForMemory,
 } from "./loop-activity.js";
 import { RESTORE_ACTOR, RESTORE_REASON_PREFIX } from "./restore.js";
+import { resolveSessionListMode, sessionListGroup, type SessionListGroup } from "../compiler/session-list.js";
 
 const DEFAULT_CONFIG: PruneConfig = {
   candidate_unconfirmed_days: 30,
@@ -65,6 +66,19 @@ export interface PruneResult {
   transient_pruned: string[];
   unhealthy_demoted: string[];
   total: number;
+}
+
+/**
+ * Where the list at the start of a session gives a memory, or null. Standing
+ * there does not count as use. So disuse says nothing about what is confirmed,
+ * and what was said once stays until one of the later limits (steps 1b and 2).
+ */
+function placeOnList(memory: MemoryItem): SessionListGroup | null {
+  const mode = process.env.RECALL_HOOK_INJECT_CONTEXT === "false" ? "off" : resolveSessionListMode();
+  // One of a single session stands on the list of that session only.
+  if (mode === "off" || memory.scope === "session") return null;
+  const group = sessionListGroup(memory);
+  return group === "waiting" && mode !== "all" ? null : group;
 }
 
 export function pruneMemories(
@@ -120,6 +134,7 @@ export function pruneMemories(
   );
   const skippedLoopInactive = new Set<string>();
   for (const mem of unconfirmed) {
+    if (placeOnList(mem)) continue;
     if (!loopCovered(loopRepoForMemory(mem), unconfirmedCutoff, nowIso)) {
       result.unconfirmed_skipped_loop_inactive.push(mem.id);
       skippedLoopInactive.add(mem.id);
@@ -221,7 +236,7 @@ export function pruneMemories(
     const lastActivity =
       mem.last_validated_at ?? mem.last_injected_at ?? mem.updated_at;
 
-    if (lastActivity < staleCutoff && mem.auto_inject) {
+    if (lastActivity < staleCutoff && mem.auto_inject && placeOnList(mem) !== "confirmed") {
       // Same guard as step 1, for candidates only: an active rule earned its
       // place, so disuse alone still retires it from ambient injection.
       if (

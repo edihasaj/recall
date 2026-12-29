@@ -168,6 +168,12 @@ same guard applies to stale candidates (`Stale skipped (loop inactive)`);
 stale active memories are still archived. A candidate the compiler selected
 but no agent reported an outcome for is excluded from the never-selected rule.
 
+Standing on the session-start list does not count as use, so the disuse steps
+do not archive what the list gives in the current `RECALL_SESSION_LIST` mode:
+what you repeated or confirmed stays, even after 90 days without a match. For
+what you said once, the 60-day age limit of candidates and the 90 days without
+use still apply. With the list off the pruner behaves as before.
+
 Preview or apply the same rule manually:
 
 ```bash

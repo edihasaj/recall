@@ -227,6 +227,8 @@ export function submitTask(
   taskId: string,
   agent: string,
   result: unknown,
+  /** An agent worked it out, not Recall itself: its words do not count as the user's. */
+  opts: { by_agent?: boolean } = {},
 ): SubmitResult {
   const existing = getTask(db, taskId);
   if (!existing) return { status: "rejected", task_id: taskId, reason: "not-found", attempts: 0, abandoned: false };
@@ -266,7 +268,7 @@ export function submitTask(
 
   let applyOutcome;
   try {
-    applyOutcome = applyTaskResult(db, existing, parsed.data);
+    applyOutcome = applyTaskResult(db, existing, parsed.data, opts.by_agent);
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     const attempts = existing.attempts + 1;

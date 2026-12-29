@@ -6,6 +6,8 @@ import {
   type HookResult,
   type PromptHookInput,
   type SessionEndHookInput,
+  type SessionListHookInput,
+  type SessionListResult,
   type SessionStartHookInput,
   type ToolHookInput,
 } from "./hook-types.js";
@@ -16,6 +18,7 @@ import {
 } from "./hook-handlers.js";
 import {
   handleSessionEndHook,
+  handleSessionListHook,
   handleSessionStartHook,
 } from "./session-hooks.js";
 
@@ -111,6 +114,34 @@ export async function executeSessionStartHook(
   return { ...result, transport: "fallback" };
 }
 
+export async function executeSessionListHook(
+  input: SessionListHookInput,
+  opts: HookExecutionOptions = {},
+): Promise<SessionListResult> {
+  if (opts.db && !opts.daemonOrigin) {
+    return handleSessionListHook(input, {
+      db: opts.db,
+      source: opts.source ?? "cli",
+    });
+  }
+  const daemonResult = await postHookToDaemon<SessionListResult>(
+    "/hook/session-list",
+    input,
+    opts,
+    // An old service does not know this route, but its SessionStart still
+    // gave its old three lines. Giving parts 2 to 4 anyway would leave the
+    // agent with the old text plus the new list, so give nothing instead.
+    // No service answering at all still builds the part below.
+    { session_id: input.session_id, repo: input.repo ?? null, transport: "daemon" },
+  );
+  if (daemonResult) return daemonResult;
+  const result = await handleSessionListHook(input, {
+    db: opts.db,
+    source: opts.source ?? "cli",
+  });
+  return { ...result, transport: "fallback" };
+}
+
 export async function executeSessionEndHook(
   input: SessionEndHookInput,
   opts: HookExecutionOptions = {},
@@ -138,6 +169,7 @@ async function postHookToDaemon<T>(
   path: string,
   body: unknown,
   opts: HookExecutionOptions,
+  unknownRouteResult?: T,
 ): Promise<T | null> {
   const origin = opts.daemonOrigin ?? DEFAULT_DAEMON_ORIGIN;
   const controller = new AbortController();
@@ -155,7 +187,7 @@ async function postHookToDaemon<T>(
     });
 
     if (response.status === 404 || response.status === 405) {
-      return null;
+      return unknownRouteResult ?? null;
     }
 
     if (!response.ok) {
