@@ -290,7 +290,8 @@ describe("merge step", () => {
     const task = mergeTask([confirmed, once].map((id) => ({ id, text: "" })));
     applyMergeDuplicates(db, task, { winner_id: once, same_ids: [confirmed], winner_text: "Use pnpm for all installs" });
     expect(getMemory(db, confirmed)).toMatchObject({ status: "active", text: "Use pnpm for installs" });
-    expect(getMemory(db, once)!.status).toBe("rejected");
+    // He said it later, and a model can take a change for a repeat. So it stays as well.
+    expect(getMemory(db, once)).toMatchObject({ status: "active", text: "Use pnpm for every install" });
   });
 
   it("keeps two that the user has confirmed or said twice, whatever the model says", () => {
@@ -299,6 +300,7 @@ describe("merge step", () => {
     const [confirmed, twice, once] = [ordinary(db, said[0]!, "s1"), ordinary(db, said[1]!, "s2", "s3"), ordinary(db, said[2]!, "s4")] as [string, string, string];
     confirmMemory(db, confirmed);
     applyMergeDuplicates(db, mergeTask([confirmed, twice, once].map((id) => ({ id, text: "" }))), { winner_id: confirmed, same_ids: [twice, once] });
+    // Only the one said once gives way, because he confirmed the first one after it.
     expect([confirmed, twice, once].map((id) => getMemory(db, id)!.status === "rejected")).toEqual([false, false, true]);
   });
 
@@ -314,16 +316,18 @@ describe("merge step", () => {
   });
 
   it("lets nothing take the place of what holds in more places", () => {
-    const db = freshDb();
-    const at = (path_scope: string | null, text: string) => createMemory(db, {
+    const at = (db: ReturnType<typeof freshDb>, path_scope: string | null, text: string, day: number) => createMemory(db, {
       type: "rule", text, scope: path_scope ? "path" : "repo", path_scope, repo: "test/repo", source: "user_correction", confidence: 0.9, dedupe: false,
-      evidence: [{ type: "session_correction", session: text, timestamp: new Date().toISOString(), context: text }],
+      evidence: [{ type: "session_correction", session: text, timestamp: `2026-01-0${day}T09:00:00Z`, context: text }],
     });
     const task = (ids: string[]) => mergeTask(ids.map((id) => ({ id, text: "" })));
-    const [inApi, everywhere] = [at("packages/api", "Use zod for input"), at(null, "Check input with zod")];
-    applyMergeDuplicates(db, task([inApi, everywhere]), { winner_id: inApi, same_ids: [everywhere] });
-    expect(getMemory(db, everywhere)!.status).not.toBe("rejected");
+    const one = freshDb();
+    const [before, onlyThere] = [at(one, null, "Check input with zod", 1), at(one, "packages/api", "Use zod for input", 2)];
+    applyMergeDuplicates(one, task([onlyThere, before]), { winner_id: onlyThere, same_ids: [before] });
+    expect([before, onlyThere].map((id) => getMemory(one, id)!.status)).toEqual(["active", "active"]);
     // The other way round it holds there as well, and a model may put it in better words, but not somewhere else.
+    const db = freshDb();
+    const [inApi, everywhere] = [at(db, "packages/api", "Use zod for input", 1), at(db, null, "Check input with zod", 2)];
     applyMergeDuplicates(db, task([everywhere, inApi]), {
       winner_id: everywhere, same_ids: [inApi], winner_text: "Check all input with zod", winner_scope: "path", winner_path_scope: "packages/api",
     });
