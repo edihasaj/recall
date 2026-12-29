@@ -4,11 +4,9 @@ import {
   EXPLICIT_CONFIRM_CONTEXT,
   hasNonDurableProvenance,
   hasUsersYes,
-  isGeneratedCaptureContext,
   isUmpSourceRecord,
   isUserWritten,
 } from "../capture/provenance.js";
-import { isAgentAuthoredPrompt } from "../capture/agent-authored.js";
 import { isHighRiskRule } from "../capture/correction-detect.js";
 import type { RecallDb } from "../db/client.js";
 import { memories } from "../db/schema.js";
@@ -361,15 +359,8 @@ function hasEquivalentEvidence(
 
     if (entry.type === "session_correction" && next.type === "session_correction") {
       if (entry.session !== next.session) return false;
-      const existingContext = entry.context ?? "";
-      const nextContext = next.context ?? "";
-      const existingIsNonUser = entry.reported_by_agent === true
-        || isAgentAuthoredPrompt(existingContext)
-        || isGeneratedCaptureContext(existingContext);
-      const nextIsUserAuthored = next.reported_by_agent !== true
-        && !isAgentAuthoredPrompt(nextContext)
-        && !isGeneratedCaptureContext(nextContext);
-      return !(existingIsNonUser && nextIsUserAuthored);
+      // The first word of his own is news, whatever an agent or a program said in that session before.
+      return isUserWritten(entry) || !isUserWritten(next);
     }
 
     if (entry.type === "review_feedback" && next.type === "review_feedback") {

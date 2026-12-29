@@ -20,29 +20,30 @@ const AUTOMATED_SOURCES: ReadonlySet<string> = new Set(["exec", "subagent", "mcp
 const MAX_META_BYTES = 512 * 1024;
 const CHUNK_BYTES = 64 * 1024;
 
-/** The `session_meta` source of a plain `.jsonl` rollout, or null when unknown. */
-export function readCodexThreadSource(transcriptPath: unknown): string | null {
-  if (typeof transcriptPath !== "string" || !transcriptPath.endsWith(".jsonl")) return null;
+/** Where a thread comes from and which program opened it, as the first line of a plain `.jsonl` rollout says. */
+export function readCodexThread(transcriptPath: unknown): { source: string | null; originator: string | null } {
+  const unknown = { source: null, originator: null };
+  if (typeof transcriptPath !== "string" || !transcriptPath.endsWith(".jsonl")) return unknown;
   const firstLine = readFirstLine(transcriptPath);
-  if (!firstLine) return null;
+  if (!firstLine) return unknown;
   try {
     const record = JSON.parse(firstLine) as { type?: unknown; payload?: Record<string, unknown> };
-    if (record.type !== "session_meta" || !record.payload) return null;
-    const source = record.payload.source;
-    if (typeof source === "string") return source;
-    if (source && typeof source === "object" && !Array.isArray(source)) {
-      return Object.keys(source)[0] ?? null;
-    }
-    return typeof record.payload.thread_source === "string" ? record.payload.thread_source : null;
+    if (record.type !== "session_meta" || !record.payload) return unknown;
+    const { source, thread_source, originator } = record.payload;
+    return {
+      source: typeof source === "string" ? source
+        : source && typeof source === "object" && !Array.isArray(source) ? Object.keys(source)[0] ?? null
+          : typeof thread_source === "string" ? thread_source : null,
+      originator: typeof originator === "string" ? originator : null,
+    };
   } catch {
-    return null;
+    return unknown;
   }
 }
 
-/** True only on positive evidence; an unreadable rollout counts as interactive. */
-export function isAutomatedCodexThread(transcriptPath: unknown): boolean {
-  const source = readCodexThreadSource(transcriptPath);
-  return source !== null && AUTOMATED_SOURCES.has(source);
+/** The `session_meta` source of a plain `.jsonl` rollout, or null when unknown. */
+export function readCodexThreadSource(transcriptPath: unknown): string | null {
+  return readCodexThread(transcriptPath).source;
 }
 
 export function isAutomatedCodexSource(source: string | null): boolean {

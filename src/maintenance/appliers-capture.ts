@@ -23,7 +23,7 @@ import { isHighRiskRule } from "../capture/correction.js";
 import { isEphemeralTaskConstraint, isMachinePrompt } from "../capture/context.js";
 import { isFixedReplyInstruction } from "../capture/fixed-reply.js";
 import { decideCaptureScope } from "../capture/scope.js";
-import { isUmpSourceRecord } from "../capture/provenance.js";
+import { isUmpSourceRecord, whoSaidIt } from "../capture/provenance.js";
 import { getRepoQualityProfile, seedCandidateConfidence } from "../repo/quality.js";
 import { withoutSecret } from "../security/redaction.js";
 import type { ExtractRulesFromPromptResult } from "./tasks.js";
@@ -60,6 +60,7 @@ export function applyExtractRulesFromPrompt(
     recent_tool_calls?: RecentToolCall[] | null;
     affects?: string | null;
     reported_by_agent?: boolean;
+    typed?: boolean;
   };
   const repo = payload.repo ?? null;
   const profile = getRepoQualityProfile(db, repo ?? undefined);
@@ -118,7 +119,7 @@ export function applyExtractRulesFromPrompt(
       // When it was typed. A model can read it hours later, and what was said last holds.
       timestamp: task.created_at,
       context: payload.raw_prompt ?? "",
-      ...(byAgent || payload.reported_by_agent ? { reported_by_agent: true } : {}),
+      ...whoSaidIt({ ...payload, reported_by_agent: byAgent || payload.reported_by_agent }),
     };
 
     const note = withoutSecret(rule.affects ?? payload.affects ?? "") || null;

@@ -100,6 +100,7 @@ export async function handlePromptHook(
       repo: repo ?? undefined,
       path: input.path,
       agent: input.agent,
+      typed: input.typed === true,
       prev_assistant_turn: truncateOptionalText(
         input.prev_assistant_turn ? redactSensitiveText(input.prev_assistant_turn) : undefined,
         MAX_PREV_ASSISTANT_LENGTH,

@@ -30,10 +30,12 @@ export interface PromptHookInput {
   agent?: string;
   /**
    * The prompt was written by another agent or a script (Codex `exec`,
-   * subagent or MCP-server threads), not typed by the user. Memory is still
-   * injected, but the prompt never becomes correction or outcome evidence.
+   * subagent or MCP-server threads, `claude -p`), not typed by the user. Memory
+   * is still injected, but the prompt never becomes correction or outcome evidence.
    */
   automated?: boolean;
+  /** The agent runs in a terminal or an app in which a person types. Then a long text is his word too. */
+  typed?: boolean;
 }
 
 export interface ToolHookInput {
@@ -159,7 +161,7 @@ export interface ClaudeCodeHookPayload {
   tool_name?: string;
   tool_response?: unknown;
   error?: unknown;
-  transcript_path?: string;
+  transcript_path?: string | null;
 }
 
 export interface CodexNotifyPayload {

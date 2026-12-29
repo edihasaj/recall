@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { closeDb, initStandaloneDb } from "../src/db/client.js";
 import { handlePromptHook } from "../src/cli/hook.js";
-import { isAutomatedCodexThread, readCodexThreadSource } from "../src/cli/codex-thread-origin.js";
+import { isAutomatedCodexSource, readCodexThreadSource } from "../src/cli/codex-thread-origin.js";
 import { listActivityEvents } from "../src/models/activity.js";
 
 const dir = mkdtempSync(join(tmpdir(), "recall-codex-origin-"));
@@ -30,14 +30,15 @@ describe("codex thread origin", () => {
   });
 
   it("flags exec, subagent and mcp threads only on positive evidence", () => {
-    expect(isAutomatedCodexThread(rollout("exec2", "exec"))).toBe(true);
-    expect(isAutomatedCodexThread(rollout("mcp", "mcp"))).toBe(true);
-    expect(isAutomatedCodexThread(rollout("child2", { subagent: { thread_spawn: {} } }))).toBe(true);
-    expect(isAutomatedCodexThread(rollout("cli", "cli"))).toBe(false);
-    expect(isAutomatedCodexThread(rollout("desktop2", "vscode"))).toBe(false);
-    expect(isAutomatedCodexThread(join(dir, "missing.jsonl"))).toBe(false);
-    expect(isAutomatedCodexThread(undefined)).toBe(false);
-    expect(isAutomatedCodexThread(join(dir, "rollout.jsonl.zst"))).toBe(false);
+    const isAutomated = (path: unknown) => isAutomatedCodexSource(readCodexThreadSource(path));
+    expect(isAutomated(rollout("exec2", "exec"))).toBe(true);
+    expect(isAutomated(rollout("mcp", "mcp"))).toBe(true);
+    expect(isAutomated(rollout("child2", { subagent: { thread_spawn: {} } }))).toBe(true);
+    expect(isAutomated(rollout("cli", "cli"))).toBe(false);
+    expect(isAutomated(rollout("desktop2", "vscode"))).toBe(false);
+    expect(isAutomated(join(dir, "missing.jsonl"))).toBe(false);
+    expect(isAutomated(undefined)).toBe(false);
+    expect(isAutomated(join(dir, "rollout.jsonl.zst"))).toBe(false);
   });
 });
 

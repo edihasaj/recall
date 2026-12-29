@@ -131,13 +131,22 @@ export const APP_SESSION = "app";
 /** The names Recall gave to a program's session before a report had a sign of its own. */
 const PROGRAM_SESSION_RE = /^(?:mcp|mcp\b.*-capture|ump:.*)$/;
 
+/** Hardly anybody types that much to an agent. What is as long is a task that a program wrote, or a pasted document. */
+const LONG_TEXT = 2_000;
+
 /** Whether the user wrote it. An agent's report has the same type, and so has a prompt that an agent wrote. */
 export function isUserWritten(entry: EvidenceEntry): boolean {
   if (entry.type !== "session_correction" || entry.reported_by_agent) return false;
   const context = entry.context ?? "";
   return !PROGRAM_SESSION_RE.test(entry.session)
+    && (entry.typed === true || entry.session === APP_SESSION || context.length < LONG_TEXT)
     && !isGeneratedCaptureContext(context)
     && !isAgentAuthoredEvidenceContext(context);
+}
+
+/** What an entry says about its writer: an agent, a person, or nothing when nobody knows. */
+export function whoSaidIt(from: { reported_by_agent?: boolean; typed?: boolean }): { reported_by_agent?: true; typed?: true } {
+  return from.reported_by_agent ? { reported_by_agent: true } : from.typed ? { typed: true } : {};
 }
 
 /** What the user said, or said yes to. One such entry is enough, whoever else reported it. */
@@ -145,6 +154,11 @@ export function isUsersOwn(memory: MemoryItem): boolean {
   return memory.evidence.some((entry) => isUserWritten(entry)
     && (memory.source === "user_correction"
       || (entry.type === "session_correction" && entry.context === EXPLICIT_CONFIRM_CONTEXT)));
+}
+
+/** It waits, or only agents and programs reported it. Repeating it made it active, but the user never said it. */
+export function isUnconfirmed(memory: MemoryItem): boolean {
+  return memory.status === "candidate" || (memory.source === "user_correction" && !isUsersOwn(memory));
 }
 
 /** Said in two sessions, typed into the app as a memory, or confirmed. A report of an agent counts for none of them. */

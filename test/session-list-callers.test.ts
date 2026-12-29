@@ -128,7 +128,9 @@ describe("who puts a memory on the list", () => {
     expect(listText()).toBe("");
   });
 
-  it.each([[true, "the user in a terminal"], [false, "a script or an agent"]])("the command line: %s for %s", async (isTTY) => {
+  it.each([
+    [true, "the user in a terminal", ""], [true, "a long text of his", `\n\n${"The shop sells books and toys. ".repeat(70)}`], [false, "a script or an agent", ""],
+  ])("the command line: %s for %s", async (isTTY, _, more) => {
     const terminal = Object.getOwnPropertyDescriptor(process.stdin, "isTTY");
     Object.defineProperty(process.stdin, "isTTY", { value: isTTY, configurable: true });
     vi.spyOn(console, "log").mockImplementation(() => {});
@@ -138,7 +140,7 @@ describe("who puts a memory on the list", () => {
       const program = new Command();
       registerMemoryCommands(program);
       registerGovernanceCommands(program);
-      await program.parseAsync(["node", "recall", "correct", "always use uv, never pip", "--repo", REPO]);
+      await program.parseAsync(["node", "recall", "correct", `always use uv, never pip${more}`, "--repo", REPO]);
       closeDb();
       db = initStandaloneDb(join(place, "recall.db"));
       const [memory] = queryMemories(db, { repo: REPO });

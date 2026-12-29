@@ -42,22 +42,27 @@ Only your own words do:
 | You said it once | Under the second heading, for 60 days. One that became active because it helped or because an agent reported it too stays until it was not used for 90 days. A repeat or a confirmation by you moves it up |
 | You said it once, but it is risky or its scope is unclear | Only once you confirm it. Risky is a sentence that asks to delete, remove or reset files, settings, branches and the like, that asks for a forced push, for `rm -rf` or for acting without asking, or that is written as "when the user says X, do Y". A sentence that plainly forbids it, such as "never delete the .env file", is not |
 | An agent or another program reported it: over MCP, the memory protocol or the local route `/correct`, or with `recall correct` outside a terminal | Only once you say it in a message or confirm it |
+| It stood in a text of 2,000 characters or more, and [nobody knows](reliability.md#agent-authored-prompts) whether a person typed it | The same |
 | An agent changed your words or where they hold while it worked through Recall's queue, or read your message there because no model is set up | The same |
-| It came from your team, or from another computer of yours | The same |
+| It came from a team sync server (`recall sync`) | The same |
+| It came from another computer through Recall Cloud | Like your own, but mostly under the second heading until you say or confirm it here too. The entry brings along whether a person said it, though not which one: in a workspace with several people, their words stand there as yours |
 | Recall found it in the files of the project, in a review or after a failed command | Only once you confirm it |
 | A command that nobody followed, so that Recall stopped giving it | No |
 | A program wrote it, or it was meant for one task | No |
 
 A model that Recall itself asks may shorten what you said, and it still counts as
 your words. When Recall merges two entries that say the same and an agent reported one
-of them, yours keeps its words and holds where it held. The time of a line is when you
+of them, yours keeps its words and holds where it held. A report that contradicts what you
+said does not replace it, only a later word of your own does. The time of a line is when you
 typed it, also when a model read the message hours later, and a repeat in the same session
 renews it. An agent that repeats it does not. An agent's report from before
 this version is known as one when the agent named no session, or when the activity of the
 last weeks still says who sent it. A confirmation counts as yours when an agent passes it
 on with the MCP tool `confirm`, or with `recall confirm`. When an agent or your team
-brings back a rule that you rejected, it is a report. What an agent reported and what Recall found by itself
-still comes with a message that matches it, and in the answer to a query. In the Mac App
+brings back a rule that you rejected, it is a report. What an agent reported still
+comes with a message that matches it, and in the answer to a query, but it is marked there as
+unconfirmed, however often it was reported. So does what Recall found by itself, without that
+mark once it is active. In the Mac App
 Store edition, what you type into the app counts as confirmed. All this tells your words
 from an agent's report. It is no lock: a program that pretends to be you on your own
 computer could change the store as well.
@@ -262,7 +267,7 @@ A model judges what lasts. The patterns of path B only decide who is asked:
 
    | Model | Reads |
    |---|---|
-   | Your own (`own`) | Every message you type with at least 8 characters outside code fences, in any language, also one that asks something. A fact often stands beside a question. Of a shorter one it is only asked whether it holds a secret. |
+   | Your own (`own`) | Every message with at least 8 characters outside code fences, except one that a [program](reliability.md#agent-authored-prompts) wrote, in any language, also one that asks something. A fact often stands beside a question. Of a shorter one it is only asked whether it holds a secret. |
    | Anthropic, Azure OpenAI, OpenAI | A message in which the patterns of path B find a rule, because each call costs. |
 
    What an agent reports with `capture_correction` goes to either of them. So a fact in
