@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
+import { tmpdir } from "node:os";
 import { initStandaloneDb, type RecallDb } from "../src/db/client.js";
 import { createMemory, rejectMemory } from "../src/models/memory.js";
 import { resolveCloudPaths } from "../src/cloud/paths.js";
@@ -45,7 +46,7 @@ function local(text = "# Recall: owner/repo\n\n## Rules\n- Keep local text.\n", 
 }
 
 async function configured(): Promise<{ db: RecallDb; env: NodeJS.ProcessEnv }> {
-  const home = mkdtempSync("/tmp/recall-cloud-query-enrichment-");
+  const home = mkdtempSync(join(tmpdir(), "recall-cloud-query-enrichment-"));
   cleanups.push(home);
   const env = { HOME: home, RECALL_DATA_DIR: join(home, ".recall"), PATH: "/usr/bin" };
   const { service } = makeService(env);
@@ -91,10 +92,12 @@ function seedLargeDb(db: RecallDb, count: number): void {
 
 beforeEach(() => {
   resetCloudQueryEnrichmentForTests();
+  vi.stubEnv("RECALL_EMBEDDINGS_DISABLED", "true");
   vi.stubGlobal("fetch", vi.fn());
 });
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   vi.unstubAllGlobals();
   resetCloudQueryEnrichmentForTests();
   resetQueryDedupeWorkerForTests();

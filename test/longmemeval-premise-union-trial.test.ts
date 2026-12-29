@@ -1,5 +1,6 @@
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { tmpdir } from "node:os";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CATEGORY_UNION_SENTENCE } from "../benchmark/longmemeval-premise-check.js";
 import { sha256, type Call, type ModelCall } from "../benchmark/longmemeval-qa-support.js";
@@ -18,7 +19,7 @@ const call = (text: string | null, error: string | null = null): Call => ({ text
 function fixture(mutate?: (cases: ReturnType<typeof makeCases>) => void) {
   const cases = makeCases();
   mutate?.(cases);
-  const dir = makeTemp("/tmp/recall-lme-union-trial-");
+  const dir = makeTemp(join(tmpdir(), "recall-lme-union-trial-"));
   const input = join(dir, "input.json"), report = join(dir, "report.json");
   const inputBytes = Buffer.from(JSON.stringify({ cases }));
   const reportBytes = Buffer.from(JSON.stringify({
@@ -175,7 +176,7 @@ describe("premise union check-only screen", () => {
   });
 
   it("sends the unchanged native premise request for both policies", async () => {
-    const keyFile = join(makeTemp("/tmp/recall-lme-union-key-"), "key");
+    const keyFile = join(makeTemp(join(tmpdir(), "recall-lme-union-key-")), "key");
     writeFileSync(keyFile, "test-token\n");
     vi.stubEnv("DGX_BASE_URL", "http://127.0.0.1:9/v1");
     vi.stubEnv("DGX_KEY_FILE", keyFile);

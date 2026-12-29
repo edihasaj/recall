@@ -1,5 +1,6 @@
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { tmpdir } from "node:os";
 import { pathToFileURL } from "node:url";
 import { afterEach, expect, it, vi } from "vitest";
 import { initStandaloneDb } from "../src/db/client.js";
@@ -22,7 +23,7 @@ afterEach(() => {
 });
 
 function fixture() {
-  const home = mkdtempSync("/tmp/recall-private-index-");
+  const home = mkdtempSync(join(tmpdir(), "recall-private-index-"));
   cleanups.push(() => rmSync(home, { recursive: true, force: true }));
   const env = { HOME: home, RECALL_DATA_DIR: join(home, ".recall") };
   mkdirSync(env.RECALL_DATA_DIR);
