@@ -1,13 +1,11 @@
 import type { RecallDb } from "../db/client.js";
 import {
   appendEvidence,
-  countDistinctCorrectionSessions,
   createMemory,
   setMemoryNote,
   getMemory,
   incrementMemoryRepetition,
   listRepos,
-  promoteMemory,
   queryMemories,
   restoreAutoInject,
   updateMemoryCaptureContext,
@@ -28,6 +26,7 @@ import { getRepoQualityProfile, seedCandidateConfidence } from "../repo/quality.
 import { withoutSecret } from "../security/redaction.js";
 import type { ExtractRulesFromPromptResult } from "./tasks.js";
 import type { ApplyOutcome } from "./appliers-types.js";
+import { promoteIfRepeated } from "./repeat-promotion.js";
 
 // LLM-primary capture applier. The LLM extracted zero or more rules from the
 // raw user prompt; for each one we create a candidate memory (subject to
@@ -163,15 +162,10 @@ export function applyExtractRulesFromPrompt(
       }
 
       const updated = getMemory(db, duplicate.id);
-      if (
-        updated &&
-        updated.status !== "active" &&
-        !updated.capture_context?.scope_unresolved &&
-        !rule.is_destructive_risky &&
-        !isHighRiskRule(updated.text) &&
-        countDistinctCorrectionSessions(updated) >= ruleProfile.repeat_sessions_required
-      ) {
-        promoteMemory(db, duplicate.id, "repeat_correction");
+      if (updated && promoteIfRepeated(db, duplicate.id, {
+        byAgent,
+        blocked: rule.is_destructive_risky,
+      })) {
         const after = getMemory(db, duplicate.id);
         recordAuditWithSnapshot(
           db,

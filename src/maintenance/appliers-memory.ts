@@ -1,11 +1,17 @@
 import { eq } from "drizzle-orm";
 import type { RecallDb } from "../db/client.js";
 import { memories } from "../db/schema.js";
-import { getMemory, setMemoryNote } from "../models/memory.js";
-import { asReports, isConfirmedByUser, isUmpSourceRecord, isUsersOwn } from "../capture/provenance.js";
+import { appendEvidence, getMemory, setMemoryNote } from "../models/memory.js";
+import { rowToMemory } from "../models/memory-row.js";
+import { asReports, isConfirmedByUser, isUmpSourceRecord, isUserWritten, isUsersOwn } from "../capture/provenance.js";
 import { mergeConflict, rewordingConflict } from "../capture/merge-guard.js";
 import { recordAuditWithSnapshot } from "../audit/trail.js";
-import { queueMemoryEmbeddingSync } from "../embeddings/embeddings.js";
+import {
+  loadEmbeddingConfigFromEnv,
+  loadStoredVectors,
+  queueMemoryEmbeddingSync,
+} from "../embeddings/embeddings.js";
+import { promoteIfRepeated } from "./repeat-promotion.js";
 import type { MaintenanceTask, MemoryItem } from "../types.js";
 import type {
   RefineCandidateResult,
@@ -240,15 +246,23 @@ export function applyMergeDuplicates(
   const losers = same.filter((memory) => memory !== winner && !isConfirmedByUser(memory)
     && holdsFor(memory, winner!.path_scope) && !mergeConflict(winner!, memory.text));
   if (!winner || losers.length === 0) return { audit_entry_id: null, target_id: winnerId, changed_fields: [] };
+  // A loser said in other words keeps the winner's date, so a statement said
+  // in between would look like the last word even though it came first.
+  // Such a loser stays, so the later statement is not hidden by the merge.
+  const mergeable = losers.filter((loser) => !hasInterveningStatement(db, winner!, loser, new Set(same.map((m) => m.id))));
+  if (mergeable.length === 0) return { audit_entry_id: null, target_id: winnerId, changed_fields: [] };
+  const losersToMerge = mergeable;
   // Better words are meant for the chosen one, and nothing of a report gets into the user's own.
-  const keepsItsWords = winner !== chosen || (isUsersOwn(winner) && !losers.every(isUsersOwn));
+  const keepsItsWords = winner !== chosen || (isUsersOwn(winner) && !losersToMerge.every(isUsersOwn));
 
   const now = new Date().toISOString();
   const changed: string[] = [];
   const actor = `maintenance:${task.claimed_by ?? "unknown"}`;
+  const before = winner;
 
   // Where it holds is what the user said. Joining two sentences does not change that, so winner_scope is not used.
-  const text = result.winner_text && !keepsItsWords ? betterWords(winner, result.winner_text, losers) : winner.text;
+  const text = result.winner_text && !keepsItsWords ? betterWords(winner, result.winner_text, losersToMerge) : winner.text;
+  let winnerChanged = false;
   if (text !== winner.text) {
     db.update(memories)
       .set({
@@ -259,22 +273,52 @@ export function applyMergeDuplicates(
       .where(eq(memories.id, winner.id))
       .run();
     queueMemoryEmbeddingSync(db, winner.id);
+    winnerChanged = true;
+  }
 
+  // The loser's evidence comes to the winner, so two sessions in which the
+  // user said it count as two, not one. A report stays a report.
+  const knownSessions = new Set(
+    before.evidence.filter((entry) => entry.type === "session_correction").map((entry) => entry.session),
+  );
+  let newSessions = 0;
+  for (const loser of losersToMerge) {
+    for (const entry of loser.evidence.filter(isUserWritten)) {
+      if (entry.type === "session_correction" && !knownSessions.has(entry.session)) {
+        knownSessions.add(entry.session);
+        newSessions += 1;
+      }
+      appendEvidence(db, winner.id, byAgent ? asReports([entry])[0]! : entry);
+    }
+  }
+  if (newSessions > 0) {
+    db.update(memories)
+      .set({ repetition_count: before.repetition_count + newSessions, updated_at: now })
+      .where(eq(memories.id, winner.id))
+      .run();
+    winnerChanged = true;
+  }
+  const afterEvidence = getMemory(db, winner.id);
+  if (afterEvidence && afterEvidence.evidence.length > before.evidence.length) winnerChanged = true;
+
+  const promoted = promoteIfRepeated(db, winner.id, { byAgent });
+  let winnerAuditId: string | null = null;
+  if (winnerChanged || promoted) {
     const after = getMemory(db, winner.id);
-    recordAuditWithSnapshot(
+    winnerAuditId = recordAuditWithSnapshot(
       db,
       winner.id,
-      "edited",
+      promoted ? "promoted" : "edited",
       actor,
       `merged_winner:${task.id}`,
-      winner,
+      before,
       after ?? null,
     );
     changed.push(`winner:${winner.id}`);
   }
 
   // Reject losers with supersedes=winner.
-  for (const loser of losers) {
+  for (const loser of losersToMerge) {
     db.update(memories)
       .set({
         status: "rejected",
@@ -300,10 +344,53 @@ export function applyMergeDuplicates(
   }
 
   return {
-    audit_entry_id: null,
+    audit_entry_id: winnerAuditId,
     target_id: winner.id,
     changed_fields: changed,
   };
+}
+
+function userWrittenTimes(memory: MemoryItem): number[] {
+  return memory.evidence
+    .filter(isUserWritten)
+    .map((entry) => Date.parse(entry.timestamp))
+    .filter((time) => Number.isFinite(time));
+}
+
+function dot(a: Float32Array, b: Float32Array): number {
+  let sum = 0;
+  for (let i = 0; i < a.length; i++) sum += a[i] * b[i];
+  return sum;
+}
+
+function hasInterveningStatement(
+  db: RecallDb,
+  winner: MemoryItem,
+  loser: MemoryItem,
+  sameIds: ReadonlySet<string>,
+): boolean {
+  const config = loadEmbeddingConfigFromEnv();
+  if (!config) return false;
+  const winnerTimes = userWrittenTimes(winner);
+  const loserTimes = userWrittenTimes(loser);
+  if (winnerTimes.length === 0 || loserTimes.length === 0) return false;
+  const earliest = Math.min(...winnerTimes, ...loserTimes);
+  const latest = Math.max(...winnerTimes, ...loserTimes);
+  if (latest <= earliest) return false;
+  const rows = db.select().from(memories).all();
+  const vectors = loadStoredVectors(db, rows, config);
+  const winnerVector = vectors.get(winner.id);
+  const loserVector = vectors.get(loser.id);
+  if (!winnerVector || !loserVector) return false;
+  return rows.map(rowToMemory).filter((other) =>
+    !sameIds.has(other.id) && other.status !== "rejected" && other.repo === winner.repo && isUsersOwn(other),
+  ).some((other) => {
+    const times = userWrittenTimes(other);
+    const latestOther = times.length > 0 ? Math.max(...times) : undefined;
+    if (latestOther === undefined || latestOther <= earliest || latestOther >= latest) return false;
+    const vector = vectors.get(other.id);
+    return Boolean(vector) && (dot(vector!, winnerVector) >= 0.8 || dot(vector!, loserVector) >= 0.8);
+  });
 }
 
 /** Store a written note unless the memory gained one meanwhile; never overwrite. */
