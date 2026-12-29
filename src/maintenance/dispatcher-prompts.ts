@@ -89,7 +89,8 @@ function buildExtractRulesFromPromptPrompt(task: MaintenanceTask): Prompt {
   ].join(" ");
   const recentToolsSummary = summarizeRecentToolCalls(payload.recent_tool_calls);
   const user = [
-    `Repo: ${JSON.stringify(payload.repo ?? null)}`,
+    // Not its name: in 14 of 364 lines a model wrote it where the user had named another product, or none.
+    `Repo: ${payload.repo ? "the one this session runs in" : null}`,
     `Path: ${JSON.stringify(payload.path ?? null)}`,
     `Agent: ${JSON.stringify(payload.agent ?? null)}`,
     payload.prev_assistant_turn

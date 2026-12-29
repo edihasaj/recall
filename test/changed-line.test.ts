@@ -1,0 +1,234 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { buildSessionList } from "../src/compiler/session-list.js";
+import { closeDb, type RecallDb } from "../src/db/client.js";
+import { nearestLines, withChanges } from "../src/maintenance/changed-line.js";
+import { dispatchPendingTasks } from "../src/maintenance/dispatcher.js";
+import { enqueueExtractRulesFromPrompt, listTasks } from "../src/maintenance/tasks.js";
+import { createMemory, getMemory, queryMemories, type CreateMemoryInput } from "../src/models/memory.js";
+import type { MaintenanceTask } from "../src/types.js";
+import { clearOwnEnv, freshOwnStore, startOwnStub, useOwnEnv, type OwnStub } from "./helpers/own-server.js";
+
+// "The gym: friday now" alone holds nothing that lasts. Next to the line about the gym it says that this line is over.
+
+const repo = "acme/shop";
+const GYM = "The gym closes on Monday.";
+const NOW = "The gym closes on Friday now, no longer on Monday.";
+let stub: OwnStub;
+let db: RecallDb;
+
+beforeEach(async () => {
+  stub = await startOwnStub();
+  useOwnEnv(stub.url);
+  vi.stubEnv("RECALL_EMBEDDINGS_DISABLED", "true");
+  db = freshOwnStore();
+});
+afterEach(async () => {
+  closeDb();
+  await stub.close();
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+  clearOwnEnv();
+});
+
+const DAY = 86_400_000;
+const before = (days: number): string => new Date(Date.now() - days * DAY).toISOString();
+/** What he said some days ago. */
+function line(text: string, days = 9, more: Partial<CreateMemoryInput> = {}, evidence: object = {}): string {
+  return createMemory(db, {
+    type: "decision", text, scope: "repo", repo, source: "user_correction", confidence: 0.5, dedupe: false,
+    evidence: [{ type: "session_correction", session: `day-${days}`, timestamp: before(days), context: text, typed: true, ...evidence }], ...more,
+  });
+}
+let asked = 0;
+/** He types a message in which the model finds nothing that lasts. */
+async function type(raw_prompt: string, more: object = {}): Promise<void> {
+  enqueueExtractRulesFromPrompt(db, { prompt_id: `m-${asked += 1}`, raw_prompt, repo, path: null, agent: "claude-code", session_id: "today", typed: true, queued_for: "own", ...more });
+  await dispatchPendingTasks(db, { provider: "own" });
+}
+const changes = (note: number, words: string, now: string) => { stub.changed = { changed: [{ note, words, now }] }; };
+const texts = (): string[] => queryMemories(db, { repo }).map(({ text }) => text).sort();
+const question = (): string => (stub.aboutChanges.at(-1)!.body.messages as Array<{ content: string }>)[1]!.content;
+
+describe("a message that changes something in passing", () => {
+  it("makes a new line of the older one, and the later one holds", async () => {
+    const old = line(GYM, 9, { note: "opening hours" });
+    changes(1, "gym: friday now", NOW);
+    await type("the gym: friday now");
+    expect(texts()).toEqual([NOW, GYM].sort());
+    const [fresh] = queryMemories(db, { repo }).filter(({ text }) => text === NOW);
+    expect(fresh).toMatchObject({ type: "decision", scope: "repo", status: "candidate", note: "opening hours" });
+    expect(fresh!.evidence).toMatchObject([{ session: "today", context: "the gym: friday now", typed: true }]);
+    // The old one was not said again.
+    expect([getMemory(db, old)!.repetition_count, getMemory(db, old)!.evidence.length]).toEqual([0, 1]);
+    const list = buildSessionList(db, { repo }).parts[0]!.text;
+    expect(list.indexOf(NOW)).toBeGreaterThan(list.indexOf(GYM));
+  });
+
+  it("shows the model the older lines and the message, and looks a second time when nothing changed", async () => {
+    line(GYM);
+    await type("the gym: friday now");
+    expect([stub.requests.length, stub.secondLooks.length, stub.aboutChanges.length]).toEqual([1, 1, 1]);
+    expect(question()).toContain(`NOTEBOOK:\n1. ${GYM}\n\nNEW MESSAGE:\n"the gym: friday now"`);
+    expect(texts()).toEqual([GYM]);
+    expect(listTasks(db, { status: "pending" })).toHaveLength(0);
+  });
+
+  it("shows his own words behind a line that was translated", async () => {
+    line("The delivery at the pear costs 3.", 9, {}, { own_words: "die lieferung bei birne kostet 3" });
+    await type("birne lieferung 2,50 ab jetzt");
+    expect(question()).toContain('1. The delivery at the pear costs 3. (own words: "die lieferung bei birne kostet 3")');
+  });
+
+  it("keeps the place where the older line holds", async () => {
+    line("Files in the gym folder have two spaces.", 9, { type: "rule", scope: "path", path_scope: "src/gym" });
+    changes(1, "four", "Files in the gym folder have four spaces now, no longer two.");
+    await type("gym folder files: four spaces");
+    expect(queryMemories(db, { repo }).filter(({ text }) => text.includes("four"))).toMatchObject([{ type: "rule", scope: "path", path_scope: "src/gym" }]);
+  });
+});
+
+describe("a message in which the model also finds something alone", () => {
+  /** What it finds in the message alone, each with the words that it goes by. */
+  const finds = (...found: Array<[text: string, quote: string, more?: object]>) => stub.respond(() => ({ status: 200, json: { choices: [{ message: { content: JSON.stringify({
+    rules: found.map(([text, durability_evidence, more]) => ({ text, type: "rule", scope: "repo", confidence: 0.9, durability: "durable", durability_evidence, affects: "a new note", ...more })),
+  }) } }] } }));
+  const fresh = (...old: string[]): string[] => texts().filter((text) => !old.includes(text));
+
+  it("gets the sentence that knows the older line, and not both", async () => {
+    line(GYM, 9, { note: "an old note" });
+    finds(["Close things on Friday.", "closes friday now"]);
+    changes(1, "the gym closes friday now", NOW);
+    await type("add a map, and btw the gym closes friday now");
+    expect(fresh(GYM)).toEqual([NOW]);
+    expect(queryMemories(db, { repo }).find(({ text }) => text === NOW)).toMatchObject({ type: "decision", note: "a new note" });
+    expect([stub.requests.length, stub.secondLooks.length, stub.aboutChanges.length]).toEqual([1, 0, 1]);
+  });
+
+  it("keeps what stands at another place of the message", async () => {
+    line(GYM);
+    finds(["Nora answers the mails.", "nora does the mails"], ["Something short-lived.", "the gym closes friday now", { durability: "ephemeral" }], ["Without a quote.", ""]);
+    changes(1, "the gym closes friday now", NOW);
+    await type("nora does the mails, the gym closes friday now");
+    expect(fresh(GYM)).toEqual([NOW, "Nora answers the mails.", "Without a quote."].sort());
+  });
+
+  it("keeps it also when only a word or two are the same", async () => {
+    line(GYM);
+    finds(["Nora answers the mails about the gym.", "nora does the mails about the gym"]);
+    changes(1, "the gym closes friday now", NOW);
+    await type("nora does the mails about the gym closes friday now");
+    expect(fresh(GYM)).toEqual([NOW, "Nora answers the mails about the gym."].sort());
+  });
+
+  it("keeps the sentence found alone when only what is gone is the same in both", async () => {
+    line("The gym closes on Monday.");
+    finds(["The team call is on Friday, no longer on Monday.", "the team call is on friday, monday is over"]);
+    changes(1, "the team call is on friday, monday is over", "The gym closes on Friday now, no longer on Monday.");
+    await type("the team call is on friday, monday is over");
+    expect(fresh(GYM)).toEqual(["The team call is on Friday, no longer on Monday."]);
+  });
+
+  it("knows the older line by his own words too, but not by one of them", async () => {
+    const own = "die lieferung bei birne kostet 3 am montag";
+    line("The delivery at the pear costs 3 on Monday.", 9, {}, { own_words: own });
+    const now = "The delivery at the pear costs 2.50 now, no longer 3.";
+    finds(["Deliver to the pear.", "birne lieferung 2,50 ab jetzt"]);
+    changes(1, "birne lieferung 2,50 ab jetzt", now);
+    await type("birne lieferung 2,50 ab jetzt");
+    expect(fresh("The delivery at the pear costs 3 on Monday.")).toEqual([now]);
+
+    const words = "treffen freitag statt montag";
+    const call = { text: "The call is on Friday.", type: "rule" as const, scope: "repo" as const, confidence: 0.9, durability_evidence: words };
+    const made = { ...call, text: "The delivery at the pear costs 3 on Friday now, no longer on Monday." };
+    const older = queryMemories(db, { repo }).find(({ text }) => text.endsWith("on Monday."))!;
+    const task = { kind: "extract_rules_from_prompt", payload: { raw_prompt: words } } as unknown as MaintenanceTask;
+    expect(withChanges(task, [call], [{ older, rule: made }])).toEqual([call]);
+  });
+
+  it("brings no more than one answer may", async () => {
+    line(GYM);
+    finds(...Array.from({ length: 10 }, (_, i) => [`Rule number ${"abcdefghij"[i]} for the ${"abcdefghij"[i]} team.`, `rule ${i}`] as [string, string]));
+    changes(1, "the gym closes friday now", NOW);
+    await type(`the gym closes friday now ${Array.from({ length: 10 }, (_, i) => `rule ${i}`).join(" ")}`);
+    expect(fresh(GYM)).toHaveLength(10);
+    expect(fresh(GYM)).toContain(NOW);
+  });
+});
+
+describe("the question about changes", () => {
+  it("is not asked when he has said nothing about it", async () => {
+    await type("the gym: friday now");
+    line("Invoices go out on the first.");
+    await type("the gym: friday now, please");
+    line("The gym of another project closes on Monday.", 9, { repo: "acme/other" });
+    line("The gym closes on Monday, says an agent.", 9, {}, { reported_by_agent: true });
+    await type("the gym: friday now, thanks");
+    expect(stub.aboutChanges).toHaveLength(0);
+  });
+
+  it("is not asked about a long text", async () => {
+    line(GYM);
+    await type(`the gym: friday now. ${"And so on. ".repeat(200)}`);
+    expect(stub.aboutChanges).toHaveLength(0);
+  });
+
+  it("is asked of no paid model", async () => {
+    line(GYM);
+    const bodies: string[] = [];
+    vi.stubEnv("OPENAI_API_KEY", "test-key-not-real");
+    vi.stubGlobal("fetch", async (_url: string, init: { body: string }) => {
+      bodies.push(init.body);
+      return new Response(JSON.stringify({ choices: [{ message: { content: '{"rules":[]}' } }] }), { status: 200 });
+    });
+    enqueueExtractRulesFromPrompt(db, { prompt_id: "paid", raw_prompt: "the gym: friday now", repo, path: null, agent: "claude-code", session_id: "today" });
+    await dispatchPendingTasks(db, { provider: "openai" });
+    expect(bodies).toHaveLength(1);
+  });
+
+  it("comes again later when the server goes away in between", async () => {
+    line(GYM);
+    stub.changed = null;
+    stub.respond((request) => (JSON.stringify(request.body).includes("NOTEBOOK:") ? { status: 503, json: {} } : { status: 200, json: { choices: [{ message: { content: '{"rules":[]}' } }] } }));
+    await type("the gym: friday now");
+    expect(listTasks(db, { status: "pending" })).toHaveLength(1);
+  });
+
+  it.each<[string, unknown]>([
+    ["words that he did not type", { changed: [{ note: 1, words: "gym: sunday", now: "The gym closes on Sunday now." }] }],
+    ["no words", { changed: [{ note: 1, words: "", now: NOW }] }],
+    ["the older line again", { changed: [{ note: 1, words: "the gym", now: "the gym closes on Monday" }] }],
+    ["a line that was not shown", { changed: [{ note: 2, words: "friday now", now: NOW }, { note: "x", words: "friday now", now: NOW }] }],
+    ["something else than an answer", { changed: [null, "friday"], rules: 1 }],
+    ["no list", { changed: "friday" }],
+  ])("changes nothing when it brings %s", async (_, answer) => {
+    const old = line(GYM);
+    stub.changed = answer;
+    await type("the gym: friday now");
+    expect(texts()).toEqual([GYM]);
+    expect(getMemory(db, old)!.repetition_count).toBe(0);
+    expect(listTasks(db, { status: "pending" })).toHaveLength(0);
+  });
+});
+
+describe("the lines that are shown", () => {
+  const all = () => queryMemories(db, { repo });
+  const vectors = (given: Record<string, number[]>) => new Map(all().flatMap(({ id, text }) => (given[text] ? [[id, Float32Array.from(given[text])] as const] : [])));
+
+  it("are the three nearest by meaning, and those with the same words", () => {
+    const given = { "The studio opens late.": [1, 0], "Its door is blue.": [0.9, 0.436], "It has a sauna.": [0.8, 0.6], "It has a pool.": [0.7, 0.714], "Tabs, not spaces.": [0.1, 0.995] };
+    Object.keys(given).forEach((text) => line(text));
+    line(GYM);
+    const found = nearestLines("the gym closes friday", all(), Float32Array.from([2, 0]), vectors(given)).map(({ text }) => text);
+    expect(found).toEqual(["The studio opens late.", "Its door is blue.", "It has a sauna.", GYM]);
+  });
+
+  it("are found by his own words when the line is a translation", () => {
+    line("The delivery at the pear costs 3.", 9, {}, { own_words: "die lieferung bei birne kostet 3" });
+    expect(nearestLines("birne lieferung 2,50 ab jetzt", all(), null, new Map())).toHaveLength(1);
+  });
+
+  it("are none when nothing is near", () => {
+    line(GYM);
+    expect(nearestLines("fix the red button", all(), Float32Array.from([1, 0]), vectors({ [GYM]: [0.5, 0.866] }))).toEqual([]);
+  });
+});

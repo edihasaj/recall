@@ -1,0 +1,151 @@
+import type { RecallDb } from "../db/client.js";
+import { repeatConflict } from "../capture/merge-guard.js";
+import { ownWordsOf } from "../capture/own-words.js";
+import { renderMemoryText, renderOwnWords } from "../compiler/context-render.js";
+import { memoriesOnList } from "../compiler/session-list.js";
+import { generateEmbedding, loadEmbeddingConfigFromEnv, loadStoredVectors } from "../embeddings/embeddings.js";
+import { isFunctionWord } from "../security/secret-values.js";
+import { retrievalMatchScore } from "../text/match.js";
+import type { MaintenanceTask, MemoryItem } from "../types.js";
+import type { Prompt } from "./dispatcher-prompts.js";
+import type { ExtractedRule } from "./tasks.js";
+
+// People say in passing that something is different now: "the gym: friday now". Read alone, such a message holds nothing
+// that lasts, and the older line stays on the list as if it still held. Next to that line a model sees what changed.
+
+/** Of 160 invented messages 154 had the line they were about among the three nearest of 231. */
+const NEAREST = 3;
+const LEAST_LIKENESS = 0.6;
+const LEAST_WORDS = 0.3;
+/** What is longer is no remark in passing, and it is slow to compare. */
+const LONGEST_MESSAGE = 2_000;
+/** As many as one answer may bring. */
+const MOST_RULES = 10;
+
+const SYSTEM = [
+  "You keep the notebook of a user who works with coding agents. He has typed a new message. Decide whether it says that something in the notebook is different from now on, or does not hold any more.",
+  "People say this in passing, beside an order or a question, and often give only the new value: 'the gym: friday now', 'it's 12 people btw', 'nora left, ask pavel', 'no, that's the old folder, we use /srv/files'. That counts.",
+  "It does not count when the message asks about it or wonders whether it could be otherwise; when it is an idea, a wish or a plan that is not decided; when it holds only this time, today or this week; when somebody else says or wants it; when it is about another product, person or place than the note; and when the note still holds, also when the message has to do with it.",
+  "For each note that is different from now on, return its number, the exact words of the message that say so, and the note as it has to read now: one plain English sentence that names the same thing as before with the new value, and what no longer holds: 'The gym opens on Friday now, no longer on Monday.' Write each name as the user wrote it.",
+  "Most messages change nothing. When you are not sure, return an empty list.",
+  "Respond with a single JSON object matching the required schema, no prose, no markdown fences.",
+].join(" ");
+
+const flat = (text: string): string => text.replace(/\s+/g, " ").trim().toLowerCase();
+
+/** What stands on the list of a session and has to do with the message, the nearest first. */
+export async function linesAbout(db: RecallDb, task: MaintenanceTask): Promise<MemoryItem[]> {
+  const { raw_prompt: message, repo } = task.payload;
+  if (task.kind !== "extract_rules_from_prompt" || typeof message !== "string" || message.length > LONGEST_MESSAGE) return [];
+  const lines = memoriesOnList(db, { repo: typeof repo === "string" ? repo : null });
+  if (lines.length === 0) return [];
+  const config = loadEmbeddingConfigFromEnv();
+  // Without the local model, or while it cannot be loaded, the words have to do.
+  const vector = config ? await generateEmbedding(message, config, "query").catch(() => null) : null;
+  return nearestLines(message, lines, vector, config && vector ? loadStoredVectors(db, lines, config) : new Map());
+}
+
+/** The nearest by meaning, and behind them the nearest by words that are not among those. */
+export function nearestLines(
+  message: string,
+  lines: readonly MemoryItem[],
+  vector: Float32Array | null,
+  vectors: ReadonlyMap<string, Float32Array>,
+): MemoryItem[] {
+  const length = vector ? Math.hypot(...vector) || 1 : 1;
+  const byMeaning = nearest(lines, LEAST_LIKENESS, ({ id }) => {
+    const other = vectors.get(id);
+    return vector && other?.length === vector.length ? other.reduce((sum, value, i) => sum + value * vector[i]!, 0) / length : 0;
+  });
+  // In his own language, his own sentence is nearer than the English line.
+  const byWords = nearest(lines, LEAST_WORDS, (line) =>
+    Math.max(...[line.text, ownWordsOf(line) ?? ""].map((text) => retrievalMatchScore(message, text).score)));
+  return [...new Set([...byMeaning, ...byWords])];
+}
+
+function nearest(lines: readonly MemoryItem[], least: number, likeness: (line: MemoryItem) => number): MemoryItem[] {
+  return lines.map((line) => ({ line, likeness: likeness(line) })).filter((one) => one.likeness >= least)
+    .sort((a, b) => b.likeness - a.likeness).slice(0, NEAREST).map(({ line }) => line);
+}
+
+export function changeQuestion(task: MaintenanceTask, lines: readonly MemoryItem[]): Prompt {
+  const user = [
+    "NOTEBOOK:",
+    ...lines.map((line, at) => `${at + 1}. ${renderMemoryText(line)}${renderOwnWords(line)}`),
+    "",
+    "NEW MESSAGE:",
+    JSON.stringify(task.payload.raw_prompt),
+    "",
+    'Return JSON: {"changed": [{"note": number, "words": string, "now": string}]}. Return {"changed": []} when nothing in the notebook is different from now on.',
+  ].join("\n");
+  return { system: SYSTEM, user, max_output_tokens: 800 };
+}
+
+export interface ChangedLine {
+  older: MemoryItem;
+  rule: ExtractedRule;
+}
+
+/** What the message does not say, and what says the same as before, is no change. */
+export function changedLines(task: MaintenanceTask, lines: readonly MemoryItem[], answer: unknown): ChangedLine[] {
+  const changed = (answer as { changed?: unknown } | null)?.changed;
+  const message = flat(String(task.payload.raw_prompt));
+  return (Array.isArray(changed) ? changed : []).flatMap((one: { note?: unknown; words?: unknown; now?: unknown } | null) => {
+    const older = lines[Number(one?.note) - 1];
+    const [words, now] = [String(one?.words ?? "").trim(), String(one?.now ?? "").trim()];
+    if (!older || !words || !now || !message.includes(flat(words)) || !repeatConflict(older, now)) return [];
+    const { type, scope, path_scope, note } = older;
+    return [{ older, rule: { text: now, type, scope, path_scope, confidence: 0.8, durability: "durable" as const, durability_evidence: words.slice(0, 500), affects: note } }];
+  });
+}
+
+/**
+ * What the model found in the message alone, together with what it found next to the older lines. Where both go by the
+ * same words of the message, the second one stays: it knows which thing is meant and what no longer holds. "We keep the
+ * grades in the database, not in Excel" is read alone as a sentence about something else.
+ */
+export function withChanges(task: MaintenanceTask, found: readonly ExtractedRule[], changed: readonly ChangedLine[]): ExtractedRule[] {
+  const message = flat(String(task.payload.raw_prompt));
+  const twin = ({ rule }: ChangedLine): ExtractedRule | undefined => found.find((one) => isSamePlace(message, one, rule));
+  const kept = changed.filter((one) => !twin(one) || isAboutOlder(message, one));
+  const replaced = new Set(kept.map(twin));
+  return [
+    ...kept.map((one) => ({ ...one.rule, affects: twin(one)?.affects ?? one.rule.affects })),
+    ...found.filter((one) => !replaced.has(one)),
+  ].slice(0, MOST_RULES);
+}
+
+interface Span {
+  start: number;
+  end: number;
+}
+
+/** Whether both go by the same words: at least half of the shorter quote is in the other one. */
+function isSamePlace(message: string, one: ExtractedRule, other: ExtractedRule): boolean {
+  const [a, b] = [one, other].map(({ durability_evidence }) => {
+    const quote = flat(String(durability_evidence ?? ""));
+    const start = quote ? message.indexOf(quote) : -1;
+    return { start, end: start + quote.length };
+  }) as [Span, Span];
+  if (a.start < 0 || b.start < 0) return false;
+  const shared = Math.min(a.end, b.end) - Math.max(a.start, b.start);
+  return shared >= Math.min(a.end - a.start, b.end - b.start) / 2;
+}
+
+/**
+ * Whether the message names something of the older line that still stands in the new one, or that he wrote there
+ * himself. When only the day or the tool that is gone is the same in both, it is about another thing.
+ */
+function isAboutOlder(message: string, { older, rule }: ChangedLine): boolean {
+  const typed = tellingWords(message);
+  const stays = tellingWords(rule.text.replace(/,\s*(?:and\s+)?no longer\b.*$/is, ""));
+  const inBoth = [...tellingWords(older.text)].filter((word) => typed.has(word) && stays.has(word));
+  const inHisOwn = [...tellingWords(ownWordsOf(older) ?? "")].filter((word) => typed.has(word));
+  return inBoth.length >= 1 || inHisOwn.length >= 2;
+}
+
+/** The beginnings of the words, because an ending changes with the sentence. */
+function tellingWords(text: string): Set<string> {
+  const words = text.toLowerCase().match(/\p{L}{3,}/gu) ?? [];
+  return new Set(words.filter((word) => !isFunctionWord(word)).map((word) => word.slice(0, 5)));
+}

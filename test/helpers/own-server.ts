@@ -27,8 +27,12 @@ export interface OwnStub {
   aboutSecrets: StubRequest[];
   /** The same question once more, because the first answer was empty. */
   secondLooks: StubRequest[];
+  /** Whether the message changes something that he said before. Asked when both looks found nothing. */
+  aboutChanges: StubRequest[];
   /** What it answers to the question about secrets. */
   named: unknown;
+  /** What it answers to the question about changes. */
+  changed: unknown;
   respond: (answer: (req: StubRequest) => StubAnswer) => void;
   close: () => Promise<void>;
 }
@@ -43,7 +47,8 @@ export async function startOwnStub(): Promise<OwnStub> {
   const requests: StubRequest[] = [];
   const aboutSecrets: StubRequest[] = [];
   const secondLooks: StubRequest[] = [];
-  const stub = { requests, aboutSecrets, secondLooks, named: { secrets: [] } as unknown };
+  const aboutChanges: StubRequest[] = [];
+  const stub = { requests, aboutSecrets, secondLooks, aboutChanges, named: { secrets: [] } as unknown, changed: { changed: [] } as unknown };
   const server: Server = createServer((req, res) => {
     let raw = "";
     req.on("data", (chunk) => { raw += chunk; });
@@ -51,10 +56,10 @@ export async function startOwnStub(): Promise<OwnStub> {
       const request = { url: req.url ?? "", body: raw ? JSON.parse(raw) as Record<string, unknown> : {} };
       const isAboutSecrets = raw.includes("You guard a notebook.");
       const isSecondLook = raw.includes("A first reader found nothing in this prompt.");
-      (isAboutSecrets ? aboutSecrets : isSecondLook ? secondLooks : requests).push(request);
-      const { status, json } = isAboutSecrets
-        ? { status: 200, json: { choices: [{ message: { content: JSON.stringify(stub.named) } }] } }
-        : answer(request);
+      const isAboutChanges = raw.includes("You keep the notebook of a user");
+      (isAboutSecrets ? aboutSecrets : isAboutChanges ? aboutChanges : isSecondLook ? secondLooks : requests).push(request);
+      const fixed = isAboutSecrets ? stub.named : isAboutChanges ? stub.changed : null;
+      const { status, json } = fixed ? { status: 200, json: { choices: [{ message: { content: JSON.stringify(fixed) } }] } } : answer(request);
       res.writeHead(status, { "Content-Type": "application/json" });
       res.end(JSON.stringify(json));
     });
