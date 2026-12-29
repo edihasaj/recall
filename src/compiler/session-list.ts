@@ -1,12 +1,12 @@
 import type { RecallDb } from "../db/client.js";
 import { CONFIDENCE, type MemoryItem } from "../types.js";
 import { queryMemories } from "../models/memory.js";
-import { hasNonDurableProvenance, isConfirmedByUser, isUsersOwn } from "../capture/provenance.js";
+import { hasNonDurableProvenance, isConfirmedByUser, isUsersOwn, lastSaidAt } from "../capture/provenance.js";
 import { isHighRiskRule } from "../capture/correction.js";
 import { memoryRepoAliases } from "../repo/aliases.js";
 import { CONFIDENCE_EPSILON } from "./context-query.js";
 import { dedupeById, filterSessionScoped } from "./context-rank.js";
-import { dedupeMemoriesForInjection, renderMemoryText } from "./context-render.js";
+import { canonicalInjectionText, renderMemoryText, renderSaidAt } from "./context-render.js";
 
 export const SESSION_LIST_MAX_PART_CHARS = 9_000;
 export const SESSION_LIST_MAX_PARTS = 4;
@@ -15,13 +15,15 @@ const PATH_MAX_CHARS = 200;
 const PATH_RE = /^[\p{L}\p{N}_@.~*?{}[\],+/\\-]+$/u;
 /** Kept free in the last part that may be, for the line that says how many are left out. */
 const LEFT_OUT_LINE_CHARS = 100;
-export const SESSION_LIST_CONFIRMED_HEADING = "Confirmed:";
+// These words are measured with real agents, see docs/configuration.md. "Not confirmed" and "no
+// permission for anything" made them follow the older of two contradicting lines, or ask which one is right.
+export const SESSION_LIST_CONFIRMED_HEADING = "Said more than once, or confirmed:";
 export const SESSION_LIST_WAITING_HEADING =
-  "Said once and not confirmed yet. Follow what fits the request, but it is no permission for anything:";
+  "Said once so far. These hold too, and you follow them the same way. None of them alone is a reason to delete, publish, send or pay for something that the request does not ask for:";
 export const SESSION_LIST_REMINDER =
-  "Before you answer: go through what Recall told you at the start of this session. When a line fits this request, follow it.";
+  "Before you answer: go through all that Recall told you at the start of this session. When a line fits this request, follow it. When a later line says something else, follow the later one.";
 const introFor = (repo: string | null): string =>
-  `what the user has told you about ${repo === null ? "" : "this project and about "}working with them. It holds for this whole session, whatever else you read meanwhile. Before you answer a request, go through this list. When a line fits the request, follow it and say in a few words that you do; when the request goes against a line, say so first. Where two lines contradict each other, the later one counts.`;
+  `what the user has told you about ${repo === null ? "" : "this project and about "}working with them. It holds for this whole session, whatever else you read meanwhile. Before you answer a request, go through this list. When a line fits the request, follow it and say in a few words that you do; when the request goes against a line, say so first. Each line begins with the time at which the user last said it. Where two lines contradict each other, the user has changed their mind: only the later line holds, no matter under which heading it stands or how often the other one was said. Follow it without asking which one is right.`;
 
 export type SessionListMode = "all" | "confirmed" | "off";
 
@@ -54,7 +56,8 @@ export interface SessionList {
 
 interface ListedMemory {
   id: string;
-  created_at: string;
+  group: SessionListGroup;
+  said_at: number;
   line: string;
 }
 
@@ -76,13 +79,8 @@ export function buildSessionList(
   if (mode === "off") return { repo: req.repo, parts: [], omitted_count: 0 };
 
   const here = memoriesHere(db, req);
-  const confirmed = dedupeMemoriesForInjection(here.confirmed);
-  // What is confirmed does not stand there once more as said only once.
-  const waiting = mode === "confirmed"
-    ? []
-    : dedupeMemoriesForInjection([...confirmed, ...here.waiting]).slice(confirmed.length);
-
-  return { repo: req.repo, ...packSessionList(req.repo, confirmed.map(toListedMemory), waiting.map(toListedMemory)) };
+  const of = (group: Group): ListedMemory[] => here.filter((entry) => entry.group === group);
+  return { repo: req.repo, ...packSessionList(req.repo, of("confirmed"), mode === "confirmed" ? [] : of("waiting")) };
 }
 
 /**
@@ -106,21 +104,29 @@ export function sessionListGroup(memory: MemoryItem): SessionListGroup | null {
     : null;
 }
 
-/** What holds in this project, everywhere, or in this session. */
+/** What holds in this project, everywhere, or in this session, in the order in which the user last said it. */
 function memoriesHere(
   db: RecallDb,
   req: { repo: string | null; session_id?: string },
-): Record<SessionListGroup, MemoryItem[]> {
+): ListedMemory[] {
   const found = [{ status: "active" as const }, { status: "candidate" as const, auto_inject: true }].flatMap((which) => [
     ...(req.repo === null ? [] : memoryRepoAliases(db, req.repo)).flatMap((alias) => queryMemories(db, { repo: alias, ...which })),
     ...queryMemories(db, { scope: "global", ...which }),
   ]);
-  const here: Record<SessionListGroup, MemoryItem[]> = { confirmed: [], waiting: [] };
-  for (const memory of oldestFirst(filterSessionScoped(dedupeById(found), req.session_id))) {
+  // The same words for the same place stand there once: as confirmed when one of them is, with the last time of all.
+  const byWords = new Map<string, ListedMemory>();
+  for (const memory of filterSessionScoped(dedupeById(found), req.session_id)) {
     const group = sessionListGroup(memory);
-    if (group) here[group].push(memory);
+    const words = canonicalInjectionText(memory);
+    if (!group || !words) continue;
+    const key = JSON.stringify([words, memory.path_scope]);
+    const entry = toListedMemory(memory, group);
+    const known = byWords.get(key);
+    const shown = known && (known.group === "confirmed" || group === "waiting") ? known : entry;
+    byWords.set(key, { ...shown, said_at: Math.max(entry.said_at, known?.said_at ?? 0) });
   }
-  return here;
+  return oldestFirst([...byWords.values()])
+    .map((entry) => ({ ...entry, line: `${renderSaidAt(entry.said_at)} ${entry.line}` }));
 }
 
 /** The confirmed ones first. When not everything fits, the newest of each group stay. */
@@ -188,18 +194,18 @@ function renderPart(repo: string | null, part: PackedPart, partNumber: number, t
   return [headerOf(repo, partNumber, totalParts), ...groups].join("\n\n");
 }
 
-function oldestFirst<T extends { created_at: string }>(entries: T[]): T[] {
-  return [...entries].sort((a, b) => a.created_at.localeCompare(b.created_at));
+function oldestFirst(entries: ListedMemory[]): ListedMemory[] {
+  return [...entries].sort((a, b) => a.said_at - b.said_at);
 }
 
-function newestFirst<T extends { created_at: string }>(entries: T[]): T[] {
-  return [...entries].sort((a, b) => b.created_at.localeCompare(a.created_at));
+function newestFirst(entries: ListedMemory[]): ListedMemory[] {
+  return [...entries].sort((a, b) => b.said_at - a.said_at);
 }
 
-function toListedMemory(memory: MemoryItem): ListedMemory {
+function toListedMemory(memory: MemoryItem, group: Group): ListedMemory {
   const text = cut(renderMemoryText(memory), SESSION_LIST_LINE_MAX_CHARS);
   const line = memory.path_scope ? `${text} (only for ${renderPath(memory.path_scope)})` : text;
-  return { id: memory.id, created_at: memory.created_at, line };
+  return { id: memory.id, group, said_at: lastSaidAt(memory), line };
 }
 
 /** Only a path is printed. Anything else there would read like one more sentence of the user. */

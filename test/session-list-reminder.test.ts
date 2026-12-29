@@ -46,7 +46,7 @@ afterEach(() => {
 describe("session list reminder", () => {
   it("uses the exact reminder wording", () => {
     expect(SESSION_LIST_REMINDER).toBe(
-      "Before you answer: go through what Recall told you at the start of this session. When a line fits this request, follow it.");
+      "Before you answer: go through all that Recall told you at the start of this session. When a line fits this request, follow it. When a later line says something else, follow the later one.");
   });
 
   it("reminds on every later message after a session with a list, and not before", async () => {

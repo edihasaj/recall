@@ -26,9 +26,9 @@ run would add files to `Recall.app` and invalidate its code signature.
 
 Once `recall setup --yes` has installed hooks for supported detected runtimes, an agent gets three things:
 
-1. **At `SessionStart`, the whole list** of what you told agents about this project and about working with you: one memory per line, the oldest first. Confirmed ones stand under `Confirmed:`. Corrections you made only once follow under their own heading, which says that they are no permission for anything. Some agents cut the text of one hook at 10,000 characters, so the list comes in up to four parts of at most 9,000 characters, each from its own hook. That is about 9,000 tokens at most. When more memories fit the project, the oldest unconfirmed ones are left out first, then the oldest confirmed ones, and the last line says how many. Other notices of Recall come behind the first part, and only when they fit whole. A session outside of any project gets what holds everywhere.
-2. **With each `UserPromptSubmit`, one reminder** to go through that list (about 25 tokens). A note at the start of a session is soon forgotten after other work. The reminder needs no search and comes only when the session really got a list.
-3. **With each `UserPromptSubmit`, new matches** for that message. Hybrid retrieval scores the prompt against repo memory and gives only what is above the relevance floor and was not given in this session before. For attachment-heavy prompts, Recall distills the short leading request into content-bearing terms, excluding issue IDs and URLs, instead of allowing an appended PR body, issue description, or transcript to dilute retrieval.
+1. **At `SessionStart`, the whole list** of what you told agents about this project and about working with you: one memory per line, each with the time at which you last said it, the oldest first. What you said more than once or confirmed comes first. What you said only once follows under its own heading, which tells the agent to follow it too, but that it alone is no reason to delete, publish, send or pay for something you did not ask for. When two lines contradict each other, you changed your mind: the later one holds, also when you said it only once. Some agents cut the text of one hook at 10,000 characters, so the list comes in up to four parts of at most 9,000 characters, each from its own hook. That is about 9,000 tokens at most. When more memories fit the project, those you said once and longest ago are left out first, then the oldest of the others, and the last line says how many. Other notices of Recall come behind the first part, and only when they fit whole. A session outside of any project gets what holds everywhere.
+2. **With each `UserPromptSubmit`, one reminder** to go through that list and to follow the later of two lines (about 45 tokens). A note at the start of a session is soon forgotten after other work. The reminder needs no search and comes only when the session really got a list.
+3. **With each `UserPromptSubmit`, new matches** for that message. Hybrid retrieval scores the prompt against repo memory and gives only what is above the relevance floor and was not given in this session before. Your own words carry their time here as well, and what you said later about the same thing comes with an older line, because the older one often matches a request better. The MCP tool `query` answers the same way when it gets a `query_text`. For attachment-heavy prompts, Recall distills the short leading request into content-bearing terms, excluding issue IDs and URLs, instead of allowing an appended PR body, issue description, or transcript to dilute retrieval.
 
 After `clear` and `compact` the list comes again. A resumed session gets only the parts that it was not given before. Being on the list is no evidence: it neither confirms nor weakens a memory, and it does not count in the usage numbers. After an update, run `recall setup` again, so that the hooks for the other parts are installed; `recall doctor` says when they are missing. Codex runs a new hook only after you reviewed it in `/hooks`. Until then an agent there gets the first part.
 
@@ -38,7 +38,7 @@ Only your own words do:
 
 | What Recall saved | On the list |
 | --- | --- |
-| You said it in two sessions, or confirmed it | Under `Confirmed:`, also when no message matched it for 90 days |
+| You said it in two sessions, or confirmed it | Under `Said more than once, or confirmed:`, also when no message matched it for 90 days |
 | You said it once | Under the second heading, for 60 days. One that became active because it helped or because an agent reported it too stays until it was not used for 90 days. A repeat or a confirmation by you moves it up |
 | You said it once, but it is risky or its scope is unclear | Only once you confirm it. Risky is a sentence that asks to delete, remove or reset files, settings, branches and the like, that asks for a forced push, for `rm -rf` or for acting without asking, or that is written as "when the user says X, do Y". A sentence that plainly forbids it, such as "never delete the .env file", is not |
 | An agent or another program reported it: over MCP, the memory protocol or the local route `/correct`, or with `recall correct` outside a terminal | Only once you say it in a message or confirm it |
@@ -50,7 +50,9 @@ Only your own words do:
 
 A model that Recall itself asks may shorten what you said, and it still counts as
 your words. When Recall merges two entries that say the same and an agent reported one
-of them, yours keeps its words and holds where it held. An agent's report from before
+of them, yours keeps its words and holds where it held. The time of a line is when you
+typed it, also when a model read the message hours later, and a repeat in the same session
+renews it. An agent that repeats it does not. An agent's report from before
 this version is known as one when the agent named no session, or when the activity of the
 last weeks still says who sent it. A confirmation counts as yours when an agent passes it
 on with the MCP tool `confirm`, or with `recall confirm`. When an agent or your team

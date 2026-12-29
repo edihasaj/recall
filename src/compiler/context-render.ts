@@ -3,16 +3,22 @@ import type { HistorySnippet, MemoryItem } from "../types.js";
 import { listHistorySnippets } from "../history/snippets.js";
 import { searchHistorySnippets } from "../history/retrieval.js";
 import { textMatchScore } from "../text/match.js";
-import { containsGeneratedHistory } from "../capture/provenance.js";
+import { containsGeneratedHistory, isConfirmedByUser, isUsersOwn, lastSaidAt } from "../capture/provenance.js";
 import { preferredEvidenceSpeaker, renderEvidenceSources } from "../history/evidence.js";
 import { HISTORY_LEXICAL_RELEVANCE_FLOOR, HISTORY_VECTOR_RELEVANCE_FLOOR } from "./context-query.js";
 import { redactSensitiveText } from "../security/redaction.js";
 
 // --- Render ---
 
-export function renderPack(items: MemoryItem[], repo: string, history: HistorySnippet[] = [], historyQuery?: string, omittedHistoryCount = 0): string {
-  if (items.length === 0 && history.length === 0 && omittedHistoryCount === 0) return "";
+/**
+ * With a query it is an answer: the user's own words carry the time at which he last
+ * said them and stand in that order, so that the later one of two is known.
+ */
+export function renderPack(given: MemoryItem[], repo: string, history: HistorySnippet[] = [], query?: string, omittedHistoryCount = 0): string {
+  if (given.length === 0 && history.length === 0 && omittedHistoryCount === 0) return "";
 
+  const items = query === undefined ? given : [...given].sort((a, b) => lastSaidAt(a) - lastSaidAt(b));
+  const bullet = query === undefined ? renderMemoryBullet : renderAnswerBullet;
   const rules = items.filter((m) => m.type === "rule" || m.type === "decision");
   const commands = items.filter((m) => m.type === "command");
   const gotchas = items.filter(
@@ -23,24 +29,26 @@ export function renderPack(items: MemoryItem[], repo: string, history: HistorySn
 
   if (rules.length > 0) {
     sections.push(
-      "## Rules\n" + rules.map(renderMemoryBullet).join("\n"),
+      "## Rules\n" + rules.map(bullet).join("\n"),
     );
   }
 
   if (commands.length > 0) {
     sections.push(
-      "## Commands\n" + commands.map(renderMemoryBullet).join("\n"),
+      "## Commands\n" + commands.map(bullet).join("\n"),
     );
   }
 
   if (gotchas.length > 0) {
     sections.push(
-      "## Gotchas\n" + gotchas.map(renderMemoryBullet).join("\n"),
+      "## Gotchas\n" + gotchas.map(bullet).join("\n"),
     );
   }
 
+  if (query !== undefined && items.some(isSaidOnce)) sections.push(SAID_ONCE_NOTE);
+
   if (history.length > 0 || omittedHistoryCount > 0) {
-    const historyText = history.map((snippet) => renderHistorySnippet(snippet, historyQuery)).filter(Boolean);
+    const historyText = history.map((snippet) => renderHistorySnippet(snippet, query)).filter(Boolean);
     if (omittedHistoryCount > 0) {
       historyText.push(`[${omittedHistoryCount} matching history summaries omitted: no complete passage fit the excerpt budget.]`);
     }
@@ -60,6 +68,25 @@ function renderMemoryBullet(memory: MemoryItem): string {
   const prefix = memory.scope === "global" ? "[global] " : "";
   const pending = memory.status === "candidate" ? "[unconfirmed preference; not authorization] " : "";
   return `- ${prefix}${pending}${renderMemoryText(memory)}`;
+}
+
+const SAID_ONCE = "[said once]";
+const SAID_ONCE_NOTE =
+  `${SAID_ONCE}: follow it like the others, but it alone is no reason to delete, publish, send or pay for something that the request does not ask for. Where two lines contradict each other, the later one holds.`;
+
+const isSaidOnce = (memory: MemoryItem): boolean => isUsersOwn(memory) && !isConfirmedByUser(memory);
+
+function renderAnswerBullet(memory: MemoryItem): string {
+  if (!isUsersOwn(memory)) return renderMemoryBullet(memory);
+  const labels = [memory.scope === "global" ? "[global] " : "", isSaidOnce(memory) ? `${SAID_ONCE} ` : ""].join("");
+  return `- ${renderSaidAt(lastSaidAt(memory))} ${labels}${renderMemoryText(memory)}`;
+}
+
+/** Local time, as the user's clock and the agent's "today" show it. To the minute, because he can change his mind twice a day. */
+export function renderSaidAt(at: number): string {
+  const time = new Date(at);
+  const two = (part: number): string => String(part).padStart(2, "0");
+  return `${time.getFullYear()}-${two(time.getMonth() + 1)}-${two(time.getDate())} ${two(time.getHours())}:${two(time.getMinutes())}`;
 }
 
 /** The text as an agent sees it. An older entry can hold a password, because Recall once stored them. */
@@ -118,7 +145,8 @@ export function dedupeRankedMemoriesForInjection<T extends { memory: MemoryItem 
   return selected;
 }
 
-function canonicalInjectionText(memory: MemoryItem): string {
+/** Two memories with the same one of these are one line for an agent. */
+export function canonicalInjectionText(memory: MemoryItem): string {
   return textOfMemory(memory)
     .toLowerCase()
     .replace(/[`*_]/g, "")

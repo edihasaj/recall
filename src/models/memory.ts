@@ -5,6 +5,7 @@ import {
   hasNonDurableProvenance,
   isGeneratedCaptureContext,
   isUmpSourceRecord,
+  isUserWritten,
 } from "../capture/provenance.js";
 import { isAgentAuthoredPrompt } from "../capture/agent-authored.js";
 import type { RecallDb } from "../db/client.js";
@@ -241,12 +242,14 @@ export function appendEvidence(
 ): boolean {
   const mem = getMemory(db, id);
   if (!mem) return false;
-  if (hasEquivalentEvidence(mem.evidence, evidence)) return true;
+  const known = hasEquivalentEvidence(mem.evidence, evidence);
+  const entries = known ? saidAgain(mem.evidence, evidence) : [...mem.evidence, evidence];
+  if (!entries) return true;
 
   const now = new Date().toISOString();
   db.update(memories)
     .set({
-      evidence: [...mem.evidence, evidence] as any,
+      evidence: entries as any,
       updated_at: now,
       last_validated_at: now,
     })
@@ -325,6 +328,22 @@ export function countDistinctCorrectionSessions(mem: MemoryItem): number {
 
 
 
+
+/**
+ * The user said it again in the same session. It still counts once, but this is now
+ * the last time he said it, and the later one of two contradicting memories holds.
+ * Null when nothing changed.
+ */
+function saidAgain(existing: EvidenceEntry[], next: EvidenceEntry): EvidenceEntry[] | null {
+  if (next.type !== "session_correction" || !isUserWritten(next)) return null;
+  const index = existing.findIndex((entry) =>
+    entry.type === "session_correction" && entry.session === next.session && isUserWritten(entry));
+  const before = existing[index];
+  if (before?.type !== "session_correction") return null;
+  const said_again_at = next.said_again_at ?? next.timestamp;
+  if (Date.parse(said_again_at) <= Date.parse(before.said_again_at ?? before.timestamp)) return null;
+  return existing.map((entry, at) => at === index ? { ...before, said_again_at } : entry);
+}
 
 function hasEquivalentEvidence(
   existing: EvidenceEntry[],

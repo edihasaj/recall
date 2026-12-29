@@ -6,7 +6,8 @@ import { join } from "node:path";
 import { handlePromptHook, handleSessionListHook, handleSessionStartHook } from "../src/cli/hook.js";
 import { closeDb, initStandaloneDb } from "../src/db/client.js";
 import { createMemory, type CreateMemoryInput } from "../src/models/memory.js";
-import { SESSION_LIST_REMINDER, SESSION_LIST_WAITING_HEADING } from "../src/compiler/session-list.js";
+import { renderSaidAt } from "../src/compiler/context-render.js";
+import { SESSION_LIST_CONFIRMED_HEADING, SESSION_LIST_REMINDER, SESSION_LIST_WAITING_HEADING } from "../src/compiler/session-list.js";
 
 // A chat does not have to be about a project. What the user told agents about working with them holds there as well.
 
@@ -22,6 +23,7 @@ afterEach(() => {
 });
 
 const said = (session: string) => ({ type: "session_correction" as const, session, timestamp: "2027-01-04T09:00:00.000Z", context: "typed" });
+const SAID_AT = renderSaidAt(Date.parse("2027-01-04T09:00:00.000Z"));
 function tell(text: string, more: Partial<CreateMemoryInput> = {}): void {
   createMemory(db, { type: "rule", text, scope: "global", source: "user_correction", confidence: 0.5, evidence: [said("a")], ...more });
 }
@@ -39,8 +41,11 @@ describe("a session outside of any project", () => {
   it("gets what holds everywhere, and nothing of a project", async () => {
     everywhere();
     const [intro, ...groups] = (await start())!.split("\n\n");
-    expect(intro).toMatch(/^Recall: what the user has told you about working with them\. .* the later one counts\.$/);
-    expect(groups).toEqual(["Confirmed:\nAnswer in short sentences.", `${SESSION_LIST_WAITING_HEADING}\nAsk before you send a mail.`]);
+    expect(intro).toMatch(/^Recall: what the user has told you about working with them\. .* Follow it without asking which one is right\.$/);
+    expect(groups).toEqual([
+      `${SESSION_LIST_CONFIRMED_HEADING}\n${SAID_AT} Answer in short sentences.`,
+      `${SESSION_LIST_WAITING_HEADING}\n${SAID_AT} Ask before you send a mail.`,
+    ]);
     expect(await nextMessage()).toBe(SESSION_LIST_REMINDER);
   });
 

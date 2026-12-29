@@ -20,6 +20,7 @@ import { memories } from "../db/schema.js";
 import { demoteMemory, getMemory, queryMemories, rejectMemory } from "../models/memory.js";
 import { recordAudit, recordAuditWithSnapshot } from "../audit/trail.js";
 import { queueMemoryEmbeddingSync } from "../embeddings/embeddings.js";
+import { isUsersOwn, lastSaidAt } from "../capture/provenance.js";
 import type { MemoryItem } from "../types.js";
 
 // Tokens are matched case-sensitively: tool names are written in lower case,
@@ -220,6 +221,8 @@ export function applySupersession(db: RecallDb, newerId: string): SupersessionCh
     if (seen.has(older.id)) continue;
     seen.add(older.id);
     if (older.created_at > newer.created_at && older.updated_at > newer.updated_at) continue;
+    // What the user said later stays, also when a message from before it is only read now.
+    if (isUsersOwn(older) && lastSaidAt(older) > lastSaidAt(newer)) continue;
     if (!scopeCovers(newer, older)) continue;
     // Repo scans observe files; people state intent. A scan only replaces an
     // earlier derived fact ("Use npm as the package manager"), never what a

@@ -391,7 +391,7 @@ ${"Economic materialization details. ".repeat(100)}`,
     );
     expect(prompted.injection?.memories_included).toEqual([]);
     expect(prompted.injection?.text).toBe(
-      "Before you answer: go through what Recall told you at the start of this session. When a line fits this request, follow it.",
+      "Before you answer: go through all that Recall told you at the start of this session. When a line fits this request, follow it. When a later line says something else, follow the later one.",
     );
   });
 });
