@@ -358,6 +358,11 @@ describe("what is blanked", () => {
     expect(blanked(message, ...named)).toBe(expected);
   });
 
+  it("a key of any length, when the model has copied only its beginning", () => {
+    const long = `${"aB3dE5-fG7hJ9_".repeat(8_000)}z`;
+    expect(blanked(`it opens with ${long} today`, long.slice(0, 40))).toBe("it opens with [REDACTED] today");
+  });
+
   it("nothing, when the model names a value that is not there", () => {
     expect(blanked("the safe opens with 73-18-42", "73-18-43")).toBeUndefined();
     expect(blanked("the safe opens with 73-18-41", "7".repeat(100_000))).toBeUndefined();

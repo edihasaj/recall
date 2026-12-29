@@ -61,7 +61,8 @@ export function blankValues(content: unknown, values: readonly string[]): unknow
     return Object.fromEntries(Object.entries(content).map(([name, one]) => [name, blankValues(one, values)]));
   }
   if (typeof content !== "string") return content;
-  return values.reduce((text, value) => text.replace(placesOf(value), REDACTED), content);
+  // A key can be too long for a pattern, and nobody writes it in another way.
+  return values.reduce((text, value) => text.replaceAll(value.length > 1_000 ? value : placesOf(value), REDACTED), content);
 }
 
 /**
