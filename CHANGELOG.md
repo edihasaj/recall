@@ -42,7 +42,8 @@
   and what replaced what. How things are at the moment, guesses and plans that are
   not decided still stay out. A fact waits for a second mention or a confirmation,
   as a rule does. This needs a model that reads the message: your own one reads all
-  of them. A paid one still gets only messages in which a few English patterns find a
+  of them, and once more when it found nothing in one, because a small model overlooks a
+  plain fact now and then. A paid one still gets only messages in which a few English patterns find a
   rule, because each call costs, and whatever an agent reports. "Drita owns the support
   queue now" is therefore kept with your own model, or when an agent reports it.
 - The daily clean-up no longer throws out a saved sentence because it is short, long,
