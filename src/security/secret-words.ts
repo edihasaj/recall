@@ -42,12 +42,15 @@ const PHRASE_OF = wordList("recovery seed backup secret wallet");
 const CODE = wordList("code codes kod kodi kodin kodit shifra combination kombination kombinacion kombinacioni");
 const CODE_OF = wordList(
   "door frontdoor alarm gate entry entrance access security unlock lock safe wifi wlan sim garage building gym",
-  "office house padlock keypad elevator pairing recovery backup verification locker vault key pin tur haustur",
+  "office house padlock keypad elevator pairing recovery backup verification locker vault key pin card till bike box tur haustur",
   "dere deres deren alarmi alarmit hyrje hyrjes hyrja garazh garazhi garazhit garazhes sef sefi sefit port porta portes",
   "zyre zyres zyra banese baneses shtepi shtepise depo depos ashensor ashensorit kasaforte kasafortes wifit",
-  "rivendosje rivendosjes rikthim rikthimi rikthimit rikuperim rikuperimi rikuperimit",
+  "rivendosje rivendosjes rikthim rikthimi rikthimit rikuperim rikuperimi rikuperimit karte kartes karta arke arkes kase kases",
 );
-const OTHER_CODE = wordList("error exit status response return http country zip postal area source qr bar promo coupon discount order issue");
+const OTHER_CODE = wordList(
+  "error exit status response return http country zip postal area source qr bar promo coupon discount order issue reason product item",
+  "sample language currency color colour gabimi gabimit statusi postar shtetit produktit fehler",
+);
 /** German writes them in one word: "Türcode". "Zipcode" and "barcode" are none. */
 const JOINED_CODE = /^(?:tur|haustur|alarm|zugangs|zutritts|sicherheits|wlan|wifi|door|gate|pin)code$/;
 const LOGIN = wordList("login logins logini creds cred credentials credential zugangsdaten zugang wifi wifit wlan ssid kredenciale kredencialet");
@@ -57,7 +60,9 @@ const PLACES_WITH_PASS = wordList("ssh sudo db database router ruter ruterit gue
 export const USER_NAMES = wordList("admin administrator root test tester demo guest info postgres sa support mysql ubuntu");
 
 /** "is" in the languages above: what follows is the value, or says something about it. */
-export const IS_WORDS = wordList("is was be equals ist war lautet eshte esht osht asht ishte est es");
+export const IS_WORDS = wordList("is was be became becomes equals ist war lautet wurde eshte esht osht asht ishte behet est es");
+/** These say that something changes, not that two things are the same: "`isReady` becomes true when `password` …". */
+export const BECOMES = wordList("be became becomes wurde behet");
 /** "to": a change. Only something that cannot be an ordinary word counts after it. */
 export const TO_WORDS = wordList("to from auf von zu ne nga");
 /** Between "is" and the value: "is now …", "is still …". */
@@ -137,9 +142,9 @@ export function secretKind(name: string, before: readonly string[], after: () =>
 /** "door code", "alarm system code", "code for the front door", "kodi i deres". */
 function isCodeOfPlace(previous: string, before: readonly string[], [first = "", ...rest]: readonly string[]): boolean {
   if (CODE_OF.has(previous)) return true;
-  if (OTHER_CODE.has(previous)) return false;
+  if ([previous, ...before.slice(-3)].some((word) => OTHER_CODE.has(word))) return false;
   return CODE_OF.has(before.at(-2) ?? "") || CODE_OF.has(first)
-    || (CONNECTORS.has(first) && rest.slice(0, 3).some((word) => CODE_OF.has(word)));
+    || (CONNECTORS.has(first) && rest.slice(0, 4).some((word) => CODE_OF.has(word)));
 }
 
 /** What has a login: a user, an account, or a place with a password. */
