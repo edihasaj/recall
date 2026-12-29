@@ -80,6 +80,8 @@ describe("a later line takes an older one back", () => {
     ["Deliver on Tuesday and Friday.", "Deliver on Tuesday now, no longer on Friday."],
     [MONDAY, "The gym will open on Friday now, no longer on Monday."],
     ["The gym has a sauna.", "The gym no longer opens on Monday and no longer has a sauna."],
+    [MONDAY, "The gym no longer opens on Monday and the pool no longer opens on Friday."],
+    [MONDAY, "The gym opens on Friday now but no longer on Monday."],
     ["Mira packs the orders on Monday.", "Tom packs the orders on Friday now, no longer Mira and no longer on Monday."],
   ])("%s -> %s", (older, newer) => expect(instead(older, newer)).toBe(true));
 
@@ -110,6 +112,8 @@ describe("a later line takes an older one back", () => {
     ["that word stands last", "Mira packs the orders.", "Tom packs the orders abroad now, no longer Mira."],
     ["that word is also the new value", "Answer customers in English.", "Answer German customers in German now, no longer in English."],
     ["it is said in another order", "Mira packs the orders.", "Urgent orders are packed by Tom now, no longer Mira."],
+    ["it is over for the second of two things", "The gym opens on Friday.", "The gym no longer opens on Monday and the pool no longer opens on Friday."],
+    ["another one no longer does it", "Mira ships the orders.", "Mira no longer packs and Tom no longer ships the orders."],
     ["it is the other way round", "Nora reports to Pavel.", "Pavel no longer reports to Nora."],
     ["it is the other way round without a name before it", "Merge main into develop.", "No longer merge develop into main."],
     ["it names what is over without the thing", "Use tabs.", "Go code has spaces in it now, no longer use tabs."],

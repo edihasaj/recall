@@ -9,10 +9,9 @@ import { lastSaidAt } from "./provenance.js";
 // not say, and it may not hold only in some cases. Otherwise both stay, each with its time, and the later one holds.
 // All this is about lines of the list, which are the user's own.
 
-const CLAUSE_END = /[,;]|\.(?=\s|$)/;
+/** Also an "and" between two things that are over: "The gym no longer opens on Monday and the pool no longer on Friday". */
+const CLAUSE_END = /[,;]|\.(?=\s|$)|\b(?:and|but)\b(?=(?:(?!\b(?:and|but)\b)[^,;])*\bno longer\b)/i;
 const NO_LONGER = /\bno longer\b/i;
-/** Before these words it is about the clause before: "…, no longer on Monday", "on Friday and no longer on Monday". */
-const NOTHING_NEW = /(?:^|\b(?:and|but))\s*$/i;
 const WORD = /[\p{L}\p{N}]+(?:[.:/_'’-][\p{L}\p{N}]+)*/gu;
 /** They tell nothing of their own. "Send her the invoices" becomes "send him the invoices" when another person does it. */
 const LITTLE_WORDS = new Set(["a", "an", "the", "and", "or", "is", "are", "do", "does", "has", "have", "now",
@@ -39,10 +38,9 @@ interface Change {
 export function changesAmong(memories: readonly MemoryItem[]): Change[] {
   return memories.flatMap((memory) => {
     const clauses = memory.text.split(CLAUSE_END).map((clause) => clause.split(NO_LONGER));
-    const over = clauses.flatMap(([before = "", ...after]) => after.map((end) => {
-      const is_sentence = !NOTHING_NEW.test(before);
-      return { words: wordsOf(is_sentence ? `${before} ${end}` : end).filter(isTelling), is_sentence };
-    })).filter(({ words }) => words.length > 0);
+    const over = clauses.filter((parts) => parts.length > 1)
+      .map((parts) => ({ words: wordsOf(parts.join(" ")).filter(isTelling), is_sentence: !isAside(parts) }))
+      .filter(({ words }) => words.length > 0);
     return over.length > 0
       ? [{ memory, said_at: lastSaidAt(memory), says: clauses.flatMap(([before = ""]) => wordsOf(before)), over }]
       : [];
@@ -112,12 +110,11 @@ export function saysTheSame(older: string, newer: string): boolean {
 
 /** The words of what the line says by now, in their order. */
 function wordsNow(text: string): string[] {
-  return text.split(CLAUSE_END).flatMap((clause) => {
-    const [before = ""] = clause.split(NO_LONGER);
-    return wordsOf(NOTHING_NEW.test(before) ? before : clause);
-  });
+  return text.split(CLAUSE_END).flatMap((clause) => (isAside(clause.split(NO_LONGER)) ? [] : wordsOf(clause)));
 }
 
+/** "…, no longer on Monday" is only the end of a sentence. */
+const isAside = ([before = "", ...after]: readonly string[]): boolean => after.length > 0 && before.trim() === "";
 const isTelling = (word: string): boolean => !PREPOSITIONS.has(word);
 
 /**
