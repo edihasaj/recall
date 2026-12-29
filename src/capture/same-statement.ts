@@ -43,6 +43,8 @@ const FIRST_WORDS = list(...VERBS, "all any every each both some most then next 
 /** "Just use it" and "just so you know" say nothing of their own. */
 const BEHIND_JUST = new Set([...list(...VERBS, "please want need have had did got be is was were been say said saw notice found finish wonder now as like because")].map(stem));
 const JUST_AN_IDIOM = /^\s+(?:so\s+you|to\s+(?:be|make|let|say)|in\s+case|make\s+sure|a\s+(?:note|reminder|heads|quick|thought|question|second|moment))\b/i;
+/** Behind one of these "just moved" is what somebody did. */
+const HAS_DONE = /^(?:i|we|you|they|it|he|she|who|which|that|this|be|is|are|was|were|been|have|has|had|got)$/;
 /** "Just for tests", "just these", "just 5 rows", "just `api/`", "just Arben" and "just arben may" are "only". */
 const JUST_IS_ONLY = new RegExp([
   String.raw`^\s+[\p{Lu}\p{N}@#"'\x60]`, String.raw`^\s+(?:for|in|on|at|to|with|by|from|during|when|if|after|before|the|this|that|these|those|one|two|three|my|our|your)\b`,
@@ -127,7 +129,9 @@ function meaningOfJust(before: string, behind: string): string {
   // "Run just tests", but "it just runs"
   const isPlural = /[^siu]s$/.test(next);
   if (JUST_IS_ONLY.test(behind) || (isPlural && (before === "" || BEHIND_JUST.has(stem(before))))) return "only";
-  const isVerb = BEHIND_JUST.has(stem(next)) && (!isPlural || /^(?:it|this|that|which|who|she|he)$/.test(before));
+  // "Format just changed files", but "we just changed it" and "it was just changed"
+  const isVerb = BEHIND_JUST.has(stem(next)) && (!isPlural || /^(?:it|this|that|which|who|she|he)$/.test(before))
+    && (!next.endsWith("ed") || HAS_DONE.test(before));
   return next === "" || isVerb ? "just" : "just?";
 }
 
