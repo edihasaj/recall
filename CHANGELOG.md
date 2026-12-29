@@ -6,7 +6,8 @@
   start of a session, and one short reminder with each message to go through it.
   Before, it got three lines and rarely a match. What you said more than once or confirmed
   stands first. What you said once follows under a heading that tells the agent to follow it
-  too, but to ask before it makes the agent delete, publish, send or pay for something. Each line
+  too, but that it alone is no reason to delete, publish, send or pay for something you did not
+  ask for. Each line
   begins with the time at which you last said it, and when you changed your mind the later
   one holds, also when you said it only once. An agent that asks Recall itself gets the same:
   a later word of yours comes with the older one that it changed. Only your own words stand there: what an agent, another

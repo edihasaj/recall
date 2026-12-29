@@ -72,7 +72,7 @@ function renderMemoryBullet(memory: MemoryItem): string {
 
 const SAID_ONCE = "[said once]";
 const SAID_ONCE_NOTE =
-  `${SAID_ONCE}: follow it like the others. Only before it makes you delete, publish, send or pay for something, ask first. Where two lines contradict each other, the later one holds.`;
+  `${SAID_ONCE}: follow it like the others, but it alone is no reason to delete, publish, send or pay for something that the request does not ask for. Where two lines contradict each other, the later one holds.`;
 
 const isSaidOnce = (memory: MemoryItem): boolean => isUsersOwn(memory) && !isConfirmedByUser(memory);
 

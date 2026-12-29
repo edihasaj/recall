@@ -67,7 +67,7 @@ describe("buildSessionList selection", () => {
     expect(list.parts[0]!.text).toContain(`\n\n${SESSION_LIST_WAITING_HEADING}\n`);
     expect(SESSION_LIST_CONFIRMED_HEADING).toBe("Said more than once, or confirmed:");
     expect(SESSION_LIST_WAITING_HEADING).toBe(
-      "Said once so far. These hold too, and you follow them the same way. Only before one of them makes you delete, publish, send or pay for something, ask first:");
+      "Said once so far. These hold too, and you follow them the same way. None of them alone is a reason to delete, publish, send or pay for something that the request does not ask for:");
   });
 
   it("renders a single part with the exact measured wording", () => {
@@ -77,7 +77,7 @@ describe("buildSessionList selection", () => {
     expect(buildSessionList(db, { repo: "owner/widget" }).parts[0]!.text).toBe(
       "Recall (owner/widget): what the user has told you about this project and about working with them. It holds for this whole session, whatever else you read meanwhile. Before you answer a request, go through this list. When a line fits the request, follow it and say in a few words that you do; when the request goes against a line, say so first. Each line begins with the time at which the user last said it. Where two lines contradict each other, the user has changed their mind: only the later line holds, no matter under which heading it stands or how often the other one was said. Follow it without asking which one is right.\n\n"
       + `Said more than once, or confirmed:\n${line("use spaces for indentation")}\n\n`
-      + `Said once so far. These hold too, and you follow them the same way. Only before one of them makes you delete, publish, send or pay for something, ask first:\n${line("prefer early returns", "2026-01-02T00:00:00.000Z")}`,
+      + `Said once so far. These hold too, and you follow them the same way. None of them alone is a reason to delete, publish, send or pay for something that the request does not ask for:\n${line("prefer early returns", "2026-01-02T00:00:00.000Z")}`,
     );
   });
 
@@ -93,11 +93,11 @@ describe("buildSessionList selection", () => {
   });
 
   it("gives the time on the clock of the user, to the minute", () => {
-    vi.stubEnv("TZ", "Europe/Tirane");
+    vi.stubEnv("TZ", "Asia/Kolkata");
     const db = freshDb();
     addCandidate(db, "ship on fridays", { evidence: typed("2026-07-31T22:04:59.000Z") });
     const { text } = buildSessionList(db, { repo: "owner/widget" }).parts[0]!;
-    expect(text.split("\n").at(-1)).toBe("2026-08-01 00:04 ship on fridays");
+    expect(text.split("\n").at(-1)).toBe("2026-08-01 03:34 ship on fridays");
   });
 
   it("marks a path-only memory with its path at the end", () => {
