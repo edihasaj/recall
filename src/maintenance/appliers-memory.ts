@@ -3,6 +3,8 @@ import type { RecallDb } from "../db/client.js";
 import { memories } from "../db/schema.js";
 import { getMemory, setMemoryNote } from "../models/memory.js";
 import { asReports, isUmpSourceRecord, isUsersOwn } from "../capture/provenance.js";
+import { mergeConflict } from "../capture/merge-guard.js";
+import { changedDetail } from "../capture/same-statement.js";
 import { recordAuditWithSnapshot } from "../audit/trail.js";
 import { queueMemoryEmbeddingSync } from "../embeddings/embeddings.js";
 import type { MaintenanceTask, MemoryItem } from "../types.js";
@@ -229,9 +231,14 @@ export function applyMergeDuplicates(
   const changed: string[] = [];
   const actor = `maintenance:${task.claimed_by ?? "unknown"}`;
 
+  // A new wording that changes a detail is not the winner's statement.
+  const winnerText = result.winner_text
+    && !changedDetail(winner.text, result.winner_text, "rule")
+    ? result.winner_text
+    : winner.text;
   // Update winner if requested.
   const next: Wording = keepsItsWords ? winner : {
-    text: result.winner_text ?? winner.text,
+    text: winnerText,
     scope: (result.winner_scope as MemoryItem["scope"] | undefined) ?? winner.scope,
     path_scope: result.winner_path_scope !== undefined ? (result.winner_path_scope ?? null) : winner.path_scope,
   };
@@ -273,6 +280,9 @@ export function applyMergeDuplicates(
     // A UMP source record is never a merge loser: rejecting it would read as
     // a UMP tombstone and retention would delete the protocol record.
     if (isUmpSourceRecord(loser)) continue;
+    // Older tasks can still hold pairs the guard now holds apart; such a
+    // loser says something different and stays as it is.
+    if (mergeConflict(winner, loser.text)) continue;
 
     db.update(memories)
       .set({
