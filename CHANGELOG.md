@@ -9,7 +9,8 @@
   permission for anything. Only your own words stand there: what an agent, another
   program or your team sent is marked as a report, and is left out until you say it
   yourself or confirm it. The same holds when an agent changed your words or where they
-  hold. A confirmed memory stays, also when no message matched it for 90 days. The list costs
+  hold. A confirmed memory stays, also when no message matched it for 90 days. A session outside
+  of any project gets what holds everywhere. The list costs
   about 9,000 tokens at most, the reminder about 25 for each message. Being on the
   list neither confirms nor weakens a memory. `RECALL_SESSION_LIST=confirmed` leaves
   the unconfirmed ones out, and `RECALL_SESSION_LIST=off` brings the three lines back.

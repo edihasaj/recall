@@ -77,10 +77,11 @@ export async function handleSessionStartHook(
     const pending_confirmations = collectPendingConfirmations(db, result.repo);
     const source = resolveHookSource(opts.source, input.agent);
     const asList = sessionListEnabled(opts.session_list);
-    const list = result.repo && asList
+    const list = asList
       ? giveSessionListPart(db, {
           session_id: result.session_id,
-          repo: result.repo,
+          // As the hooks of the other parts see it, so that all are parts of one list.
+          repo: resolveRepo(input.repo, input.repo_path),
           part: 1,
           started_by: input.source,
           source,
@@ -369,7 +370,7 @@ export function sessionListEnabled(mode: SessionListMode = resolveSessionListMod
 /** One part of the list, written down as given. Nothing when there is no such part. */
 function giveSessionListPart(
   db: RecallDb,
-  req: { session_id: string; repo: string; part: number; started_by?: string; source: ActivitySource; mode?: SessionListMode },
+  req: { session_id: string; repo: string | null; part: number; started_by?: string; source: ActivitySource; mode?: SessionListMode },
 ): (SessionListPart & { total_parts: number }) | undefined {
   // A resumed session still holds what it was given before, unless it goes on in
   // another project. The parts come at the same time, so each one asks only for itself.
@@ -396,7 +397,7 @@ export async function handleSessionListHook(
   const repo = resolveRepo(input.repo, input.repo_path);
   const base: SessionListResult = { session_id: input.session_id, repo, transport: "direct" };
   // The first part comes with the start of the session itself.
-  if (!repo || input.part < 2 || !sessionListEnabled()) return base;
+  if (input.part < 2 || !sessionListEnabled()) return base;
   const given = giveSessionListPart(db, {
     session_id: input.session_id,
     repo,

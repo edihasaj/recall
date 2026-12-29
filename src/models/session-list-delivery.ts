@@ -14,7 +14,7 @@ const EVENT_NAME = "session_list_delivered";
  */
 export function recordSessionListPart(
   db: RecallDb,
-  given: { session_id: string; repo: string; source: ActivitySource; part: number; memory_ids: string[] },
+  given: { session_id: string; repo: string | null; source: ActivitySource; part: number; memory_ids: string[] },
 ): void {
   createActivityEvent(db, {
     session_id: given.session_id,
@@ -27,7 +27,7 @@ export function recordSessionListPart(
   });
 }
 
-/** The parts of the list that a session was given, and for which project. */
+/** The parts of the list that a session was given, and for which project. Without one it is null. */
 export function sessionListParts(
   db: RecallDb,
   sessionId: string,
