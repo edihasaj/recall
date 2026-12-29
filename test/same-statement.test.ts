@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { changedDetail, changedWord, lostDetail } from "../src/capture/same-statement.js";
+import { changedDetail, changedWord, lostInRewording } from "../src/capture/same-statement.js";
 import type { MemoryType } from "../src/types.js";
 
 const bothWays = (a: string, b: string, type: MemoryType): Array<string | null> => [changedWord(a, b, type), changedWord(b, a, type)];
@@ -21,15 +21,18 @@ describe("the same said again", () => {
     ["Remember: the repository has two owners", "The repo has 2 owners"],
     ["100 and 200 are the limits", "200 and 100 are the limits"],
     ["Use pnpm, not npm", "Use pnpm, no npm"],
-    ["The release is on 5 March at noon", "On March 5 at noon is the release"],
+    ["The release is on 5 March", "The release is on March 5"],
+    ["Before pushing, run the linter", "Run the linter before pushing"],
+    ["When Drita opens an incident, cc Arben", "cc Arben when Drita opens an incident"],
+    ["Can you use pnpm for that", "Use pnpm for that"],
+    ["Use pnpm in this repo", "Use pnpm here"],
+    ["Whenever the tests fail, tell me", "If the tests fail, tell me"],
+    ["We use uv for Python", "I use uv for Python"],
   ])("as a rule: %j and %j", (a, b) => expect(bothWays(a, b, "rule")).toEqual([null, null]));
-
-  it("with less in it, but not with more", () => {
-    expect(bothWays("Use pnpm in the api package", "Use pnpm", "rule")).toEqual([null, "api"]);
-  });
 
   it.each([
     ["Drita owns the queue now.", "Drita now owns the queue"],
+    ["We said that Drita owns this queue", "We said Drita owns the queue"],
     ["Çelik owns the queue", "çelik owns the queue"],
     ["The team has eight members", "The team has 8 members."],
   ])("as a fact: %j and %j", (a, b) => expect(bothWays(a, b, "decision")).toEqual([null, null]));
@@ -49,42 +52,100 @@ describe("something else in nearly the same words", () => {
     ["a time", "The job runs at 10:30", "The job runs at 10:31", "10:31", "10:30"],
     ["morning and evening", "The job runs at 8am", "The job runs at 8pm", "8 pm", "8 am"],
     ["a day", "The release is on 12 January", "The release is on 19 January", "19", "12"],
-    ["the way round", "Use pnpm instead of npm", "Use npm instead of pnpm", "pnpm", "npm"],
+    ["the way round", "Use pnpm instead of npm", "Use npm instead of pnpm", "npm", "pnpm"],
     ["from and to", "Move the data from staging to production", "Move the data from production to staging", "production", "staging"],
-    ["who depends on whom", "The cache depends on the database", "The database depends on the cache", "cache", "database"],
+    ["who depends on whom", "The cache depends on the database", "The database depends on the cache", "database", "cache"],
     ["old and new", "Copy the data from the old server to the new server", "Copy the data from the new server to the old server", "new", "old"],
     ["in and out", "Keep the secrets in the repository", "Keep the secrets out of the repository", "out", "out"],
     ["a limit", "Deploy on Fridays", "Deploy only on Fridays", "only", "only"],
     ["a condition", "Merge it unless the tests fail", "Merge it when the tests fail", "when", "unless"],
-    ["what is forbidden", "Use pnpm, not npm", "Use npm, not pnpm", "pnpm", "npm"],
+    ["what is forbidden", "Use pnpm, not npm", "Use npm, not pnpm", "npm", "pnpm"],
     ["yes and no", "Deploy on Fridays", "Do not deploy on Fridays", "not", "not"],
-    ["can and can't", "Guests can open the door", "Guests can't open the door", "can't", "can't"],
+    ["can and can't", "Guests can open the door", "Guests can't open the door", "can't", "can"],
     ["on and off", "The cache is on", "The cache is off", "off", "off"],
     ["before and then", "Run the tests before pushing", "Push, then run the tests", "then", "before"],
+    ["this and that", "Use pnpm in this repo", "Use pnpm in that repo", "that", "that"],
+    ["here and there", "The office is here", "The office is there", "there", "there"],
+    ["less in it", "Use pnpm in the api package", "Use pnpm", "api", "api"],
   ])("%s", (_, a, b, forward, reverse) => {
     expect(bothWays(a, b, "rule")).toEqual([forward, reverse]);
     expect(bothWays(a, b, "decision")).not.toContain(null);
   });
 
-  it("is a fact with its words in another order, but no rule", () => {
-    expect(bothWays("Drita replaced Arben", "Arben replaced Drita", "decision")).toEqual(["Arben", "Drita"]);
-    expect(bothWays("Drita replaced Arben", "Arben replaced Drita", "rule")).toEqual([null, null]);
+  // Each of them would have confirmed the old sentence and lost the new one.
+  it.each([
+    ["two people changed places", "Always cc Arben when Drita opens an incident", "Always cc Drita when Arben opens an incident"],
+    ["who reviews whom", "Let Besa review the pull requests that Ilir writes", "Let Ilir review the pull requests that Besa writes"],
+    ["who came after whom", "Drita replaced Arben", "Arben replaced Drita"],
+    ["two names beside each other", "Give Drita Arben's key", "Give Arben Drita's key"],
+    ["two sides", "The client must validate the server certificate", "The server must validate the client certificate"],
+    ["who calls whom", "The frontend calls the backend", "The backend calls the frontend"],
+    ["must and may", "You must sign every commit on the release branch", "You may sign every commit on the release branch"],
+    ["should and can", "The job should run at night", "The job can run at night"],
+    ["forbidden and not needed", "Do not sign the commits", "You do not have to sign the commits"],
+    ["never and need not", "Don't run the slow tests", "You don't need to run the slow tests"],
+    ["we and they", "We deploy on Fridays", "They deploy on Fridays"],
+    ["mine and yours", "Push it to my branch", "Push it to your branch"],
+    ["was and is", "The staging server was in Frankfurt", "The staging server is in Frankfurt"],
+    ["will and is", "Drita will own the queue", "Drita owns the queue"],
+    ["two places in small letters", "Use the eu bucket for the exports", "Use the us bucket for the exports"],
+    ["a condition that is gone", "Rebase the branch if it is behind", "Rebase the branch"],
+    ["a place that is gone", "Run the linter on the billing service", "Run the linter"],
+    ["all and this one", "All repositories need a changelog", "This repository needs a changelog"],
+    ["the same words more often", "Keep the old key beside the new key", "Keep the old key beside the new"],
+  ])("%s", (_, a, b) => {
+    expect(bothWays(a, b, "rule")).not.toContain(null);
+    expect(bothWays(a, b, "decision")).not.toContain(null);
   });
 });
 
 describe("what overrules a model", () => {
   it.each([
-    ["The queue is owned by Drita", "The queue is owned by Arben", "Drita", "Arben"],
-    ["Keep 100 rows", "Keep rows", "100", "100"],
-    ["Keep rows", "Keep 100 rows", "100", "100"],
-    // A better wording may say whom or what it is about, but not leave a name out.
-    ["Always uh use uv not pip", "Use uv for Python, not pip", null, "Python"],
-    ["Use Chrome in the tests", "Use the browser in the tests", "Chrome", "Chrome"],
-    ["Use pytest here", "Use unittest here", null, null],
-    ["Arben reports to Drita", "Drita reports to Arben", null, null],
-  ])("%j to %j", (before, next, lost, changed) => {
-    expect(lostDetail(before, next)).toBe(lost);
-    expect(changedDetail(before, next)).toBe(changed);
+    ["The queue is owned by Drita", "The queue is owned by Arben", "Arben"],
+    ["Arben owns the queue", "Drita owns the queue", "Drita"],
+    ["Ilir approves releases.", "The release manager approves releases.", "Ilir"],
+    ["Keep 100 rows", "Keep rows", "100"],
+    ["Keep rows", "Keep 100 rows", "100"],
+    ["Use Chrome in the tests", "Use the browser in the tests", "Chrome"],
+    ["Arben reports to Drita", "Drita reports to Arben", "Drita"],
+    ["Use the EU bucket", "Use the US bucket", "US"],
+    ["Use pnpm in this repo", "Use pnpm in that repo", "that"],
+    ["The client asks the server", "The server asks the client", "server"],
+    // It has read both, and these may well be the same.
+    ["Use pytest here", "Use unittest here", null],
+    ["Keep answers short", "Answers should be brief", null],
+    ["Begin with the tests", "Start with the tests", null],
+    ["Never share the key in public", "The key should never be shared in public", null],
+  ])("two entries: %j and %j", (before, next, changed) => expect(changedDetail(before, next)).toBe(changed));
+
+  it.each([
+    ["um ask Drita before you touch the 3 billing tables", "Ask Drita before touching the 3 billing tables in Postgres.", null],
+    ["always uh use uv not pip", "Use uv for Python, not pip.", null],
+    ["always use pnpm", "Always use pnpm, never npm.", null],
+    ["The cache depends on the database", "The database depends on the cache", "database"],
+    ["Use pnpm instead of npm", "Use npm instead of pnpm for installs", "pnpm"],
+    ["Deploy only on Fridays", "Deploy on Fridays", "only"],
+    ["Deploy on Fridays", "Deploy only on Fridays", "only"],
+    ["Merge it when the tests pass", "Merge it unless the tests pass", "when"],
+    ["Rebase it if it is behind", "Rebase it", "if"],
+    ["You must sign every commit", "You may sign every commit", "may"],
+    ["Keep 100 rows", "Keep 200 rows", "100"],
+    ["Use the port", "Use port 4000", "4000"],
+    ["Arben owns the support queue.", "Drita owns the support queue.", "Arben"],
+    ["always ask arben before deploying the api", "Always ask Drita before deploying the API.", "Drita"],
+    ["always ask arben before deploying the api", "Ask Drita before any deployment of the API.", "Drita"],
+    ["arben owns the queue", "Drita owns the queue", "Drita"],
+    ["Use the eu bucket for the exports", "Use the us bucket for the exports", "us"],
+    ["Ilir approves releases.", "The release manager approves releases.", "Ilir"],
+    ["The client asks the server", "The server asks the client", "server"],
+  ])("better words for %j: %j", (said, reworded, lost) => expect(lostInRewording(said, reworded)).toBe(lost));
+
+  it("may take a name or a number from what was said around it", () => {
+    const around = "Drita is back on Monday. The old port was 4000.";
+    expect(lostInRewording("she owns the queue and nobody else", "Drita owns the queue, nobody else.", around)).toBeNull();
+    expect(lostInRewording("she owns the queue and nobody else", "Drita owns the queue, nobody else.")).toBe("Drita");
+    expect(lostInRewording("use the old port again", "Use the old port 4000 again.", around)).toBeNull();
+    expect(lostInRewording("use the old port again", "Use the old port 5000 again.", around)).toBe("5000");
   });
 
   it("stays fast on a 100,000 character text", () => {

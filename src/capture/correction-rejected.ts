@@ -5,7 +5,7 @@ import { findSemanticDuplicates, findSimilarRejectedExemplar, loadEmbeddingConfi
 import { memoryDedupeKey } from "../models/dedupe.js";
 import { storedPlace, type CreateMemoryInput } from "../models/memory-create.js";
 import { getMemory, queryMemories } from "../models/memory.js";
-import type { MemoryItem } from "../types.js";
+import { closestStatement, type ClosestStatement } from "./merge-guard.js";
 import { isUmpSourceRecord } from "./provenance.js";
 
 // --- Text similarity (simple word overlap) ---
@@ -107,7 +107,7 @@ export async function findDuplicateMemory(
   db: RecallDb,
   capture: Pick<CreateMemoryInput, "type" | "text" | "scope" | "repo" | "path_scope">,
   threshold: number,
-): Promise<MemoryItem | undefined> {
+): Promise<ClosestStatement | undefined> {
   const { type, text } = capture;
   // Look where createMemory would store it: a rule for every repo has none, also when it is said inside one.
   const place = storedPlace(capture);
@@ -126,20 +126,12 @@ export async function findDuplicateMemory(
   // punctuation differ. That is a repeat too, and it has to be counted as one.
   const key = memoryDedupeKey({ type, text, ...place });
   const same = existing.find((memory) => memoryDedupeKey(memory) === key);
-  if (same) return same;
+  if (same) return { memory: same, conflict: null };
 
-  let best: MemoryItem | undefined;
-  let bestScore = 0;
-
-  for (const memory of existing) {
-    const score = textSimilarity(memory.text, text);
-    if (score >= threshold && score > bestScore) {
-      best = memory;
-      bestScore = score;
-    }
-  }
-
-  if (best) return best;
+  const alike = existing.map((memory) => ({ memory, score: textSimilarity(memory.text, text) }))
+    .filter(({ score }) => score >= threshold)
+    .sort((a, b) => b.score - a.score);
+  if (alike.length > 0) return closestStatement(alike.map(({ memory }) => memory), text);
 
   const config = loadEmbeddingConfigFromEnv();
   if (!config) return undefined;
@@ -151,15 +143,9 @@ export async function findDuplicateMemory(
     text,
     config,
     threshold,
-    { repo, type, limit: repo ? 1 : 5 },
+    { repo, type, limit: 5 },
   );
-
-  for (const hit of semantic) {
-    const memory = getMemory(db, hit.id);
-    if (!memory) continue;
-    if (!repo && memory.repo != null) continue;
-    if (isUmpSourceRecord(memory)) continue;
-    return memory;
-  }
-  return undefined;
+  const found = semantic.flatMap(({ id }) => getMemory(db, id) ?? [])
+    .filter((memory) => (repo || memory.repo == null) && !isUmpSourceRecord(memory));
+  return closestStatement(found, text);
 }

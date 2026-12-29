@@ -15,8 +15,8 @@ import {
 import { recordAuditWithSnapshot } from "../audit/trail.js";
 import { applySupersession } from "../contradictions/supersession.js";
 import { recordContradiction } from "../contradictions/detector.js";
-import { mergeConflict, repeatConflict } from "../capture/merge-guard.js";
-import type { CaptureContext, EvidenceEntry, MaintenanceTask, MemoryType } from "../types.js";
+import { closestStatement } from "../capture/merge-guard.js";
+import type { CaptureContext, EvidenceEntry, MaintenanceTask, MemoryItem, MemoryType } from "../types.js";
 import type { RecentToolCall } from "../agents/types.js";
 import { isHighRiskRule } from "../capture/correction.js";
 import { isEphemeralTaskConstraint, isMachinePrompt } from "../capture/context.js";
@@ -131,11 +131,9 @@ export function applyExtractRulesFromPrompt(
         : {}),
     };
     const isRisky = rule.is_destructive_risky || isHighRiskRule(rule.text);
-    const duplicate = findSimilar(db, ruleRepo, rule, isRisky);
     // Similar is not the same: a rule that contradicts its match is a new
-    // memory, and the contradiction is flagged rather than reinforced. Two that
-    // destroy something wait for a yes anyway, so one of nearly the same is enough.
-    const conflict = duplicate ? (isRisky ? mergeConflict : repeatConflict)(duplicate, rule.text) : null;
+    // memory, and the contradiction is flagged rather than reinforced.
+    const { memory: duplicate, conflict } = closestStatement(findSimilar(db, ruleRepo, rule, isRisky), rule.text) ?? {};
     if (duplicate && !conflict) {
       const before = getMemory(db, duplicate.id);
       if (note && !before?.note) setMemoryNote(db, duplicate.id, note);
@@ -254,14 +252,14 @@ function isRicherCaptureContext(
   return captureContextDetail(next) >= captureContextDetail(current);
 }
 
-// Returns the existing memory this rule duplicates, so the caller can record
+// Returns the existing memories this rule may duplicate, so the caller can record
 // the repeat as evidence instead of dropping it.
 function findSimilar(
   db: RecallDb,
   repo: string | null,
   rule: ExtractedRule,
   isRisky: boolean,
-): ReturnType<typeof getMemory> | undefined {
+): MemoryItem[] {
   // No-repo (global-scope) rules dedup against the other no-repo memories.
   // Bailing out here let every paraphrase of a global rule pile up as a new
   // candidate the user had to reject again.
@@ -275,7 +273,7 @@ function findSimilar(
     // drop its stored protocol record.
     .filter((memory) => !isUmpSourceRecord(memory));
   const normalized = rule.text.toLowerCase().trim();
-  return candidates.find((memory) => {
+  return candidates.filter((memory) => {
     if (memory.text.toLowerCase().trim() === normalized) return true;
     if (isRisky && isHighRiskRule(memory.text)) {
       return containmentOverlap(memory.text, rule.text) >= 0.65;

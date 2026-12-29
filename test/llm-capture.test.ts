@@ -804,7 +804,7 @@ describe("applyExtractRulesFromPrompt", () => {
     expect(memories[0]!.status).toBe("candidate");
   });
 
-  it("deduplicates near-identical destructive rules across extracted types", () => {
+  it("deduplicates the same destructive rule across extracted types", () => {
     const db = freshDb();
     const task = fakeTask({
       repo: "test/repo",
@@ -832,7 +832,7 @@ describe("applyExtractRulesFromPrompt", () => {
     }), {
       rules: [
         {
-          text: "Delete Dayshape.AI.Tools.GlossaryIndexer and Dayshape.AI.Tools.GlossaryIndexer.Tests, and remove both projects from Dayshape Solution.sln.",
+          text: "Always delete Dayshape.AI.Tools.GlossaryIndexer and Dayshape.AI.Tools.GlossaryIndexer.Tests, and remove both entries from this solution file.",
           type: "command",
           scope: "repo",
           confidence: 0.99,
@@ -842,6 +842,21 @@ describe("applyExtractRulesFromPrompt", () => {
     });
 
     expect(queryMemories(db, { repo: "test/repo" })).toHaveLength(1);
+  });
+
+  // He would later say yes to the first one, and what he said last would be gone.
+  it.each([
+    ["Reset the staging database every night.", "Reset the production database every night."],
+    ["Delete the build folder before each release.", "Delete the cache folder before each release."],
+    ["Force-push feature branches without asking.", "Force-push release branches without asking."],
+  ])("keeps two destructive rules about different things: %j and %j", (first, second) => {
+    const db = freshDb();
+    [first, second, second].forEach((text, index) => applyExtractRulesFromPrompt(db, fakeTask({
+      repo: "test/repo", path: null, session_id: `s${index}`, raw_prompt: text,
+    }), { rules: [{ text, type: "rule", scope: "repo", confidence: 0.99, is_destructive_risky: true }] }));
+    // The third time is a repetition of the second one, although the first one is just as similar.
+    expect(queryMemories(db, { repo: "test/repo" }).map(({ text, status, repetition_count }) => [text, status, repetition_count]).sort())
+      .toEqual([[first, "candidate", 0], [second, "candidate", 1]].sort());
   });
 });
 

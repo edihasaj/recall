@@ -12,7 +12,8 @@
 import { checkContradiction } from "../contradictions/detector.js";
 import type { ContradictionMatch } from "../contradictions/detector.js";
 import { polarityFlips } from "../contradictions/polarity.js";
-import { changedDetail, changedWord } from "./same-statement.js";
+import { normalizeDedupeText } from "../models/dedupe.js";
+import { changedDetail, changedWord, lostInRewording } from "./same-statement.js";
 import type { MemoryItem } from "../types.js";
 
 export interface MergeConflict {
@@ -26,6 +27,15 @@ export interface MergeConflict {
  * apart only what is plainly different.
  */
 export function mergeConflict(existing: MemoryItem, candidateText: string): MergeConflict | null {
+  return opposite(existing, candidateText) ?? conflictAbout(changedDetail(existing.text, candidateText));
+}
+
+/** For better words that a model proposes. They may say more, but not something else than was said there. */
+export function rewordingConflict(existing: MemoryItem, reworded: string, around: string): MergeConflict | null {
+  return opposite(existing, reworded) ?? conflictAbout(lostInRewording(existing.text, reworded, around));
+}
+
+function opposite(existing: MemoryItem, candidateText: string): MergeConflict | null {
   const candidate: MemoryItem = { ...existing, text: candidateText, supersedes: null };
   const contradiction = checkContradiction(existing, candidate);
   if (contradiction) {
@@ -33,11 +43,7 @@ export function mergeConflict(existing: MemoryItem, candidateText: string): Merg
   }
 
   const flip = polarityFlips(existing.text, candidateText)[0];
-  if (flip) {
-    return { reason: `the statements disagree about ${flip.term}` };
-  }
-
-  return conflictAbout(changedDetail(existing.text, candidateText));
+  return flip ? { reason: `the statements disagree about ${flip.term}` } : null;
 }
 
 /**
@@ -45,7 +51,20 @@ export function mergeConflict(existing: MemoryItem, candidateText: string): Merg
  * is enough to keep both. When they say the same after all, a model can merge them later.
  */
 export function repeatConflict(existing: MemoryItem, candidateText: string): MergeConflict | null {
+  if (normalizeDedupeText(existing.text) === normalizeDedupeText(candidateText)) return null;
   return mergeConflict(existing, candidateText) ?? conflictAbout(changedWord(existing.text, candidateText, existing.type));
+}
+
+export interface ClosestStatement {
+  memory: MemoryItem;
+  /** Null when it says the same. */
+  conflict: MergeConflict | null;
+}
+
+/** Of several similar ones, the most similar first, the one that says the same. Without one, the first with its conflict. */
+export function closestStatement(similar: readonly MemoryItem[], text: string): ClosestStatement | undefined {
+  const judged = similar.map((memory) => ({ memory, conflict: repeatConflict(memory, text) }));
+  return judged.find(({ conflict }) => !conflict) ?? judged[0];
 }
 
 function conflictAbout(changed: string | null): MergeConflict | null {

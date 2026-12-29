@@ -93,6 +93,26 @@ describe("capture keeps a changed detail as its own memory", () => {
   });
 
   it.each([
+    ["must", "may", "You must sign every commit on the release branch of the shop with your own hardware key"],
+    ["Arben when Drita", "Drita when Arben", "Always cc Arben when Drita opens an incident in the billing service"],
+    ["client must validate the server", "server must validate the client", "The client must validate the server certificate before it sends anything"],
+    ["staging server was", "staging server is", "The staging server was in the Frankfurt office beside the old printer and the coffee machine"],
+  ])("does not confirm the old one when %j has become %j", async (before, after, first) => {
+    const second = first.replace(before, after);
+    for (const type of ["rule", "decision"] as const) {
+      const db = freshDb();
+      [first, second, second].forEach((text, index) => applyExtractRulesFromPrompt(db, extractTask(`s${index}`), {
+        rules: [{ text, type, scope: "repo", confidence: 0.9, durability: "durable" }],
+      }));
+      expect(queryMemories(db, { repo: "test/repo" }).map(({ text, status }) => [text, status]).sort())
+        .toEqual([[first, "candidate"], [second, "active"]].sort());
+    }
+    const db = freshDb();
+    for (const [index, text] of [first, second].entries()) await processCorrection(db, text, { sessionId: `s${index}`, repo: "test/repo", force_semantic_capture: true });
+    expect(queryMemories(db, { repo: "test/repo" }).map(({ status }) => status)).toEqual(["candidate", "candidate"]);
+  });
+
+  it.each([
     ["a rule that the user types", processCorrection],
     ["a review that he passes on", processReviewFeedback],
   ])("keeps both when one ordinary word is another one, in %s", async (_, capture) => {
@@ -197,6 +217,42 @@ describe("merge step", () => {
     applyMergeDuplicates(db, task, { winner_id: once, same_ids: [confirmed], winner_text: "Use pnpm for all installs" });
     expect(getMemory(db, confirmed)).toMatchObject({ status: "active", text: "Use pnpm for installs" });
     expect(getMemory(db, once)!.status).toBe("rejected");
+  });
+
+  it("keeps two that the user has confirmed or said twice, whatever the model says", () => {
+    const db = freshDb();
+    const said = ["Use pnpm for installs", "Install with pnpm", "Install packages with pnpm"];
+    const [confirmed, twice, once] = [ordinary(db, said[0]!, "s1"), ordinary(db, said[1]!, "s2", "s3"), ordinary(db, said[2]!, "s4")] as [string, string, string];
+    confirmMemory(db, confirmed);
+    applyMergeDuplicates(db, mergeTask([confirmed, twice, once].map((id) => ({ id, text: "" }))), { winner_id: confirmed, same_ids: [twice, once] });
+    expect([confirmed, twice, once].map((id) => getMemory(db, id)!.status === "rejected")).toEqual([false, false, true]);
+  });
+
+  it.each([
+    ["Arben owns the support queue.", "Drita owns the support queue."],
+    ["The client asks the server for a new key.", "The server asks the client for a new key."],
+    ["Use pnpm in this package", "Use pnpm in that package"],
+  ])("keeps %j beside %j when a model takes them for the same", (one, other) => {
+    const db = freshDb();
+    const [winner, loser] = [ordinary(db, one, "s1"), ordinary(db, other, "s2")];
+    applyMergeDuplicates(db, mergeTask([winner, loser].map((id) => ({ id, text: "" }))), { winner_id: winner, same_ids: [loser] });
+    expect(getMemory(db, loser)!.status).not.toBe("rejected");
+  });
+
+  it("lets nothing take the place of what holds in more places", () => {
+    const db = freshDb();
+    const at = (path_scope: string | null, text: string) => createMemory(db, {
+      type: "rule", text, scope: path_scope ? "path" : "repo", path_scope, repo: "test/repo", source: "user_correction", confidence: 0.9, dedupe: false,
+      evidence: [{ type: "session_correction", session: text, timestamp: new Date().toISOString(), context: text }],
+    });
+    const task = (ids: string[]) => mergeTask(ids.map((id) => ({ id, text: "" })));
+    const [inApi, everywhere] = [at("packages/api", "Use zod for input"), at(null, "Check input with zod")];
+    applyMergeDuplicates(db, task([inApi, everywhere]), { winner_id: inApi, same_ids: [everywhere] });
+    expect(getMemory(db, everywhere)!.status).not.toBe("rejected");
+    // The other way round it holds there as well, and a model does not make the winner smaller.
+    applyMergeDuplicates(db, task([everywhere, inApi]), { winner_id: everywhere, same_ids: [inApi], winner_scope: "path", winner_path_scope: "packages/api" });
+    expect(getMemory(db, inApi)!.status).toBe("rejected");
+    expect(getMemory(db, everywhere)).toMatchObject({ scope: "repo", path_scope: null });
   });
 
   it("merges nothing into one that the user has rejected meanwhile", () => {
@@ -308,6 +364,34 @@ describe("refine step", () => {
     reword(noName, "Ask before touching the 3 billing tables.");
     applyVerifyCapture(db, about("verify_capture", otherNumber), { verdict: "rewrite", cleaned_text: "Ask Drita before touching the 4 billing tables." });
     expect([fine, noName, otherNumber].map((id) => getMemory(db, id)!.text)).toEqual(["Ask Drita before touching the 3 billing tables in Postgres.", said, said]);
+  });
+
+  it("takes a name that was said beside it, but none of its own", () => {
+    const db = freshDb();
+    const say = (context: string) => createMemory(db, {
+      type: "rule", text: "ask her before a release", scope: "repo", repo: "test/repo", source: "user_correction", confidence: 0.9, dedupe: false,
+      evidence: [{ type: "session_correction", session: context, timestamp: new Date().toISOString(), context }],
+    });
+    const [known, unknown] = [say("Drita is back. ask her before a release"), say("ask her before a release")];
+    for (const id of [known, unknown]) applyRefineCandidate(db, about("refine_candidate", id), { refined_text: "Ask Drita before a release.", scope: "repo" });
+    expect([known, unknown].map((id) => getMemory(db, id)!.text)).toEqual(["Ask Drita before a release.", "ask her before a release"]);
+  });
+
+  it.each([
+    ["The cache depends on the database", "The database depends on the cache"],
+    ["Arben owns the support queue.", "Drita owns the support queue."],
+    ["always ask arben before deploying the api", "Always ask Drita before deploying the API."],
+    ["Use the eu bucket for the exports", "Use the us bucket for the exports"],
+    ["Deploy only on Fridays", "Deploy on Fridays"],
+    ["Never push to main without a review", "Push to main without a review"],
+  ])("keeps %j when the better words say %j", (said, other) => {
+    const db = freshDb();
+    const [refined, checked, chosen, twin] = [said, said, said, said].map((text) => ordinary(db, text)) as [string, string, string, string];
+    applyRefineCandidate(db, about("refine_candidate", refined), { refined_text: other, scope: "repo" });
+    applyVerifyCapture(db, about("verify_capture", checked), { verdict: "rewrite", cleaned_text: other });
+    applyMergeDuplicates(db, mergeTask([chosen, twin].map((id) => ({ id, text: said }))), { winner_id: chosen, same_ids: [twin], winner_text: other });
+    expect([refined, checked, chosen].map((id) => getMemory(db, id)!.text)).toEqual([said, said, said]);
+    expect(getMemory(db, twin)!.status).toBe("rejected");
   });
 
   it("makes no task for a repeated decision and still makes one for a repeated rule", () => {

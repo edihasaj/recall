@@ -3,8 +3,7 @@ import type { RecallDb } from "../db/client.js";
 import { memories } from "../db/schema.js";
 import { getMemory, setMemoryNote } from "../models/memory.js";
 import { asReports, isConfirmedByUser, isUmpSourceRecord, isUsersOwn } from "../capture/provenance.js";
-import { mergeConflict } from "../capture/merge-guard.js";
-import { lostDetail } from "../capture/same-statement.js";
+import { mergeConflict, rewordingConflict } from "../capture/merge-guard.js";
 import { recordAuditWithSnapshot } from "../audit/trail.js";
 import { queueMemoryEmbeddingSync } from "../embeddings/embeddings.js";
 import type { MaintenanceTask, MemoryItem } from "../types.js";
@@ -19,9 +18,16 @@ import type { ApplyOutcome } from "./appliers-types.js";
 
 type Wording = Pick<MemoryItem, "text" | "scope" | "path_scope">;
 
-/** A model may put it in better words. Without a name, or with another number, it is not what was said. */
-function sameDetails(said: string, reworded: string): string {
-  return lostDetail(said, reworded) === null ? reworded : said;
+/** A model may put it in better words. When they say something else, the old ones stay. */
+function betterWords(said: MemoryItem, reworded: string, others: readonly MemoryItem[] = []): string {
+  const around = [said, ...others].flatMap(({ text, evidence, capture_context }) =>
+    [text, capture_context?.prev_assistant_text ?? "", ...evidence.map((entry) => ("context" in entry ? entry.context : null) ?? "")]);
+  return rewordingConflict(said, reworded, around.join("\n")) ? said.text : reworded;
+}
+
+/** Whether something that holds at this place also holds where the memory does. */
+function holdsFor(memory: MemoryItem, path_scope: string | null): boolean {
+  return path_scope === null || path_scope === memory.path_scope;
 }
 
 /** What a memory says and where it holds from now on. After an agent's change it is a report. */
@@ -48,7 +54,7 @@ export function applyRefineCandidate(
   }
 
   const changed: string[] = [];
-  const newText = sameDetails(before.text, result.refined_text);
+  const newText = betterWords(before, result.refined_text);
   if (before.text !== newText) changed.push("text");
   if (before.scope !== result.scope) changed.push("scope");
   const newPathScope = result.path_scope ?? null;
@@ -117,7 +123,7 @@ export function applyVerifyCapture(
   }
 
   // verdict === "rewrite"
-  const newText = sameDetails(before.text, result.cleaned_text ?? before.text);
+  const newText = betterWords(before, result.cleaned_text ?? before.text);
   const newScope = result.scope ?? before.scope;
   const newPathScope = result.path_scope ?? before.path_scope;
 
@@ -228,9 +234,11 @@ export function applyMergeDuplicates(
   const others = candidates.filter(({ id }) => id !== winnerId && result.same_ids.includes(id));
   const same = [chosen, ...others.flatMap(({ id }) => getMemory(db, id) ?? [])]
     .filter((memory) => memory.status !== "rejected" && !isUmpSourceRecord(memory));
-  // The model says which ones are the same. What the user confirmed stays, and before a report what he said himself.
+  // The model says which ones are the same. What the user confirmed or said twice stays in any case, and before a report
+  // what he said himself.
   const winner = same.find(isConfirmedByUser) ?? same.find(isUsersOwn) ?? same[0];
-  const losers = same.filter((memory) => memory !== winner && !mergeConflict(winner!, memory.text));
+  const losers = same.filter((memory) => memory !== winner && !isConfirmedByUser(memory)
+    && holdsFor(memory, winner!.path_scope) && !mergeConflict(winner!, memory.text));
   if (!winner || losers.length === 0) return { audit_entry_id: null, target_id: winnerId, changed_fields: [] };
   // Better words are meant for the chosen one, and nothing of a report gets into the user's own.
   const keepsItsWords = winner !== chosen || (isUsersOwn(winner) && !losers.every(isUsersOwn));
@@ -240,10 +248,12 @@ export function applyMergeDuplicates(
   const actor = `maintenance:${task.claimed_by ?? "unknown"}`;
 
   // Update winner if requested.
+  const place = result.winner_path_scope === undefined ? winner.path_scope : result.winner_path_scope;
+  const isNarrower = result.winner_scope === "session" || ![winner, ...losers].every((memory) => holdsFor(memory, place));
   const next: Wording = keepsItsWords ? winner : {
-    text: result.winner_text ? sameDetails(winner.text, result.winner_text) : winner.text,
-    scope: (result.winner_scope as MemoryItem["scope"] | undefined) ?? winner.scope,
-    path_scope: result.winner_path_scope !== undefined ? (result.winner_path_scope ?? null) : winner.path_scope,
+    text: result.winner_text ? betterWords(winner, result.winner_text, losers) : winner.text,
+    scope: isNarrower ? winner.scope : (result.winner_scope as MemoryItem["scope"] | undefined) ?? winner.scope,
+    path_scope: isNarrower ? winner.path_scope : place,
   };
 
   const winnerChanged = next.text !== winner.text

@@ -3,7 +3,6 @@ import { appendEvidence, countDistinctCorrectionSessions, createMemory, getMemor
 import { getRepoQualityProfile, seedCandidateConfidence } from "../repo/quality.js";
 import { redactSensitiveText, withoutSecret } from "../security/redaction.js";
 import type { EvidenceEntry } from "../types.js";
-import { repeatConflict } from "./merge-guard.js";
 import { detectCorrections } from "./correction-detect.js";
 import { findDuplicateMemory } from "./correction-rejected.js";
 import type { CorrectionContext } from "./correction-capture.js";
@@ -43,13 +42,14 @@ export async function processReviewFeedback(
         path_scope: ctx.path ?? null,
         repo: ctx.repo ?? null,
       } as const;
-      const duplicate = await findDuplicateMemory(
+      const closest = await findDuplicateMemory(
         db,
         { type: correction.type, text: correction.text, ...place },
         profile.dedup_similarity_threshold,
       );
 
-      if (duplicate && !repeatConflict(duplicate, correction.text)) {
+      if (closest && !closest.conflict) {
+        const duplicate = closest.memory;
         appendEvidence(db, duplicate.id, evidence);
         const updated = getMemory(db, duplicate.id);
         if (

@@ -60,7 +60,7 @@ describe("tier-2 maintenance tasks — phase 3 (effect appliers)", () => {
     claimTask(db, taskId, "claude-code");
 
     const outcome = submitTask(db, taskId, "claude-code", {
-      refined_text: "use uv for new python dependencies under services/*/pyproject.toml",
+      refined_text: "use uv, not pip, for new python dependencies under services/*/pyproject.toml",
       scope: "path",
       path_scope: "services/",
       rationale: "narrow to python services only",

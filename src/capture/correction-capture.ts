@@ -16,7 +16,6 @@ import { recordContradiction } from "../contradictions/detector.js";
 import { isAgentAuthoredPrompt } from "./agent-authored.js";
 import { isMachinePrompt, isNonUserCaptureContext } from "./context.js";
 import { decideCaptureScope, inferScope } from "./scope.js";
-import { repeatConflict } from "./merge-guard.js";
 import { detectCorrections, ensureSentence, isEligibleForOwnCapture, isHighRiskRule, isPromptWorthLLM, truncateOwnCaptureText } from "./correction-detect.js";
 import { findDuplicateMemory, isSimilarToRejectedFragmentSemantic } from "./correction-rejected.js";
 import { skipReason, type CaptureReason } from "./outcome.js";
@@ -240,7 +239,7 @@ export async function processCorrection(
           ...(ctx.reported_by_agent ? { reported_by_agent: true } : {}),
         };
 
-    const duplicate = await findDuplicateMemory(
+    const closest = await findDuplicateMemory(
       db,
       { type: correction.type, text: correction.text, scope: decision.scope, repo: decision.repo, path_scope: decision.path_scope },
       scopedProfile.dedup_similarity_threshold,
@@ -249,7 +248,7 @@ export async function processCorrection(
     // A similar memory is only a duplicate when the capture restates it. A
     // capture that contradicts it becomes its own memory, and real
     // contradictions are flagged for review.
-    const conflict = duplicate ? repeatConflict(duplicate, correction.text) : null;
+    const { memory: duplicate, conflict } = closest ?? {};
 
     if (duplicate && !conflict) {
       const before = getMemory(db, duplicate.id);
