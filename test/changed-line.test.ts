@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildSessionList } from "../src/compiler/session-list.js";
 import { closeDb, type RecallDb } from "../src/db/client.js";
-import { nearestLines, withChanges } from "../src/maintenance/changed-line.js";
+import { nearestLines, withAboutLines } from "../src/maintenance/changed-line.js";
 import { dispatchPendingTasks } from "../src/maintenance/dispatcher.js";
 import { enqueueExtractRulesFromPrompt, listTasks } from "../src/maintenance/tasks.js";
 import { createMemory, getMemory, queryMemories, type CreateMemoryInput } from "../src/models/memory.js";
@@ -149,7 +149,7 @@ describe("a message in which the model also finds something alone", () => {
     const made = { ...call, text: "The delivery at the pear costs 3 on Friday now, no longer on Monday." };
     const older = queryMemories(db, { repo }).find(({ text }) => text.endsWith("on Monday."))!;
     const task = { kind: "extract_rules_from_prompt", payload: { raw_prompt: words } } as unknown as MaintenanceTask;
-    expect(withChanges(task, [call], [{ older, rule: made }])).toEqual([call]);
+    expect(withAboutLines(task, [call], { changed: [{ older, rule: made }], faults: [] })).toEqual([call]);
   });
 
   it("is enough when the first answer holds no list at all", async () => {
@@ -167,6 +167,57 @@ describe("a message in which the model also finds something alone", () => {
     await type(`the gym closes friday now ${Array.from({ length: 10 }, (_, i) => `rule ${i}`).join(" ")}`);
     expect(fresh(GYM)).toHaveLength(10);
     expect(fresh(GYM)).toContain(NOW);
+  });
+});
+
+describe("a message that reports a fault", () => {
+  const WRONG = "The website says that the gym closes on Sunday.";
+  const answers = (first: object[], second: object[] = []) => stub.respond((request) => {
+    const isSecond = JSON.stringify(request.body).includes("A first reader found nothing in this prompt.");
+    return { status: 200, json: { choices: [{ message: { content: JSON.stringify({ rules: isSecond ? second : first }) } }] } };
+  });
+  const found = (text: string, durability_evidence: string) => ({ text, type: "decision", scope: "repo", confidence: 0.9, durability: "durable", durability_evidence });
+  const faults = (...words: string[]) => { stub.changed = { changed: [], faults: words.map((one) => ({ note: 1, words: one })) }; };
+  const fresh = (): string[] => texts().filter((text) => text !== GYM);
+
+  it("leaves the line as it is and makes no new one of the fault", async () => {
+    line(GYM);
+    answers([found(WRONG, "the website says sunday")]);
+    faults("the website says sunday for the gym");
+    await type("the website says sunday for the gym, repair that");
+    expect(fresh()).toEqual([]);
+  });
+
+  it("makes none either when the fault is found at the second look", async () => {
+    line(GYM);
+    answers([], [found(WRONG, "the website says sunday")]);
+    faults("the website says sunday for the gym");
+    await type("the website says sunday for the gym, repair that");
+    expect([stub.secondLooks.length, fresh()]).toEqual([1, []]);
+  });
+
+  it("looks a second time when the first answer held nothing but the fault, and keeps what stands beside it", async () => {
+    line(GYM);
+    answers([found(WRONG, "the website says sunday")], [found("Nora answers the mails.", "nora does the mails")]);
+    faults("the website says sunday for the gym", "", "words that he did not type");
+    await type("nora does the mails. the website says sunday for the gym, repair that");
+    expect(fresh()).toEqual(["Nora answers the mails."]);
+  });
+
+  it("still changes the line when he says beside the fault how it is now", async () => {
+    line(GYM);
+    answers([found("The gym closes on Friday.", "the gym closes friday now")]);
+    stub.changed = { changed: [{ note: 1, words: "the website still says monday, the gym closes friday now", now: NOW }], faults: [{ note: 1, words: "the website still says monday" }] };
+    await type("the website still says monday, the gym closes friday now");
+    expect(fresh()).toEqual([NOW]);
+  });
+
+  it.each([["no list", "monday"], ["something else", [null, 3, {}]]])("changes nothing when it brings %s", async (_, given) => {
+    line(GYM);
+    answers([found("Nora answers the mails.", "nora does the mails")]);
+    stub.changed = { changed: [], faults: given };
+    await type("nora does the mails of the gym");
+    expect(fresh()).toEqual(["Nora answers the mails."]);
   });
 });
 
@@ -243,9 +294,29 @@ describe("the lines that are shown", () => {
     expect(nearestLines("the gym closes friday", all(), Float32Array.from([1, 0]), vectors({ [GYM]: [1, 0] }))).toHaveLength(1);
   });
 
-  it("are found by his own words when the line is a translation", () => {
-    line("The delivery at the pear costs 3.", 9, {}, { own_words: "die lieferung bei birne kostet 3" });
-    expect(nearestLines("birne lieferung 2,50 ab jetzt", all(), null, new Map())).toHaveLength(1);
+  describe("when he writes in another language", () => {
+    const near = (message: string) => nearestLines(message, all(), null, new Map()).map(({ text }) => text);
+    const said = (text: string, own_words: string) => line(text, 9, {}, { own_words });
+
+    it("are found by his own sentence, also when the words end otherwise", () => {
+      said("Bookings close an hour before the class.", "buchungen schließen eine stunde vor dem kurs");
+      line("The gym closes on Monday.");
+      expect(near("beim kurs die buchung erst zwei stunden vorher schliessen")).toEqual(["Bookings close an hour before the class."]);
+      expect(near("BÜCHUNG VOR DEN KÜRSEN")).toEqual(["Bookings close an hour before the class."]);
+    });
+
+    it("need more than one word that is the same", () => {
+      said("Bookings close an hour before the class.", "buchungen schließen eine stunde vor dem kurs");
+      expect(near("mach den knopf für die buchung grün")).toEqual([]);
+    });
+
+    it("come with the rare words first, and three of them at most", () => {
+      for (const day of ["Monday", "Tuesday", "Wednesday", "Thursday"]) said(`The rent is due on ${day}.`, `die miete wird immer am ${day} bezahlt`);
+      said("The keys are at the front desk.", "die schlüssel liegen beim empfang");
+      const found = near("die miete wird immer pünktlich bezahlt, und am empfang liegt ein schlüssel");
+      expect(found).toHaveLength(3);
+      expect(found[0]).toBe("The keys are at the front desk.");
+    });
   });
 
   it("are none when nothing is near", () => {

@@ -27,8 +27,11 @@ const SYSTEM = [
   "You keep the notebook of a user who works with coding agents. He has typed a new message. Decide whether it says that something in the notebook is different from now on, or does not hold any more.",
   "People say this in passing, beside an order or a question, and often give only the new value: 'the gym: friday now', 'it's 12 people btw', 'nora left, ask pavel', 'no, that's the old folder, we use /srv/files'. That counts.",
   "It does not count when the message asks about it or wonders whether it could be otherwise; when it is an idea, a wish or a plan that is not decided; when it holds only this time, today or this week; when somebody else says or wants it; when it is about another product, person or place than the note; and when the note still holds, also when the message has to do with it.",
+  // Without this, 23 of 40 invented reports of a fault turned the note into its opposite. With it 3 did, 32 were named,
+  // and 98 of 100 changes were still found.
+  "Take care with faults. When a program, a page, a setting, a server or somebody does something else than the note says, and he reports it or wants it repaired, then the note still holds, because it says how it has to be: 'the door sign says 9, fix that' or 'people came in on tuesday, find out why' changes nothing about the gym. It has changed when he himself has done it or wants it otherwise from now on, also when he asks about something else beside it: 'the door sign still says 8, we open at 9 now', 'we moved the gym to the second floor, is that why nobody comes?' Return such a fault under 'faults', with the number of the note and the exact words of the message that report it.",
   "For each note that is different from now on, return its number, the exact words of the message that say so, and the note as it has to read now: one plain English sentence with the new value, with all else that the note says, and at its end what no longer holds. 'The gym opens on Monday at 8 and has 12 places.' becomes 'The gym opens on Friday at 8 now and has 12 places, no longer on Monday.' When something ends and nothing takes its place, say only that: 'The gym no longer has a sauna.' Write each name as the user wrote it.",
-  "Most messages change nothing. When you are not sure, return an empty list.",
+  "Most messages change nothing and report no such fault. When you are not sure, return empty lists.",
   "Respond with a single JSON object matching the required schema, no prose, no markdown fences.",
 ].join(" ");
 
@@ -48,7 +51,7 @@ export async function linesAbout(db: RecallDb, task: MaintenanceTask): Promise<M
   return nearestLines(message, lines, vector, config && vector ? loadStoredVectors(db, lines, config) : new Map());
 }
 
-/** The nearest by meaning, and behind them the nearest by words that are not among those. */
+/** The nearest by meaning, by the words of his own sentence, and by the words of the line. */
 export function nearestLines(
   message: string,
   lines: readonly MemoryItem[],
@@ -60,11 +63,29 @@ export function nearestLines(
     const other = vectors.get(id);
     return vector && other?.length === vector.length ? other.reduce((sum, value, i) => sum + value * vector[i]!, 0) / length : 0;
   });
-  // In his own language, his own sentence is nearer than the English line.
-  const byWords = nearest(lines, LEAST_WORDS, (line) =>
-    Math.max(...[line.text, ownWordsOf(line) ?? ""].map((text) => retrievalMatchScore(message, text).score)));
-  return [...new Set([...byMeaning, ...byWords])];
+  const byWords = nearest(lines, LEAST_WORDS, (line) => retrievalMatchScore(message, line.text).score);
+  return [...new Set([...byMeaning, ...nearestByOwnWords(message, lines), ...byWords])];
 }
+
+/**
+ * A message in another language than English has little in common with an English line. What he typed then for it has
+ * more, but for the endings of the words. A rare beginning says more than one that stands in every sentence. Of 113
+ * invented messages in Albanian 74 had their line in view without this, and 95 with it.
+ */
+function nearestByOwnWords(message: string, lines: readonly MemoryItem[]): MemoryItem[] {
+  const typed = beginnings(message);
+  const said = new Map(lines.map((line) => [line, beginnings(ownWordsOf(line) ?? "")] as const));
+  const held = [...said.values()].filter((words) => words.size > 0);
+  const rareness = (word: string): number => Math.log(1 + held.length / (1 + held.filter((words) => words.has(word)).length));
+  const weights = new Map([...typed].map((word) => [word, rareness(word)]));
+  return nearest(lines, 0, (line) => {
+    const both = [...typed].filter((word) => said.get(line)!.has(word));
+    return both.length < 2 ? -1 : both.reduce((sum, word) => sum + weights.get(word)!, 0);
+  });
+}
+
+const beginnings = (text: string): Set<string> =>
+  new Set((text.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").match(/[\p{L}\p{N}]{3,}/gu) ?? []).map((word) => word.slice(0, 4)));
 
 function nearest(lines: readonly MemoryItem[], least: number, likeness: (line: MemoryItem) => number): MemoryItem[] {
   return lines.map((line) => ({ line, likeness: likeness(line) })).filter((one) => one.likeness >= least)
@@ -79,7 +100,7 @@ export function changeQuestion(task: MaintenanceTask, lines: readonly MemoryItem
     "NEW MESSAGE:",
     JSON.stringify(task.payload.raw_prompt),
     "",
-    'Return JSON: {"changed": [{"note": number, "words": string, "now": string}]}. Return {"changed": []} when nothing in the notebook is different from now on.',
+    'Return JSON: {"changed": [{"note": number, "words": string, "now": string}], "faults": [{"note": number, "words": string}]}. Return {"changed": [], "faults": []} when nothing in the notebook is different from now on and no fault is reported.',
   ].join("\n");
   return { system: SYSTEM, user, max_output_tokens: 800 };
 }
@@ -89,44 +110,60 @@ export interface ChangedLine {
   rule: ExtractedRule;
 }
 
-/** What the message does not say, and what says the same as before, is no change. */
-export function changedLines(task: MaintenanceTask, lines: readonly MemoryItem[], answer: unknown): ChangedLine[] {
-  const changed = (answer as { changed?: unknown } | null)?.changed;
-  const message = flat(String(task.payload.raw_prompt));
-  return (Array.isArray(changed) ? changed : []).flatMap((one: { note?: unknown; words?: unknown; now?: unknown } | null) => {
-    const older = lines[Number(one?.note) - 1];
-    const [words, now] = [String(one?.words ?? "").trim(), String(one?.now ?? "").trim()];
-    if (!older || !words || !now || !message.includes(flat(words)) || !repeatConflict(older, now) || saysTheSame(older.text, now)) return [];
-    const { type, scope, path_scope, note } = older;
-    return [{ older, rule: { text: now, type, scope, path_scope, confidence: 0.8, durability: "durable" as const, durability_evidence: words.slice(0, 500), affects: note } }];
-  });
+/** What a message says about the older lines. */
+export interface AboutLines {
+  changed: ChangedLine[];
+  /** The words in which it reports that something is not as a line says. */
+  faults: string[];
 }
+
+/** What the message does not say, and what says the same as before, is no change. */
+export function readAboutLines(task: MaintenanceTask, lines: readonly MemoryItem[], answer: unknown): AboutLines {
+  const { changed, faults } = (answer ?? {}) as { changed?: unknown; faults?: unknown };
+  const message = flat(String(task.payload.raw_prompt));
+  return {
+    changed: listed(changed).flatMap((one) => {
+      const older = lines[Number(one?.note) - 1];
+      const [words, now] = [String(one?.words ?? "").trim(), String(one?.now ?? "").trim()];
+      if (!older || !words || !now || !message.includes(flat(words)) || !repeatConflict(older, now) || saysTheSame(older.text, now)) return [];
+      const { type, scope, path_scope, note } = older;
+      return [{ older, rule: { text: now, type, scope, path_scope, confidence: 0.8, durability: "durable" as const, durability_evidence: words.slice(0, 500), affects: note } }];
+    }),
+    faults: listed(faults).map((one) => String(one?.words ?? "")),
+  };
+}
+
+const listed = (value: unknown): Array<{ note?: unknown; words?: unknown; now?: unknown } | null> => (Array.isArray(value) ? value : []);
 
 /**
  * What the model found in the message alone, together with what it found next to the older lines. Where both go by the
  * same words of the message, the second one stays: it knows which thing is meant and what no longer holds. "We keep the
- * grades in the database, not in Excel" is read alone as a sentence about something else.
+ * grades in the database, not in Excel" is read alone as a sentence about something else. And where he reports a fault,
+ * a line about it would say as a fact what he wants repaired.
  */
-export function withChanges(task: MaintenanceTask, found: readonly ExtractedRule[], changed: readonly ChangedLine[]): ExtractedRule[] {
+export function withAboutLines(task: MaintenanceTask, found: readonly ExtractedRule[], { changed, faults }: AboutLines): ExtractedRule[] {
   const message = flat(String(task.payload.raw_prompt));
-  const twin = ({ rule }: ChangedLine): ExtractedRule | undefined => found.find((one) => isSamePlace(message, one, rule));
+  const twin = ({ rule }: ChangedLine): ExtractedRule | undefined => found.find((one) => isSamePlace(message, quoteOf(one), quoteOf(rule)));
   const kept = changed.filter((one) => !twin(one) || isAboutOlder(message, one));
   const replaced = new Set(kept.map(twin));
+  const isFault = (one: ExtractedRule): boolean => faults.some((words) => isSamePlace(message, quoteOf(one), words));
   return [
     ...kept.map((one) => ({ ...one.rule, affects: twin(one)?.affects ?? one.rule.affects })),
-    ...found.filter((one) => !replaced.has(one)),
+    ...found.filter((one) => !replaced.has(one) && !isFault(one)),
   ].slice(0, MOST_RULES);
 }
+
+const quoteOf = ({ durability_evidence }: ExtractedRule): string => String(durability_evidence ?? "");
 
 interface Span {
   start: number;
   end: number;
 }
 
-/** Whether both go by the same words: at least half of the shorter quote is in the other one. */
-function isSamePlace(message: string, one: ExtractedRule, other: ExtractedRule): boolean {
-  const [a, b] = [one, other].map(({ durability_evidence }) => {
-    const quote = flat(String(durability_evidence ?? ""));
+/** Whether both are the same words of the message: at least half of the shorter quote is in the other one. */
+function isSamePlace(message: string, one: string, other: string): boolean {
+  const [a, b] = [one, other].map((words) => {
+    const quote = flat(words);
     const start = quote ? message.indexOf(quote) : -1;
     return { start, end: start + quote.length };
   }) as [Span, Span];

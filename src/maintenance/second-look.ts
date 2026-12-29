@@ -1,14 +1,14 @@
 import type { RecallDb } from "../db/client.js";
 import type { MaintenanceTask } from "../types.js";
-import { changedLines, changeQuestion, linesAbout, withChanges } from "./changed-line.js";
+import { changeQuestion, linesAbout, readAboutLines, withAboutLines } from "./changed-line.js";
 import type { Prompt } from "./dispatcher-prompts.js";
 import type { ExtractedRule } from "./tasks.js";
 
-// A small model now and then overlooks a plain fact, most of all a short one. Of 230 invented messages with
-// something lasting it found 226 at first and 229 with this question behind the first one, and still nothing in
-// the 170 others. Measure again after a change.
+// A small model now and then overlooks a plain fact, most of all a short one. Of 230 invented messages with something
+// lasting it found 226 at first and 229 with a second question. But among 494 messages of ordinary work that question
+// also brought 29 lines about faults and details of the day. With these words it brings 9. Measure again after a change.
 const LOOK_AGAIN =
-  "A first reader found nothing in this prompt. Read it once more for a plain statement about how the product, the business or the team works, who does what, what is used, or when something happens. When the user states one, return it. A question, a task for now, a guess and how things are at this moment are none: then return {\"rules\": []}.";
+  "A first reader found nothing in this prompt. Read it once more for a plain statement about how the product, the business or the team works, who does what, what is used, or when something happens. When the user states one that will still hold in a month, return it. A question, a task for now, a guess and how things are at this moment are none. Nothing about a fault is one either: what goes wrong, since when, what he found out about it, and what a program, a page, a file or a setting does or says now and has to be repaired. Nor is a detail of the job in hand: then return {\"rules\": []}.";
 
 /**
  * What a model of one's own is asked beyond the first question, because it costs nothing: what the message changes of
@@ -22,10 +22,12 @@ export async function lookCloser(
   ask: (question: Prompt, kind: string) => Promise<unknown>,
 ): Promise<unknown> {
   const lines = await linesAbout(db, task);
-  const changed = lines.length > 0 ? changedLines(task, lines, await ask(changeQuestion(task, lines), "what_changed")) : [];
-  if (changed.length > 0) return { rules: withChanges(task, rulesOf(answer), changed) };
-  const again = secondLook(task, question, answer);
-  return again ? await ask(again, "look_again") ?? answer : answer;
+  const about = readAboutLines(task, lines, lines.length > 0 ? await ask(changeQuestion(task, lines), "what_changed") : null);
+  const together = (found: unknown): unknown =>
+    about.changed.length + about.faults.length > 0 ? { rules: withAboutLines(task, rulesOf(found), about) } : found;
+  const first = together(answer);
+  const again = about.changed.length > 0 ? null : secondLook(task, question, first);
+  return again ? together((await ask(again, "look_again")) ?? answer) : first;
 }
 
 /** The same question once more, when the first answer holds nothing that lasts. Null when there is no need. */
