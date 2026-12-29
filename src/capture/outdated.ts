@@ -9,8 +9,13 @@ import { lastSaidAt } from "./provenance.js";
 // not say, and it may not hold only in some cases. Otherwise both stay, each with its time, and the later one holds.
 // All this is about lines of the list, which are the user's own.
 
-/** Also an "and" between two things that are over: "The gym no longer opens on Monday and the pool no longer on Friday". */
-const CLAUSE_END = /[,;]|\.(?=\s|$)|\b(?:and|but)\b(?=(?:(?!\b(?:and|but)\b)[^,;])*\bno longer\b)/i;
+const AND = String.raw`\b(?:and|but)\b`;
+const NO_AND = String.raw`(?:(?!${AND}|[,;]|\.(?:\s|$))[^])*`;
+/**
+ * Also an "and" before "no longer", and one between two of them: "The gym no longer opens on Monday and the pool no longer
+ * on Friday" says two things. "Everyone but Tom no longer reviews PRs" says one.
+ */
+const CLAUSE_END = new RegExp(String.raw`[,;]|\.(?=\s|$)|${AND}(?=\s+no longer\b)|(?<=\bno longer\b${NO_AND})${AND}(?=${NO_AND}\bno longer\b)`, "i");
 const NO_LONGER = /\bno longer\b/i;
 const WORD = /[\p{L}\p{N}]+(?:[.:/_'’-][\p{L}\p{N}]+)*/gu;
 /** They tell nothing of their own. "Send her the invoices" becomes "send him the invoices" when another person does it. */
