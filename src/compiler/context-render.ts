@@ -6,6 +6,7 @@ import { textMatchScore } from "../text/match.js";
 import { containsGeneratedHistory } from "../capture/provenance.js";
 import { preferredEvidenceSpeaker, renderEvidenceSources } from "../history/evidence.js";
 import { HISTORY_LEXICAL_RELEVANCE_FLOOR, HISTORY_VECTOR_RELEVANCE_FLOOR } from "./context-query.js";
+import { redactSensitiveText } from "../security/redaction.js";
 
 // --- Render ---
 
@@ -61,7 +62,12 @@ function renderMemoryBullet(memory: MemoryItem): string {
   return `- ${prefix}${pending}${renderMemoryText(memory)}`;
 }
 
+/** The text as an agent sees it. An older entry can hold a password, because Recall once stored them. */
 export function renderMemoryText(memory: MemoryItem): string {
+  return redactSensitiveText(textOfMemory(memory));
+}
+
+function textOfMemory(memory: MemoryItem): string {
   const text = memory.text.replace(/\r\n/g, "\n").trim();
   const injectedHeading = text.search(/##\s+(Rules|Commands|Gotchas|History)\b/i);
   const stripped = injectedHeading > 0 ? text.slice(0, injectedHeading).trim() : text;
@@ -113,7 +119,7 @@ export function dedupeRankedMemoriesForInjection<T extends { memory: MemoryItem 
 }
 
 function canonicalInjectionText(memory: MemoryItem): string {
-  return renderMemoryText(memory)
+  return textOfMemory(memory)
     .toLowerCase()
     .replace(/[`*_]/g, "")
     .replace(/\s+/g, " ")

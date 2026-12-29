@@ -24,6 +24,7 @@ import { isFixedReplyInstruction } from "../capture/fixed-reply.js";
 import { decideCaptureScope } from "../capture/scope.js";
 import { isUmpSourceRecord } from "../capture/provenance.js";
 import { getRepoQualityProfile, seedCandidateConfidence } from "../repo/quality.js";
+import { withoutSecret } from "../security/redaction.js";
 import type { ExtractedRule, ExtractRulesFromPromptResult } from "./tasks.js";
 import type { ApplyOutcome } from "./appliers-types.js";
 
@@ -89,7 +90,11 @@ export function applyExtractRulesFromPrompt(
   const createdIds: string[] = [];
   const reinforcedIds: string[] = [];
   const sessionId = payload.session_id ?? "unknown";
-  for (const rule of result.rules) {
+  for (const found of result.rules) {
+    // Recall keeps no password, and a sentence that is about nothing else helps nobody without it.
+    const text = withoutSecret(found.text);
+    if (text === null) continue;
+    const rule = { ...found, text };
     // Session-only instructions already govern the live turn. Trust the LLM's
     // language-independent durability judgment when present; use the narrow
     // English heuristic only for legacy responses that predate that field.
@@ -114,7 +119,7 @@ export function applyExtractRulesFromPrompt(
       ...(byAgent || payload.reported_by_agent ? { reported_by_agent: true } : {}),
     };
 
-    const note = rule.affects ?? payload.affects ?? null;
+    const note = withoutSecret(rule.affects ?? payload.affects ?? "") || null;
     const decision = decideCaptureScope(knownRepos, repo, rule.text, rule.scope, rule.path_scope ?? null);
     const ruleRepo = decision.repo;
     const ruleProfile = ruleRepo === repo ? profile : getRepoQualityProfile(db, ruleRepo ?? undefined);

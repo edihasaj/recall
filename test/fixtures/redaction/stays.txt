@@ -1,0 +1,259 @@
+# One message per line that has to stay exactly as it is, although it speaks of passwords, keys or codes.
+# \n stands for a line break.
+Always pin dependencies.
+Pin react-router
+Pin Node24
+Pin the Docker image by digest.
+Pin actions/checkout to a commit.
+pin react@19.2.0
+Change the password policy.
+Use a password manager.
+Never log a password hash.
+Store every password encrypted-at-rest.
+Ask before a password reset.
+We use password-less login.
+The password is case-sensitive.
+The token is short-lived.
+The API key is read-only.
+The token is per-user.
+The secret is base64-encoded.
+The password is auto-generated.
+The API key is project-scoped.
+The token is rate-limited.
+The secret is non-empty.
+primary_key = id
+monkey=george
+foreign_key=user_id
+const sortKey = name
+cacheKey = repo
+Set MAX_TOKENS=4096
+tokenizer=cl100k
+num_tokens = 128
+The token budget is 128k-wide.
+Keep the secret in 1Password.
+The secret is in Bitwarden.
+The password is in 1Password.
+The password lives in 1Password.
+The API key comes from the dashboard.
+The API key is in the vault.
+The API token is STRIPE_TOKEN.
+The API key is STRIPEKEY2 in the env file.
+The password is asked at login.
+A password is always hashed.
+The password is argon2id-hashed.
+The pin is 4 digits.
+The PIN is 4 digits long.
+The token is a UUIDv7.
+The token is JWT-based.
+The token is ES256-signed.
+The token expires after 24h.
+The secret is rotated on 2026-12-24.
+The access key is Ctrl+K.
+The access key is alt+shift+p
+token = tokenizer.encode(text)
+password: string
+password?: string
+token: Token2 | null
+https://token@github.com/x/y.git
+The deploy key is SHA256:abc123def456
+Never put a password in a URL.
+Password reset mails go out via Resend.
+The password reset token expires after 15 minutes.
+Passwords need 12 characters, one digit and one sign.
+The login needs a PIN from the app.
+Pin Node to 24.3.0 in .nvmrc
+pin the toolbar to the top
+Keep the API key in the Keychain under recall-key.
+The secret name is stripe-prod-2
+The secret is called stripe-prod-webhook-2.
+The secret is stripe-prod-webhook-2
+The token for CI is in the GitHub secret CI_DEPLOY_TOKEN.
+The API key for Resend is in 1Password under 'Resend prod 2'.
+The code for the door is in the vault.
+The entry code lives in src/entry2.ts
+The alarm code was changed in 2024.
+Door code is 6 digits
+Security code review: 2026 findings
+Use the same password as on staging.
+The token is passed as a query parameter.
+The API key has the form sk-... and is created per workspace.
+Total token: 128000
+The session token is 32 bytes.
+secret: true
+password: argon2id
+The password field id is #login-password-2
+Token type is Bearer
+The key is order_id2
+The login form posts to /api/v2/session
+The roles are admin / editor / viewer.
+user 42 has role admin / editor
+admin / owner can edit
+SSO login via Keycloak 26.1 / LDAP
+The first pass is done, second pass: review2
+All 812 tests pass
+pass phase2 to the handler
+pass order17 to the handler
+The account id is usr_8f14e45fceea167a
+root is /srv/app2
+The admin page runs on port 8443
+email goes to support2024@acme.test
+user mira2 may deploy
+The token check landed in 4a4b87db.
+Token rotation is in PR 2411 and needs Node24
+The secret sauce is Qwen3.8-27B
+The API key is scoped to the eu-west-1 region.
+The API key page is at https://acme.test/settings/keys2
+Store the password hash with bcrypt12
+The password hint is shown after 3 tries
+Change password on 2026-12-31
+The password is stored in the iCloud Keychain.
+The password is sent by e-mail.
+The password is known to Mira only.
+The password is never shown again
+Is the password still valid?
+What is the password?
+who has the password?
+The PIN is asked once a day.
+PIN entry must have 6 fields
+The code is in main since 2026
+error code 4711 means the door is open
+exit code 137
+zip code 10000
+country code +383
+QR code 2.0
+Set `password` to `null` for SSO users
+`password` is `string | null`
+const password = await getPassword();
+password: z.string().min(8)
+token = await auth.getToken({ template: "supabase" })
+process.env.API_KEY is read once
+apiKey: process.env.API_KEY
+apiKey: config.apiKey,
+<input type="password" name="password" id="pw2">
+| password | string | required |
+max_token = 4096
+--max-tokens 4096
+tokens per second: 128
+The token price of GPT-5.6 is lower
+key: value
+the primary key is tenant_id, the sort key is created_at
+Press the key Ctrl+Shift+P
+keyboard2 key7
+The secret is out: we ship on Monday.
+No secrets in the repo, use op read.
+Fjalëkalimi duhet të ketë 12 shkronja.
+Mos e shkruaj fjalëkalimin në log.
+Fjalëkalimi është ndryshuar.
+Tokeni skadon pas 24 orëve.
+Tokeni osht ne 1Password
+Kodi i ri osht ne main
+Kodi i aplikacionit osht ne GitHub
+passwordi osht i njejte per te dyja
+Das Passwort ist falsch.
+Das Passwort liegt in 1Password.
+login with Google only
+Login: magic link, no password
+login is broken since 2.3.1
+credentials: 'include'
+git config credential.helper osxkeychain
+ssh-keygen -t ed25519
+The SSH key is in ~/.ssh/id_ed25519
+The public key is ssh-ed25519 AAAAC3Nz
+User story 4711: the pin is dropped on the map
+auth: OAuth2 / SAML2
+The wifi is slow in room 4711
+password managers: 1Password, Bitwarden
+Password: see 1Password
+Password: ask Mira
+password: ********
+password: <your-password>
+password: ${DB_PASSWORD}
+PASSWORD=$DB_PASSWORD
+postgres://user:${PASSWORD}@db/app
+postgres://localhost:5432/app
+http://localhost:3000/user:me@home
+https://acme.test:8443/a@b
+the admin password works
+The user password expires.
+root password changed
+login and password work
+user and password match.
+the db pass works
+the wifi password works again
+log in with password only
+login with password or passkey
+the login works with password, not with SSO
+The login has two roles: admin / editor.
+login: email / password
+login via google / apple
+Set npm_config_minimum_release_age to 7 days
+npm_config_user_agent_string_value is ignored
+re_export_all_components_from_index
+hf_transfer_enable_something_else
+The token endpoint is auth.acme.test/oauth/token
+The password box is broken on Safari26
+Ask before you change a password.
+One password per device.
+No password, no login.
+Password-protected pages must not be cached.
+passwordless login stays
+The secret santa list is in santa2026.md
+Tokens cost 3 EUR per 1M
+The token count is wrong for Qwen3.8-27B
+The key takeaway: ship on Friday
+The key is to keep it short.
+Key decision: Postgres18 instead of MySQL8
+The pin on the map is red
+Codes are ISO-3166
+A code is valid for 10 minutes
+Backup code path: src/backup/code2.ts
+The security code owner is Mira
+The building code from 2024 applies
+The office code of conduct has 1200 words
+We use code 1234 as a sample order code
+wifi is needed for the demo at 1530
+account 12345678 belongs to Acme
+user story US4711 is done
+User-Agent: Mozilla5.0
+the user wants Http2Server renamed
+email mira2@acme.test / Tuesday
+cc: mira@acme.test, mira@acme.test
+root cause: Http2Server closes early
+root folder is apps/web2
+admin dashboard v2.3.1
+admin: only Mira
+The admin area / billing2 is hidden
+Password rules: at least 12 characters, 1 digit
+The API token is asked for once and kept in the Keychain.
+The api key stays on the server.
+Never print an API key, not even masked.
+If the token is missing, answer 401.
+The token is refreshed 5 minutes before it expires.
+The refresh token lives 30 days, the access token 15 minutes.
+The secret key is shown once, then only its last 4 characters.
+The license is MIT.
+License: Apache-2.0
+The licence key page is /account/licences
+Schlüssel für den Lesezugriff liegt in 1Password
+Der Türcode wird jeden Monat geändert
+Mos perdor kurre passwordin e adminit ne teste
+Tokeni ruhet ne Keychain, jo ne file
+kodi i ri duhet testuar
+kodi per login osht ne auth2.ts
+pini i lapsit u thye
+celesi i suksesit osht durimi
+Passwords: never in logs
+const token = req.headers.authorization?.split(" ")[1];
+if (user.password !== hash) return;
+SELECT id, email FROM users WHERE password IS NULL
+secrets.GITHUB_TOKEN is enough
+GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+env: DATABASE_PASSWORD from the vault
+gh auth token | pbcopy
+op read op://work/item/password
+security find-generic-password -s recall -w
+--password-stdin
+docker login ghcr.io --username mira --password-stdin
+ssh -p 2222 root@acme.test
+curl -u 1000:1000 x
+mysql -p 3306
