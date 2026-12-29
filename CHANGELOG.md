@@ -73,6 +73,10 @@ says when one of them is missing.
 
 ### Safer
 
+- A website can no longer read your memories through the local service. A page that points its own domain
+  at your computer (DNS rebinding) got an answer before, and any page could listen to the dashboard's live
+  events while it ran. Both now answer only to `localhost` and to the dashboard itself. A proxy in front of
+  the service that keeps its own host name is refused, too.
 - Recall blanks the passwords, PINs, keys and tokens you type before anything is stored. Before, it knew
   six forms, such as `sk-…` keys and `--password x`, and "the wifi pass is sommer24" stood in the database.
   Now rules find them the way people write them, in English, Albanian and the usual German words. Your own
@@ -91,6 +95,8 @@ says when one of them is missing.
   own words. Both still learn as before. The notes that T3 Code sends after a restart or a Stop, its word
   that a pull request was merged, what Claude Code's `/loop` asks by itself, and messages of guests, are no
   longer taken for your words.
+- The `packageManager` field of a repository becomes an instruction only when it names a known package
+  manager.
 - `rollback` over MCP refuses an audit entry of another memory.
 
 ## 2.1.0 - 2026-12-23

@@ -13,7 +13,8 @@ import { createReadStream, existsSync, readFileSync, statSync } from "node:fs";
 import { extname, join, normalize, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Socket } from "node:net";
-import { handleUpgrade, isLocalRequest, shutdown as shutdownWs, clientCount } from "./ws.js";
+import { isTrustedLocalRequest } from "../daemon/http-security.js";
+import { handleUpgrade, shutdown as shutdownWs, clientCount } from "./ws.js";
 
 export interface WebUIServerOptions {
   port?: number;
@@ -155,21 +156,19 @@ export function isRunning(): boolean {
 }
 
 function handleHttp(req: IncomingMessage, res: ServerResponse, distDir: string): void {
-  // CORS for fetches from the SPA itself + same-origin (browser ignores anyway)
-  res.setHeader("Access-Control-Allow-Origin", "*");
   res.setHeader("Cache-Control", "no-cache");
+
+  // The WebUI is single-user: nothing here answers another machine or another site's page.
+  if (!isTrustedLocalRequest(req)) {
+    res.statusCode = 403;
+    res.end();
+    return;
+  }
 
   if (req.method === "GET" && req.url === "/__webui/status") {
     res.statusCode = 200;
     res.setHeader("Content-Type", "application/json");
     res.end(JSON.stringify(getStatus()));
-    return;
-  }
-
-  // Reject non-local requests for static files too — the WebUI is single-user.
-  if (!isLocalRequest(req)) {
-    res.statusCode = 403;
-    res.end();
     return;
   }
 
