@@ -41,7 +41,6 @@ export function withLaterWords(
     const said = lastSaidAt(memory);
     // Whose words they are is the slow question, so it comes last.
     const later: LaterWord[] = known
-      .filter(({ id }) => !placed.has(id))
       .map((other) => ({ memory: other, likeness: likeness(memory, other, vectors, config) }))
       .filter((other) => other.likeness > 0 && isUsersOwn(other.memory))
       .map((other) => ({ ...other, said_at: lastSaidAt(other.memory) }))
