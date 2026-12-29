@@ -1,6 +1,6 @@
 import { defineOwn } from "./object.js";
 import { redactSecretPhrases } from "./secret-phrases.js";
-import { isFunctionWord, isPin, isScrambled, strengthOf } from "./secret-values.js";
+import { isAboutSecret, isFunctionWord, isPin, isScrambled } from "./secret-values.js";
 
 export const REDACTED = "[REDACTED]";
 
@@ -15,8 +15,8 @@ const NAMED_VALUES: readonly RegExp[] = [
 const KEYS: readonly RegExp[] = [
   /\b(sk-[A-Za-z0-9_-]{12,})\b/g,
   /\b(gh[pousr]_[A-Za-z0-9_]{12,})\b/g,
-  // Whoever knows the address of a Slack or Discord webhook may post there.
-  /(?<=\/(?:services|workflows|triggers)\/)[TE](?=[A-Z]*\d)[A-Z0-9]{6,}\/[^\s"'`<>]+/g,
+  // Whoever knows the address of a Slack or Discord webhook may post there. The one of Slack has two or three ids and the key.
+  /(?<=\/(?:services|workflows|triggers)\/)[TE][A-Z0-9]{6,}(?:\/[A-Z0-9]{5,}){1,2}\/[A-Za-z0-9]{8,}/g,
   /(?<=\/api\/webhooks\/\d+\/)[\w-]+/gi,
 ];
 
@@ -70,24 +70,26 @@ function endOfMatch(pattern: RegExp, text: string, at: number): number {
   return pattern.test(text) ? pattern.lastIndex : -1;
 }
 
-const SAMPLE_PASSWORD = /^(?:pass|password|passwd|pwd|pw|secret|test|example|x+|\$\{?\w+\}?|<[^<>]*>|\{+\w+\}+|\*+)$/i;
+const SAMPLE_PASSWORD = /^(?:pass|password|passwd|pwd|pw|secret|test|example|x+|\$\{?\w+\}?|<[\w\s.:$*…-]*>|\{+\w+\}+|\*+)$/i;
 
-/** "$TOKEN", "$(gh auth token)", "%TOKEN%" and "<password>" only stand for a password. */
+/** "$TOKEN", "$(gh auth token)", "%TOKEN%", "<password>" and the "<your" of "<your password>" only stand for a password. */
 function isPlaceholder(value: string): boolean {
-  return SAMPLE_PASSWORD.test(value) || /^(?:\$[({]|[<{`…]|%\w+%$)/.test(value);
+  return SAMPLE_PASSWORD.test(value) || /^(?:\$[({]|[`…]|%\w+%$|[<{]+\$?[\p{L}_-]*$|\{+[\w.$-]*\}+$)/u.test(value);
 }
 
-/** In "docker login -p is deprecated" and "the --token flag is required" there is no password at all. */
-function isProse(name: string, value: string, behind: string): boolean {
-  if (!/(?:^|\s)--?[\w-]+\s+$/.test(name) || !/^\p{L}[\p{L}-]*$/u.test(value)) return false;
-  return (value.length > 3 && strengthOf(value) === 0) || isFunctionWord(value) || isFunctionWord(/^["'`]?\s+(\p{L}+)/u.exec(behind)?.[1] ?? "");
+/** In "docker login -p is deprecated" and "use the Authorization: Bearer header" there is no password at all. */
+function isProse(value: string, behind: string): boolean {
+  if (!/^\p{L}[\p{L}-]*$/u.test(value)) return false;
+  // "The --token comes from the vault"
+  const isVerb = /\p{Ll}s$/u.test(value) && isFunctionWord(/^\s+(\p{L}+)/u.exec(behind)?.[1] ?? "");
+  return isVerb || isAboutSecret(value);
 }
 
 function redactNamedValues(text: string, pattern: RegExp): string {
   return text.replace(pattern, (whole: string, name: string, value: string, at: number) => {
     const bare = value.replace(/^["']+|["'.,;:)]+$/g, "");
     const end = at + whole.length;
-    return isPlaceholder(bare) || isProse(name, bare, text.slice(end, end + 40)) ? whole : `${name}${REDACTED}`;
+    return isPlaceholder(bare) || (/\s$/.test(name) && isProse(bare, text.slice(end, end + 40))) ? whole : `${name}${REDACTED}`;
   });
 }
 

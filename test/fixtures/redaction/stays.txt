@@ -284,3 +284,14 @@ api-key: <your key>
 { password: formData }
 wifi: Acme-Guest
 a passcode of 6 digits
+curl -u admin:<your password> https://api.test
+curl -u admin:{{ password }} https://api.test
+curl -u admin:{{secrets.API_PW}} https://api.test
+Send the Authorization: Bearer header with every call to the billing api.
+Use the Authorization: Bearer token from the vault for the billing api.
+The billing api wants an api-key: header, not a query parameter.
+Authorization: Basic auth is turned off on the billing api.
+Never pass --password inline
+The --token comes from the vault
+Call it with --token github-token
+GET /services/E2E1234/run

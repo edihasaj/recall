@@ -227,3 +227,12 @@ sunflower	mysqldump --password sunflower shop
 my secret pass	sshpass -p 'my secret pass' ssh deploy@10.0.0.9
 sunflower	curl -u admin:sunflower https://api.test
 abcdef	curl -H "Authorization: Bearer abcdef" https://api.test
+xyzSecretToken12	post it to https://proxy.example.test/services/TABCDEFGH/BABCDEF/xyzSecretToken12 when the build fails
+<Hj7!x	curl -u admin:<Hj7!x https://api.test
+<Hj7!x>	curl -u admin:<Hj7!x> https://api.test
+{Hj7!x}	curl -u admin:{Hj7!x} https://api.test
+sunflowerfield	run it with --password sunflowerfield
+sunflowerfield	run it with --password sunflowerfield and restart it
+sunflowerfield	docker login -p sunflowerfield registry.test
+sunflowerfield	redis-cli -a sunflowerfield
+supersecret	deploy it with --password supersecret now

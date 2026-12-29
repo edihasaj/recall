@@ -187,6 +187,16 @@ export function isFunctionWord(value: string): boolean {
   return SENTENCE.has(plainForm(value));
 }
 
+/**
+ * Where a value stands, behind a switch or in a header, some words only say something about it: "the --token flag",
+ * "--password is required", "the Authorization: Bearer header", "--token github-token".
+ */
+export function isAboutSecret(value: string): boolean {
+  const plain = plainForm(value);
+  return SENTENCE.has(plain) || BESIDE_NOUNS.has(plain) || DESCRIBING.has(plain) || DESCRIBING_END.test(plain) || isName(value)
+    || /(?:^|-)(?:pass|password|passwd|pwd|secret|token|key)s?(?:-|$)/.test(plain);
+}
+
 /** One of several plain words that make a passphrase, and no word of a sentence. */
 export function isWordOfPhrase(value: string): boolean {
   const plain = plainForm(value);

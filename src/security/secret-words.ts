@@ -84,6 +84,7 @@ export const BESIDE_NOUNS = wordList(
   "database list table column hint hints recovery expiry requirement requirements rule rules validation entry entries box first again",
   "too only instead please either anymore back together itself myself later twice manually yourself update updates link links",
   "section feature endpoint user users account accounts settings option options button works work expires changed match",
+  "header headers flag flags switch switches parameter parameters param params argument arguments variable variables scheme inline directly explicitly",
 );
 /** Behind a number: it counts something and is no PIN. */
 export const UNITS = wordList(
