@@ -16,7 +16,9 @@ import { produceMergeDuplicateTasks, produceRefineCandidateTasks } from "../src/
 import { buildPrompt } from "../src/maintenance/dispatcher-prompts.js";
 import { listTasks } from "../src/maintenance/task-queue.js";
 import { DEFAULT_ENQUEUE_CONFIG } from "../src/maintenance/task-queue.js";
-import { flushEmbeddingJobs } from "../src/embeddings/embeddings.js";
+import { flushEmbeddingJobs, storeEmbedding } from "../src/embeddings/embeddings.js";
+import { retrievalText } from "../src/models/retrieval-text.js";
+import type { EmbeddingConfig } from "../src/types.js";
 import type { MaintenanceTask } from "../src/types.js";
 
 let counter = 0;
@@ -227,6 +229,16 @@ function ordinary(db: ReturnType<typeof freshDb>, text: string, ...saidIn: strin
   });
 }
 
+
+const storedConfig: EmbeddingConfig = { provider: "all-MiniLM-L6-v2", model: "test-model", dimensions: 3, version: "test-v1", similarity_threshold: 0.9 };
+function embedStored(db: ReturnType<typeof freshDb>, id: string) {
+  storeEmbedding(db, id, retrievalText(getMemory(db, id)!), Float32Array.from([1, 0, 0]), storedConfig);
+}
+function stubStoredConfig() {
+  return import("../src/embeddings/embeddings.js").then((embeddings) =>
+    vi.spyOn(embeddings, "loadEmbeddingConfigFromEnv").mockReturnValue(storedConfig));
+}
+
 describe("merge step", () => {
   it("rejects nothing for an old task whose pair differs only in a number", () => {
     const db = freshDb();
@@ -331,16 +343,14 @@ describe("merge step", () => {
     const db = freshDb();
     const texts = ["Use pnpm for installs", "Use pnpm for every install", "Install with pnpm"];
     const ids = texts.slice(0, 2).map((text) => ordinary(db, text));
-    const embeddings = await import("../src/embeddings/embeddings.js");
-    vi.spyOn(embeddings, "loadEmbeddingConfigFromEnv").mockReturnValue({
-      provider: "nomic", model: "test-model", dimensions: 3, version: "test-v1", similarity_threshold: 0.9,
-    });
-    vi.spyOn(embeddings, "findSemanticDuplicates").mockImplementation(async () => ids.map((id, index) => ({ id, text: texts[index]!, similarity: 0.97 })));
+    await stubStoredConfig();
+    ids.forEach((id) => embedStored(db, id));
     const ask = () => produceMergeDuplicateTasks(db, { merge_similarity_threshold: 0.9 });
     await expect(ask()).resolves.toBe(1);
     db.update(memoryMaintenanceTasks).set({ status: "completed" }).run();
     await expect(ask()).resolves.toBe(0);
     ids.push(ordinary(db, texts[2]!));
+    embedStored(db, ids[2]!);
     await expect(ask()).resolves.toBe(1);
     // All of them are the question, whichever id happens to be the first.
     const [asked] = listTasks(db, { kinds: ["merge_duplicates"], status: ["pending"] });
@@ -369,14 +379,9 @@ describe("merge step", () => {
     const db = freshDb();
     const first = ordinary(db, "The service accepts 100 requests per minute from the client");
     const second = ordinary(db, "The service accepts 200 requests per minute from the client");
-    const embeddings = await import("../src/embeddings/embeddings.js");
-    vi.spyOn(embeddings, "loadEmbeddingConfigFromEnv").mockReturnValue({
-      provider: "nomic", model: "test-model", dimensions: 3, version: "test-v1", similarity_threshold: 0.9,
-    });
-    vi.spyOn(embeddings, "findSemanticDuplicates").mockImplementation(async () => [
-      { id: second, text: "The service accepts 200 requests per minute from the client", similarity: 0.97 },
-      { id: first, text: "The service accepts 100 requests per minute from the client", similarity: 0.97 },
-    ]);
+    await stubStoredConfig();
+    embedStored(db, first);
+    embedStored(db, second);
     await expect(produceMergeDuplicateTasks(db, { merge_similarity_threshold: 0.9 })).resolves.toBe(0);
     expect(listTasks(db, { kinds: ["merge_duplicates"] })).toHaveLength(0);
   });
@@ -397,14 +402,9 @@ describe("merge step", () => {
         override_count: 0, repetition_count: 0, auto_inject: true,
       }).run();
     }
-    const embeddings = await import("../src/embeddings/embeddings.js");
-    vi.spyOn(embeddings, "loadEmbeddingConfigFromEnv").mockReturnValue({
-      provider: "nomic", model: "test-model", dimensions: 3, version: "test-v1", similarity_threshold: 0.9,
-    });
-    vi.spyOn(embeddings, "findSemanticDuplicates").mockImplementation(async () => [
-      { id: second, text: "Use pnpm for package installs", similarity: 0.97 },
-      { id: first, text: "Use pnpm for package installs", similarity: 0.97 },
-    ]);
+    await stubStoredConfig();
+    embedStored(db, first);
+    embedStored(db, second);
     await expect(produceMergeDuplicateTasks(db, { merge_similarity_threshold: 0.9 })).resolves.toBe(1);
   });
 });
