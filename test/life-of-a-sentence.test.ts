@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { captureStories } from "../src/capture/explain.js";
+import { processCorrection } from "../src/capture/correction.js";
 import { clearKeychainReadCache } from "../src/credentials/keychain.js";
 import { closeDb, type RecallDb } from "../src/db/client.js";
 import { handlePromptHook, handleSessionStartHook } from "../src/cli/hook.js";
@@ -121,6 +122,22 @@ describe("the life of a typed sentence, with a model of one's own", () => {
     expect(messagesRead()).toEqual(["Drita is back from Monday on"]);
   });
 
+  it("gives it nothing from a run that no person started", async () => {
+    const db = freshOwnStore();
+    await handlePromptHook({ session_id: "s1", repo, text: "Drita owns the support queue now.", agent: "claude-code", automated: true }, { db });
+    expect(listTasks(db, {})).toHaveLength(0);
+  });
+
+  it("gives it the whole message, also when the patterns have found a rule in it", async () => {
+    const db = freshOwnStore();
+    const filler = "Here is what I looked at today. ".repeat(400);
+    await type(db, `Never put customer names in screenshots for the help center. ${filler}By the way, staging runs in Falkenstein.`);
+    await dispatchPendingTasks(db, { maxTasks: 5 });
+    expect(messagesRead()[0]).toMatch(/^Never put customer names .* staging runs in Falkenstein\.$/);
+    const list = await listOf(db, "next");
+    for (const kept of [KEPT.screenshots, KEPT.Falkenstein]) expect(list).toContain(kept);
+  });
+
   it("says what became of each message", async () => {
     const db = freshOwnStore();
     await type(db, "Drita owns the support queue now.");
@@ -152,6 +169,14 @@ describe("the same sentence without a model of one's own", () => {
     await type(db, "Which printer is best? Our office is in Bergen", "s2");
     expect(listTasks(db, {})).toHaveLength(0);
     expect(captureStories(db).map(({ reason }) => reason)).toEqual(["question_only", "no_rule_signal"]);
+  });
+
+  it("asks a paid model nothing about a question, also when an agent hands it over", async () => {
+    vi.stubEnv("OPENAI_API_KEY", "fixture-key");
+    const db = freshOwnStore();
+    const answer = await processCorrection(db, "Should we use tabs in this repository?", { sessionId: "s1", repo, reported_by_agent: true });
+    expect(answer).toMatchObject({ ids: [], reason_code: "question_only" });
+    expect(listTasks(db, {})).toHaveLength(0);
   });
 
   it("still hands a rule that the patterns know to a paid model", async () => {

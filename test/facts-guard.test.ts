@@ -7,9 +7,11 @@ import { eq } from "drizzle-orm";
 import { initStandaloneDb } from "../src/db/client.js";
 import { memories, memoryMaintenanceTasks } from "../src/db/schema.js";
 import { confirmMemory, createMemory, getMemory, queryMemories, rejectMemory } from "../src/models/memory.js";
+import { processCorrection, processReviewFeedback } from "../src/capture/correction.js";
 import { applyExtractRulesFromPrompt } from "../src/maintenance/appliers.js";
 import { applyMergeDuplicates, applyRefineCandidate, applyVerifyCapture } from "../src/maintenance/appliers-memory.js";
 import { produceMergeDuplicateTasks, produceRefineCandidateTasks } from "../src/maintenance/task-producers.js";
+import { buildPrompt } from "../src/maintenance/dispatcher-prompts.js";
 import { listTasks } from "../src/maintenance/task-queue.js";
 import { DEFAULT_ENQUEUE_CONFIG } from "../src/maintenance/task-queue.js";
 import { flushEmbeddingJobs } from "../src/embeddings/embeddings.js";
@@ -59,6 +61,10 @@ describe("capture keeps a changed detail as its own memory", () => {
       "The nightly release is scheduled for 12 January in the production environment only",
       "The nightly release is scheduled for 19 January in the production environment only",
     ],
+    [
+      "The full test suite of the shop runs weekly on the staging server before the numbers go out",
+      "The full test suite of the shop runs monthly on the staging server before the numbers go out",
+    ],
   ];
 
   for (const [first, second] of pairs) {
@@ -86,6 +92,26 @@ describe("capture keeps a changed detail as its own memory", () => {
     expect(queryMemories(db, { repo: "test/repo" })).toHaveLength(2);
   });
 
+  it.each([
+    ["a rule that the user types", processCorrection],
+    ["a review that he passes on", processReviewFeedback],
+  ])("keeps both when one ordinary word is another one, in %s", async (_, capture) => {
+    const db = freshDb();
+    for (const [session, how] of [["s1", "weekly"], ["s2", "monthly"]] as const) {
+      await capture(db, `Always run the full test suite of the shop ${how} before the numbers go out`, { sessionId: session, repo: "test/repo" });
+    }
+    const found = queryMemories(db, { repo: "test/repo" });
+    expect(found.map(({ text }) => /weekly|monthly/.exec(text)?.[0]).sort()).toEqual(["monthly", "weekly"]);
+  });
+
+  it("saves nothing that another program wrote, whatever a model finds in it", () => {
+    const db = freshDb();
+    const task = extractTask("s1");
+    task.payload = { ...task.payload, raw_prompt: "[routed worker] Always use pnpm in this repository." };
+    applyExtractRulesFromPrompt(db, task, { rules: [{ text: "Always use pnpm in this repository.", type: "rule", scope: "repo", confidence: 0.9, durability: "durable" }] });
+    expect(queryMemories(db, {})).toHaveLength(0);
+  });
+
   it("counts the same fact word for word in a second session as one repetition", () => {
     const db = freshDb();
     const text = "The billing database at Acme is led by Arben this quarter and next";
@@ -111,10 +137,11 @@ function mergeTask(candidates: Array<{ id: string; text: string }>): Maintenance
   };
 }
 
-function ordinary(db: ReturnType<typeof freshDb>, text: string) {
+function ordinary(db: ReturnType<typeof freshDb>, text: string, ...saidIn: string[]) {
   return createMemory(db, {
     type: "rule", text, scope: "repo", repo: "test/repo",
     source: "user_correction", confidence: 0.9, dedupe: false,
+    evidence: saidIn.map((session) => ({ type: "session_correction" as const, session, timestamp: new Date().toISOString(), context: text })),
   });
 }
 
@@ -158,11 +185,14 @@ describe("merge step", () => {
     expect([winner, same, other].map((id) => getMemory(db, id)!.status === "rejected")).toEqual([false, true, false]);
   });
 
-  it("does not let something said once take the place of what the user confirmed", () => {
+  it.each([
+    ["confirmed", []],
+    ["said in two sessions", ["s1", "s2"]],
+  ])("does not let something said once take the place of what the user %s", (_, sessions) => {
     const db = freshDb();
-    const confirmed = ordinary(db, "Use pnpm for installs");
-    confirmMemory(db, confirmed);
-    const once = ordinary(db, "Use pnpm for every install");
+    const confirmed = ordinary(db, "Use pnpm for installs", ...sessions);
+    if (sessions.length === 0) confirmMemory(db, confirmed);
+    const once = ordinary(db, "Use pnpm for every install", "s3");
     const task = mergeTask([confirmed, once].map((id) => ({ id, text: "" })));
     applyMergeDuplicates(db, task, { winner_id: once, same_ids: [confirmed], winner_text: "Use pnpm for all installs" });
     expect(getMemory(db, confirmed)).toMatchObject({ status: "active", text: "Use pnpm for installs" });
@@ -192,6 +222,12 @@ describe("merge step", () => {
     await expect(ask()).resolves.toBe(0);
     ids.push(ordinary(db, texts[2]!));
     await expect(ask()).resolves.toBe(1);
+  });
+
+  it("asks the model which ones say the same", () => {
+    const { system, user } = buildPrompt(mergeTask([{ id: randomUUID(), text: "Use pnpm" }, { id: randomUUID(), text: "Install with pnpm" }]))!;
+    expect(system).toContain("list in same_ids the other ones that say the same thing as the winner. Only those give way to it, and every other one is kept.");
+    expect(user).toContain('"same_ids": [uuid]');
   });
 
   it("still merges a plain duplicate", () => {

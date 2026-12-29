@@ -154,6 +154,9 @@ describe("maintenance cleanup — rejectFragmentCandidates", () => {
     expect(planRejectFragments(db)).toHaveLength(0);
     runDeterministicCleanup(db, { dryRun: false });
     expect(queryMemories(db, {}).map((memory) => memory.status).sort()).toEqual(["active", "candidate"]);
+    // Said again, it is confirmed like any other one.
+    db.update(memories).set({ repetition_count: 2 }).run();
+    expect(planPromoteRepeats(db).map((plan) => plan.text)).toEqual([text]);
   });
 
   it("does not disown what stands beside a question of the user", () => {

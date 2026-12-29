@@ -120,11 +120,11 @@ describe("a secret that only the sentence gives away", () => {
   });
 
   it("stays in the messages of other sessions, which have their own question", async () => {
-    server.named = { secrets: ["140592"] };
-    await type("order 140592 is late", "s2");
-    await work();
     server.named = { secrets: [] };
     await type("order 140592 has arrived", "s3");
+    await work();
+    server.named = { secrets: ["140592"] };
+    await type("order 140592 is late", "s2");
     await work();
     expect(tablesWith("order 140592 has arrived")).toEqual(["activity_events", "memory_maintenance_tasks"]);
     expect(tablesWith("order 140592 is late")).toEqual([]);
