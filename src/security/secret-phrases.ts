@@ -54,6 +54,16 @@ export function redactSecretPhrases(text: string): string {
   return blank(text, found);
 }
 
+/** "The gate opens with …": whatever comes there is a code. */
+const OPENS = /unlock|\bopens?\b|\bhap(?:e|et|i|im)?\b|entsperr|[oö]ffnet/i;
+const THREE_DIGITS = /\d(?:[ .#*-]?\d){2}/;
+
+/** A cheap first look, for whoever wants to ask somebody about this text. Most messages have none of these. */
+export function mayHoldSecret(text: string): boolean {
+  return NAMES_A_SECRET.test(text) || OPENS.test(text) || THREE_DIGITS.test(text)
+    || text.split(/[\s"'`()[\]{}<>,;]+/).some((word) => strengthOf(word) >= 2);
+}
+
 function besideSecretWords(reader: SecretReader): Span[] {
   const { text } = reader;
   const found: Span[] = [];

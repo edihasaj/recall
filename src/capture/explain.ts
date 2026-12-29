@@ -5,7 +5,7 @@ import { hasAnyLlmProvider } from "../maintenance/dispatcher.js";
 import { targetKey } from "../maintenance/task-queue.js";
 import { normalizeDedupeText } from "../models/dedupe.js";
 import { getMemory } from "../models/memory.js";
-import { redactSensitiveText } from "../security/redaction.js";
+import { REDACTED, redactSensitiveText } from "../security/redaction.js";
 import { CAPTURE_REASONS, type CaptureReason } from "./outcome.js";
 
 export interface CaptureStory {
@@ -53,7 +53,9 @@ export function captureStories(db: RecallDb, { text, limit = 20 }: StoryOptions 
     const said = readObject(event.request).text ?? result.text;
     if (typeof said !== "string" || !normalizeDedupeText(said).includes(wanted)) continue;
     const { created_at: at, source, repo } = event;
-    stories.push({ at, source, repo, text: said, ...outcomeOf(db, result, at, hasModel) });
+    const story = outcomeOf(db, result, at, hasModel);
+    if (said.includes(REDACTED)) story.explanation += " Recall keeps no passwords or keys, so it blanked them.";
+    stories.push({ at, source, repo, text: said, ...story });
     if (stories.length >= limit) break;
   }
   return stories;

@@ -1,0 +1,219 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { captureStories } from "../src/capture/explain.js";
+import { clearKeychainReadCache } from "../src/credentials/keychain.js";
+import { closeDb, type RecallDb } from "../src/db/client.js";
+import { handlePromptHook, handleSessionStartHook } from "../src/cli/hook.js";
+import { dispatchPendingTasks } from "../src/maintenance/dispatcher.js";
+import { blankNamedSecrets, secretQuestion } from "../src/maintenance/secret-check.js";
+import { enqueueExtractRulesFromPrompt, listTasks } from "../src/maintenance/tasks.js";
+import { memoryMaintenanceTasks } from "../src/db/schema.js";
+import { queryMemories } from "../src/models/memory.js";
+import { mayHoldSecret } from "../src/security/secret-phrases.js";
+import { freshOwnStore, startOwnStub, useOwnEnv, type OwnStub } from "./helpers/own-server.js";
+
+// "The ipad unlocks with 140592" has no word that a rule could go by, and the number looks like any other.
+// The user's own model understands the sentence, so it is asked before anything is kept.
+
+const repo = "acme/cafe";
+const IPAD = "The ipad in the kitchen unlocks with 140592, and Mira runs the kitchen now";
+const BLANKED = IPAD.replace("140592", "[REDACTED]");
+let server: OwnStub;
+let db: RecallDb;
+
+/** The typed message as it stood in the question about what lasts. */
+function messagesRead(): string[] {
+  return server.requests.map(({ body }) => {
+    const asked = (body.messages as Array<{ role: string; content: string }>).find(({ role }) => role === "user")!.content;
+    return JSON.parse(asked.split("USER PROMPT:\n")[1]!.split("\n")[0]!) as string;
+  });
+}
+
+/** A model that keeps the whole message as one fact, and what is given here as others. */
+function keeps(...others: string[]): void {
+  server.respond(({ body }) => {
+    const message = /USER PROMPT:\\n(\\"(?:.*?)\\")\\n/.exec(JSON.stringify(body.messages))?.[1] ?? "";
+    const rules = [JSON.parse(JSON.parse(`"${message}"`) as string) as string, ...others]
+      .map((text) => ({ text, type: "decision", scope: "repo", confidence: 0.9, durability: "durable" }));
+    return { status: 200, json: { choices: [{ message: { content: JSON.stringify({ rules }) } }] } };
+  });
+}
+
+const type = (text: string, session_id = "s1") => handlePromptHook({ session_id, repo, text, agent: "claude-code" }, { db });
+const work = () => dispatchPendingTasks(db, { maxTasks: 10 });
+const memoriesNow = () => queryMemories(db, { repo }).map(({ text }) => text);
+const waitIsOver = () => db.update(memoryMaintenanceTasks).set({ not_before: null }).run();
+
+/** The tables in which this text stands. */
+function tablesWith(text: string): string[] {
+  const tables = db.$client.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as Array<{ name: string }>;
+  const plain = (_: string, value: unknown) => (typeof value === "bigint" ? String(value) : value);
+  return tables.map(({ name }) => name).filter((name) => {
+    try {
+      return (db.$client.prepare(`SELECT * FROM "${name}"`).all()).some((row) => JSON.stringify(row, plain).includes(text));
+    } catch {
+      return false; // A table of the vector index, which holds numbers only.
+    }
+  });
+}
+
+beforeEach(async () => {
+  vi.stubEnv("RECALL_EMBEDDINGS_DISABLED", "true");
+  vi.stubEnv("RECALL_LLM_CAPTURE_DISABLED", undefined);
+  vi.stubEnv("RECALL_PORT", "1");
+  vi.stubEnv("PATH", "/nonexistent");
+  for (const key of ["OPENAI_API_KEY", "ANTHROPIC_API_KEY", "AZURE_OPENAI_API_KEY"]) vi.stubEnv(key, undefined);
+  clearKeychainReadCache();
+  server = await startOwnStub();
+  useOwnEnv(server.url);
+  db = freshOwnStore();
+});
+
+afterEach(async () => {
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
+  for (const key of ["RECALL_OWN_LLM_URL", "RECALL_OWN_LLM_MODEL"]) delete process.env[key];
+  clearKeychainReadCache();
+  closeDb();
+  await server.close();
+});
+
+describe("a secret that only the sentence gives away", () => {
+  it("is named first and then stands nowhere any more", async () => {
+    server.named = { secrets: ["140592"] };
+    keeps("Mira runs the kitchen now.");
+    await type(IPAD);
+    expect(tablesWith("140592")).toEqual(["activity_events", "memory_maintenance_tasks"]);
+
+    expect((await work()).applied).toBe(1);
+    expect(messagesRead()).toEqual([BLANKED]);
+    expect(tablesWith("140592")).toEqual([]);
+    // What says nothing without its number is not kept. What stands beside it is.
+    expect(memoriesNow()).toEqual(["Mira runs the kitchen now."]);
+    const list = (await handleSessionStartHook({ session_id: "next", repo, agent: "claude-code" }, { db })).injection?.text;
+    expect(list).toContain("Mira runs the kitchen now.");
+    expect(list).not.toContain("140592");
+  });
+
+  it("says so to whoever asks what became of the message", async () => {
+    server.named = { secrets: ["140592"] };
+    keeps("Mira runs the kitchen now.");
+    await type(IPAD);
+    await work();
+    const [story] = captureStories(db);
+    expect(story).toMatchObject({ text: BLANKED, memories: [{ text: "Mira runs the kitchen now." }] });
+    expect(story!.explanation).toContain("Recall keeps no passwords or keys, so it blanked them.");
+  });
+
+  it("goes from the event of a rule as well, and from what the agent said before", async () => {
+    server.named = { secrets: ["140592"] };
+    const text = "always unlock the ipad with 140592 before the shift";
+    await handlePromptHook({ session_id: "s1", repo, text, agent: "claude-code", prev_assistant_turn: "I opened the ipad with 140592." }, { db });
+    expect(db.$client.prepare("SELECT event_type FROM activity_events ORDER BY event_type").pluck().all()).toEqual(["correction", "session_event"]);
+    await work();
+    expect(tablesWith("140592")).toEqual([]);
+    expect(tablesWith("I opened the ipad with [REDACTED].")).toEqual(["activity_events", "memory_maintenance_tasks"]);
+  });
+
+  it("stays in the messages of other sessions, which have their own question", async () => {
+    server.named = { secrets: ["140592"] };
+    await type("order 140592 is late", "s2");
+    await work();
+    server.named = { secrets: [] };
+    await type("order 140592 has arrived", "s3");
+    await work();
+    expect(tablesWith("order 140592 has arrived")).toEqual(["activity_events", "memory_maintenance_tasks"]);
+    expect(tablesWith("order 140592 is late")).toEqual([]);
+  });
+});
+
+describe("the question about secrets", () => {
+  it("is asked only when a message may hold one, and only once", async () => {
+    await type("Mira runs the kitchen now, no longer Jon");
+    await work();
+    expect(server.aboutSecrets).toHaveLength(0);
+    expect(server.requests).toHaveLength(1);
+
+    server.respond(() => ({ status: 200, json: { choices: [{ message: { content: "no json" } }] } }));
+    await type(IPAD, "s2");
+    await work();
+    waitIsOver();
+    await work();
+    // The answer about what lasts could not be used, so that one came again.
+    expect(server.aboutSecrets).toHaveLength(1);
+    expect(server.requests).toHaveLength(3);
+  });
+
+  it.each([
+    ["no list", { rules: [] }],
+    ["something else than words", { secrets: [140592] }],
+    ["a value that does not stand in the message", { secrets: ["14 05 93"] }],
+  ])("saves nothing when the answer holds %s", async (_, named) => {
+    server.named = named;
+    keeps();
+    await type(IPAD);
+    const report = await work();
+    expect(report).toMatchObject({ applied: 0, rejected: 1, outcomes: [{ reason: "the model did not say which words are secrets" }] });
+    expect(server.requests).toHaveLength(0);
+    expect(listTasks(db, { status: "pending" })).toMatchObject([{ attempts: 1 }]);
+    waitIsOver();
+    await work();
+    waitIsOver();
+    await work();
+    expect(listTasks(db, { status: "abandoned" })).toHaveLength(1);
+    expect(memoriesNow()).toEqual([]);
+  });
+
+  it("goes to nobody but the user's own model", async () => {
+    vi.stubEnv("OPENAI_API_KEY", "sk-test");
+    const asked: string[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (_, init) => {
+      asked.push(String(init?.body));
+      return new Response(JSON.stringify({ choices: [{ message: { content: '{"rules":[]}' } }], usage: {} }), { status: 200 });
+    });
+    enqueueExtractRulesFromPrompt(db, { prompt_id: "p1", raw_prompt: IPAD, repo, path: null, agent: null, session_id: "s1" });
+    await dispatchPendingTasks(db, { provider: "openai" });
+    expect(asked.filter((body) => body.includes("USER PROMPT:"))).toHaveLength(1);
+    expect(asked.filter((body) => body.includes("You guard a notebook."))).toHaveLength(0);
+  });
+});
+
+describe("what is blanked", () => {
+  const blanked = (raw_prompt: string, ...secrets: string[]): string | undefined => {
+    enqueueExtractRulesFromPrompt(db, { prompt_id: raw_prompt, raw_prompt, repo, path: null, agent: null, session_id: "1234" });
+    const task = listTasks(db, {}).find(({ payload }) => payload.raw_prompt === raw_prompt)!;
+    const after = blankNamedSecrets(db, task, { secrets });
+    expect(after?.payload.session_id ?? "1234").toBe("1234");
+    return after?.payload.raw_prompt as string | undefined;
+  };
+
+  it.each([
+    ["the safe opens with 73\u201118\u201142", ["73-18-42"], "the safe opens with [REDACTED]"],
+    ["it is “nata  e bardhë”", ["\"nata e bardhë\""], "it is [REDACTED]"],
+    ["passi i wifit osht Mirësevini2030", ["miresevini2030"], "passi i wifit osht [REDACTED]"],
+    ["1234 opens the door, order 512345 does not, and 1234 again", ["1234"], "[REDACTED] opens the door, order 512345 does not, and [REDACTED] again"],
+    ["sunny and sunny-meadow", ["sunny", "sunny-meadow"], "[REDACTED] and [REDACTED]"],
+    ["a (b) [c] costs $5.00 *", ["(b) [c]", "$5.00 *"], "a [REDACTED] costs [REDACTED]"],
+    ["the password is [REDACTED] here", ["[REDACTED]", " "], "the password is [REDACTED] here"],
+  ])("in %j", (message, named, expected) => {
+    expect(blanked(message, ...named)).toBe(expected);
+  });
+
+  it("nothing, when the model names a value that is not there", () => {
+    expect(blanked("the safe opens with 73-18-42", "73-18-43")).toBeUndefined();
+  });
+
+  it("asks about no other kind of task", () => {
+    expect(secretQuestion({ kind: "verify_capture", payload: { text: IPAD, raw_prompt: IPAD } } as never)).toBeNull();
+  });
+});
+
+describe("mayHoldSecret", () => {
+  it.each([
+    "the wifi password is on the fridge", "it unlocks with granny", "dera hapet me emrin e maces", "das Tor öffnet sich mit Zitrone",
+    "7 4 9 1", "write tk81hdh2Kx down", "kodi i hyrjes",
+  ])("may be in %j", (text) => expect(mayHoldSecret(text)).toBe(true));
+
+  it.each([
+    "please always use pnpm here", "Mira runs the kitchen now, no longer Jon", "perhaps it happens in 12 days", "rradha i takon Drita tani",
+  ])("is not in %j", (text) => expect(mayHoldSecret(text)).toBe(false));
+});
