@@ -28,6 +28,9 @@ export {
   rebuildEmbeddingIndexResponsive,
 } from "./embeddings-store.js";
 
+export { loadStoredVectors, findStoredNeighbours } from "./stored-neighbours.js";
+export type { StoredNeighbour } from "./stored-neighbours.js";
+
 export {
   hybridSearch,
   cosineSimilarity,
