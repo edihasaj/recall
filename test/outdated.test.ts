@@ -77,6 +77,8 @@ describe("a later line takes an older one back", () => {
     ["The server uses HTTP.", "The server uses HTTPS now, no longer HTTP."],
     ["The sale ends on the 20th of May.", "The sale ends on the 3rd of June now, no longer on the 20th of May."],
     [MONDAY, "The gym no longer opens on Monday, it opens on Friday in summer."],
+    ["Deliver on Tuesday and Friday.", "Deliver on Tuesday now, no longer on Friday."],
+    ["Mira packs the orders on Monday.", "Tom packs the orders on Friday now, no longer Mira and no longer on Monday."],
   ])("%s -> %s", (older, newer) => expect(instead(older, newer)).toBe(true));
 
   it.each<[string, string, string]>([
@@ -99,6 +101,8 @@ describe("a later line takes an older one back", () => {
     ["nothing but a little word is over", "Pay by card.", "Pay with a card now, no longer by."],
     ["the later one holds for a time only", MONDAY, "The gym opens on Friday this week, no longer on Monday."],
     ["one word more says which of them are meant", "Ask Nora for reviews.", "Ask Pavel for design reviews now, no longer Nora."],
+    ["that word stands between two changes", "Mira packs the orders on Monday.", "Tom packs large orders on Friday now, no longer Mira and no longer on Monday."],
+    ["it says more than what is over", "The shop sells tea and coffee.", "The shop no longer sells tea."],
     ["that word stands first", "Orders are packed by Mira.", "Large orders are packed by Tom now, no longer by Mira."],
     ["that word stands last", "Mira packs the orders.", "Tom packs the orders abroad now, no longer Mira."],
     ["that word is also the new value", "Answer customers in English.", "Answer German customers in German now, no longer in English."],

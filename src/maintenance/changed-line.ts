@@ -148,7 +148,7 @@ function isNewVersionOf(older: MemoryItem, now: string, message: string): boolea
   const known = new Set([...before, ...tellingWords(`${messageBehind(older) ?? ""} ${message}`)]);
   const words = [...tellingWords(now.replace(/\b(?:no longer|now)\b/gi, " "))];
   const others = words.filter((word) => !known.has(word)).length;
-  return (before.size === 0 || words.some((word) => before.has(word))) && others <= Math.max(2, words.length / 2);
+  return (before.size === 0 || words.some((word) => before.has(word))) && others <= words.length / 2;
 }
 
 const listed = (value: unknown): Array<{ note?: unknown; words?: unknown; now?: unknown } | null> => (Array.isArray(value) ? value : []);

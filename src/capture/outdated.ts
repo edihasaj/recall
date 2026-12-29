@@ -15,7 +15,7 @@ const NO_LONGER = /\bno longer\b/i;
 const NOTHING_NEW = /(?:^|\b(?:and|but))\s*$/i;
 const WORD = /[\p{L}\p{N}]+(?:[.:/_'’-][\p{L}\p{N}]+)*/gu;
 /** They tell nothing of their own. "Send her the invoices" becomes "send him the invoices" when another person does it. */
-const LITTLE_WORDS = new Set(["a", "an", "the", "is", "are", "do", "does", "has", "have", "now",
+const LITTLE_WORDS = new Set(["a", "an", "the", "and", "or", "is", "are", "do", "does", "has", "have", "now",
   "he", "she", "they", "it", "him", "her", "them", "his", "hers", "their", "its"]);
 const PREPOSITIONS = new Set(["on", "in", "at", "to", "of", "for", "by", "from", "with", "as"]);
 /** With one of these a line may hold in some cases only, or for some time only. */
@@ -70,8 +70,7 @@ function takesBack({ says, over }: Change, words: readonly string[], older: Read
   if (gone.some((part) => part.is_sentence && part.words.size === older.size)) return true;
   const still = telling(says);
   const isOver = (word: string): boolean => !still.has(word) && gone.some((part) => part.words.has(word));
-  return [...older].every((word) => still.has(word) || isOver(word)) && [...older].some(isOver)
-    && !isLimited(says, words) && isAlike(says, words, isOver);
+  return [...older].every((word) => still.has(word) || isOver(word)) && !isLimited(says, words) && isAlike(says, words, isOver);
 }
 
 /** "On Friday in summer" says one thing more than "on Monday", and that can be the case in which alone it holds. */
@@ -91,15 +90,7 @@ function isAlike(says: readonly string[], words: readonly string[], isOver: (wor
   const [start = "", ...parts] = ` ${words.filter((word) => isOver(word) || counts(word, says))
     .map((word) => (isOver(word) ? "*" : word)).join(" ")} `.split(/\*(?: \*)*/);
   const end = parts.pop() ?? "";
-  if (!later.startsWith(start) || !later.endsWith(end)) return false;
-  // Two parts that stand side by side have the space between them in common.
-  let at = start.length - 1;
-  for (const part of parts) {
-    const found = later.indexOf(part, at);
-    if (found < 0) return false;
-    at = found + part.length - 1;
-  }
-  return at <= later.length - end.length;
+  return later.startsWith(start) && later.endsWith(end) && parts.every((part) => later.includes(part));
 }
 
 /** What he said for some files or for one project is an exception, and a line for more than that does not end it. */
