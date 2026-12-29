@@ -516,9 +516,9 @@ When the embeddings of memories of one repo and type are nearly the same, a `mer
 
 Three things do not depend on the model:
 
-- Memories are not merged when a name, a number or a condition differs, when one says "must" and the other "may", or "we" and "they", when two words have changed places ("the client asks the server", "the server asks the client"), when they contradict each other, or when one holds only for a path and the other one for the whole repo. The one that stays holds where it held before.
+- Memories are not merged when a name, a number or a condition differs, when one says "must" and the other "may", or "we" and "they", when two words have changed places ("the client asks the server", "the server asks the client"), or when they contradict each other. One that holds for the whole repo never gives way to one that holds only for a path. The one that stays holds where it held before.
 - What you confirmed or said in two sessions is never thrown out, and before an agent's report your own words stay, even when the model picks another one.
-- A better wording is taken only when it keeps every name, number and condition, puts nothing in the place of something else, forbids nothing that was allowed, and brings no other name or number than was said around it. This also holds when a memory is refined or checked.
+- A better wording is taken only when it keeps every name, number and condition, puts nothing in the place of something else, forbids nothing that was allowed, and brings no other name, number or person than was said around it. This also holds when a memory is refined or checked.
 
 The dispatcher handles all LLM-needing task kinds: `extract_rules_from_prompt` (capture, priority 14), `verify_capture` (priority 12), `refine_candidate`, `merge_duplicates`, `summarize_history`, `summarize_session`, `synthesize_repo`. Capture tasks are top-priority so the user sees fresh memories within seconds of a `/dispatch/wake` ping (see the Capture path section above).
 
