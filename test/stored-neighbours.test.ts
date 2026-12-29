@@ -53,6 +53,11 @@ describe("stored neighbours", () => {
     expect(found.get(aside)).toEqual([]);
   });
 
+  it("compares only vectors of one length", async () => {
+    const vectors = new Map([["short", Float32Array.of(1, 0)], ["long", Float32Array.of(1, 0, 0)]]);
+    expect([...await findStoredNeighbours(["short", "long"], vectors, 0.9)]).toEqual([["short", []], ["long", []]]);
+  });
+
   it("leaves out stale vectors and entries without one", () => {
     const db = freshDb();
     const fresh = say(db, "Use pnpm for installs", [1, 0, 0]);
