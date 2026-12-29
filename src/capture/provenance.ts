@@ -149,11 +149,16 @@ export function isUsersOwn(memory: MemoryItem): boolean {
 
 /** Said in two sessions, typed into the app as a memory, or confirmed. A report of an agent counts for none of them. */
 export function isConfirmedByUser(memory: MemoryItem): boolean {
-  const own = memory.evidence.flatMap((entry) =>
-    entry.type === "session_correction" && isUserWritten(entry) ? [entry] : []);
-  return own.some(({ context, session }) => context === EXPLICIT_CONFIRM_CONTEXT || session === APP_SESSION)
-    || new Set(own.map(({ session }) => session)).size > 1;
+  return hasUsersYes(memory) || new Set(ownWords(memory).map(({ session }) => session)).size > 1;
 }
+
+/** He pressed or typed "confirm" for exactly this one, or wrote it in the app himself. */
+export function hasUsersYes(memory: MemoryItem): boolean {
+  return ownWords(memory).some(({ context, session }) => context === EXPLICIT_CONFIRM_CONTEXT || session === APP_SESSION);
+}
+
+const ownWords = (memory: MemoryItem) =>
+  memory.evidence.flatMap((entry) => (entry.type === "session_correction" && isUserWritten(entry) ? [entry] : []));
 
 /** When the user last said it or said yes to it, in milliseconds. Of what he never said, when it was saved. */
 export function lastSaidAt(memory: Pick<MemoryItem, "evidence" | "created_at">): number {

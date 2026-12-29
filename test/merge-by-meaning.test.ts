@@ -2,7 +2,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
-import { eq, inArray } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { initStandaloneDb, type RecallDb } from "../src/db/client.js";
 import { createMemory, getMemory } from "../src/models/memory.js";
@@ -10,8 +10,7 @@ import { retrievalText } from "../src/models/retrieval-text.js";
 import { produceMergeDuplicateTasks } from "../src/maintenance/task-producers.js";
 import { applyMergeDuplicates } from "../src/maintenance/appliers-memory.js";
 import { listTasks } from "../src/maintenance/task-queue.js";
-import { rollbackMemory } from "../src/audit/trail.js";
-import { buildSessionList } from "../src/compiler/session-list.js";
+import { buildSessionList, SESSION_LIST_CONFIRMED_HEADING, SESSION_LIST_WAITING_HEADING } from "../src/compiler/session-list.js";
 import { memories } from "../src/db/schema.js";
 import * as embeddingsModule from "../src/embeddings/embeddings.js";
 import { flushEmbeddingJobs, storeEmbedding } from "../src/embeddings/embeddings.js";
@@ -168,93 +167,6 @@ describe("producer compares stored vectors within groups", () => {
   });
 });
 
-describe("applier keeps the evidence of a merge", () => {
-  it("said in two sessions in other words becomes one active entry with both sessions and the words said last, whatever the model picks", () => {
-    for (const pick of [0, 1]) {
-      const db = freshDb();
-      const ids = [
-        say(db, "Use pnpm for installs", { confidence: 0.5, evidence: [userEvidence("s1", "2026-01-01T09:00:00Z")] }),
-        say(db, "Install packages with pnpm", { confidence: 0.5, evidence: [userEvidence("s2", "2026-01-02T09:00:00Z")] }),
-      ] as const;
-      const outcome = applyMergeDuplicates(db, mergeTask(ids.map((id) => ({ id, text: "" }))), { winner_id: ids[pick]!, same_ids: [ids[1 - pick]!] });
-      expect(getMemory(db, ids[1])).toMatchObject({ status: "active", repetition_count: 1, text: "Install packages with pnpm" });
-      expect(getMemory(db, ids[1])!.evidence.map((e) => (e as { session?: string }).session).sort()).toEqual(["s1", "s2"]);
-      expect(getMemory(db, ids[0])).toMatchObject({ status: "rejected", supersedes: ids[1] });
-      expect(outcome).toMatchObject({ audit_entry_id: expect.any(String), target_id: ids[1] });
-    }
-  });
-
-  it("does not count the session in which an agent reported the winner", () => {
-    const db = freshDb();
-    const reported: EvidenceEntry = { ...userEvidence("s9", "2026-01-01T12:00:00Z"), reported_by_agent: true } as EvidenceEntry;
-    const loser = say(db, "Install packages with pnpm", { confidence: 0.5, evidence: [userEvidence("s1", "2026-01-01T09:00:00Z")] });
-    const winner = say(db, "Use pnpm for installs", { confidence: 0.5, evidence: [userEvidence("s1", "2026-01-01T10:00:00Z"), reported] });
-    applyMergeDuplicates(db, mergeTask([{ id: winner, text: "" }, { id: loser, text: "" }]), { winner_id: winner, same_ids: [loser] });
-    expect([winner, loser].map((id) => getMemory(db, id)!.status)).toEqual(["candidate", "rejected"]);
-  });
-
-  it("a loser that an agent reported brings nothing, and byAgent confirms nothing", () => {
-    const db = freshDb();
-    const winner = say(db, "Use pnpm for installs", { confidence: 0.5, evidence: [userEvidence("s1", "2026-01-01T09:00:00Z")] });
-    const loser = say(db, "Install packages with pnpm", { confidence: 0.5, evidence: [{ type: "session_correction", session: "s2", timestamp: "2026-01-02T09:00:00Z", context: "said it", reported_by_agent: true }] });
-    applyMergeDuplicates(db, mergeTask([{ id: winner, text: "" }, { id: loser, text: "" }]), { winner_id: winner, same_ids: [loser] });
-    expect(getMemory(db, winner)).toMatchObject({ status: "candidate", repetition_count: 0 });
-    expect(getMemory(db, winner)!.evidence).toHaveLength(1);
-  });
-
-  it("byAgent does not promote even when the loser was user-written", () => {
-    const db = freshDb();
-    const loser = say(db, "Install packages with pnpm", { confidence: 0.5, evidence: [userEvidence("s1", "2026-01-01T09:00:00Z")] });
-    const winner = say(db, "Use pnpm for installs", { confidence: 0.5, evidence: [userEvidence("s2", "2026-01-02T09:00:00Z")] });
-    applyMergeDuplicates(db, mergeTask([{ id: winner, text: "" }, { id: loser, text: "" }]), { winner_id: winner, same_ids: [loser] }, true);
-    expect(getMemory(db, winner)!.status).toBe("candidate");
-    const added = getMemory(db, winner)!.evidence.find((e) => e.type === "session_correction" && e.session === "s1");
-    expect(added).toMatchObject({ reported_by_agent: true });
-  });
-
-  it("counts each new session once, and none that is known", () => {
-    const db = freshDb();
-    const saidIn = (text: string, session: string) => say(db, text, { confidence: 0.5, evidence: [userEvidence(session, "2026-01-01T09:00:00Z")] });
-    const merge = (winner: string, ...losers: string[]) =>
-      applyMergeDuplicates(db, mergeTask([winner, ...losers].map((id) => ({ id, text: "" }))), { winner_id: winner, same_ids: losers });
-    const one = saidIn("Use pnpm for installs", "s1");
-    merge(one, saidIn("Install packages with pnpm", "s1"));
-    expect(getMemory(db, one)).toMatchObject({ status: "candidate", repetition_count: 0 });
-    merge(one, saidIn("Install packages with pnpm", "s2"), saidIn("Use pnpm for package installs", "s2"));
-    expect(getMemory(db, one)).toMatchObject({ status: "active", repetition_count: 1 });
-  });
-
-  it("does not confirm what nobody knows the place of, and makes nothing surer that is confirmed already", () => {
-    const db = freshDb();
-    const [one, other, sure, again] = ["Use pnpm for installs", "Install packages with pnpm", "Deploy on Fridays", "Fridays are for deploys"].map((text, nth) =>
-      say(db, text, { confidence: nth === 2 ? 0.75 : 0.5, evidence: [userEvidence(`s${nth}`, "2026-01-01T09:00:00Z")] })) as [string, string, string, string];
-    db.update(memories).set({ capture_context: { scope_unresolved: true } as never }).where(inArray(memories.id, [one, other])).run();
-    db.update(memories).set({ status: "active" }).where(eq(memories.id, sure)).run();
-    for (const [winner, loser] of [[one, other], [sure, again]] as const) applyMergeDuplicates(db, mergeTask([{ id: winner, text: "" }, { id: loser, text: "" }]), { winner_id: winner, same_ids: [loser] });
-    expect(getMemory(db, one)).toMatchObject({ status: "candidate", repetition_count: 1 });
-    expect(getMemory(db, sure)).toMatchObject({ status: "active", confidence: 0.75, repetition_count: 1 });
-  });
-
-  it("a high-risk rule stays unconfirmed", () => {
-    const db = freshDb();
-    const loser = say(db, "Run rm -rf build before a release", { confidence: 0.5, evidence: [userEvidence("s1", "2026-01-01T09:00:00Z")] });
-    const winner = say(db, "Always run rm -rf build before releasing", { confidence: 0.5, evidence: [userEvidence("s2", "2026-01-02T09:00:00Z")] });
-    applyMergeDuplicates(db, mergeTask([{ id: winner, text: "" }, { id: loser, text: "" }]), { winner_id: winner, same_ids: [loser] });
-    expect(getMemory(db, winner)).toMatchObject({ status: "candidate", repetition_count: 1 });
-  });
-
-  it("rollback brings evidence, count, status and text back", () => {
-    const db = freshDb();
-    const loser = say(db, "Install packages with pnpm", { confidence: 0.5, evidence: [userEvidence("s1", "2026-01-01T09:00:00Z")] });
-    const winner = say(db, "Use pnpm for installs", { confidence: 0.5, evidence: [userEvidence("s2", "2026-01-02T09:00:00Z")] });
-    const outcome = applyMergeDuplicates(db, mergeTask([{ id: winner, text: "" }, { id: loser, text: "" }]), { winner_id: winner, same_ids: [loser], winner_text: "Install everything with pnpm" });
-    expect(getMemory(db, winner)).toMatchObject({ status: "active", text: "Install everything with pnpm" });
-    expect(rollbackMemory(db, winner, outcome.audit_entry_id!, "test")).toBe(true);
-    expect(getMemory(db, winner)).toMatchObject({ status: "candidate", text: "Use pnpm for installs", repetition_count: 0 });
-    expect(getMemory(db, winner)!.evidence).toHaveLength(1);
-  });
-});
-
 describe("what gives way in a merge", () => {
   /** The lines of the list, without their times. */
   const lines = (db: RecallDb): string[] => buildSessionList(db, { repo: "acme/shop" }).parts.flatMap(({ text }) => text.split("\n"))
@@ -265,6 +177,19 @@ describe("what gives way in a merge", () => {
   const merge = (db: RecallDb, picked: string, ...others: string[]) =>
     applyMergeDuplicates(db, mergeTask([picked, ...others].map((id) => ({ id, text: "" }))), { winner_id: picked, same_ids: others });
   const isGone = (db: RecallDb, ...ids: string[]) => ids.map((id) => getMemory(db, id)!.status === "rejected");
+  const set = (db: RecallDb, id: string, values: object) => db.update(memories).set(values as never).where(eq(memories.id, id)).run();
+
+  it("what he said before the same in other words, whichever one the model picks", () => {
+    for (const pick of [0, 1]) {
+      const db = freshDb();
+      const ids = [on(db, "Use pnpm for installs", 1), on(db, "Install packages with pnpm", 2)] as const;
+      const outcome = merge(db, ids[pick]!, ids[1 - pick]!);
+      expect(isGone(db, ...ids)).toEqual([true, false]);
+      expect(getMemory(db, ids[0])!.supersedes).toBe(ids[1]);
+      expect(outcome).toMatchObject({ target_id: ids[1], changed_fields: [`loser:${ids[0]}`] });
+      expect(lines(db)).toEqual(["Install packages with pnpm"]);
+    }
+  });
 
   it("never a word that he said later, so that a careless model cannot bring back what he has changed", () => {
     const db = freshDb();
@@ -277,42 +202,63 @@ describe("what gives way in a merge", () => {
     expect(lines(db)).toEqual(["Deploy the shop with the staging script.", "Give long, detailed answers.", "Stop deploying the shop with the staging script."]);
   });
 
+  it("and it confirms nothing, because a model can take a change of mind for a repeat", () => {
+    const db = freshDb();
+    const [before, after] = [on(db, "I pay the invoices myself.", 1), on(db, "Pay the invoices yourself.", 2)];
+    const was = getMemory(db, after)!;
+    merge(db, before, after);
+    expect(isGone(db, before, after)).toEqual([true, false]);
+    expect(getMemory(db, after)).toEqual(was);
+    const { text } = buildSessionList(db, { repo: "acme/shop" }).parts[0]!;
+    expect(text).not.toContain(SESSION_LIST_CONFIRMED_HEADING);
+    expect(text).toContain(SESSION_LIST_WAITING_HEADING);
+  });
+
+  it("nothing that he confirmed or said twice, and only the older ones of the others", () => {
+    const db = freshDb();
+    const ids = [on(db, "Use pnpm for installs", 1, 2), on(db, "Install packages with pnpm", 3), on(db, "Use pnpm for package installs", 4)] as const;
+    merge(db, ids[0], ids[1], ids[2]);
+    expect(isGone(db, ...ids)).toEqual([false, true, false]);
+    expect(lines(db)).toEqual(["Use pnpm for installs", "Use pnpm for package installs"]);
+  });
+
+  it("nothing active for one that is not, because that would be missing where only active ones are given", () => {
+    const db = freshDb();
+    const [helped, later] = [on(db, "Use pnpm for installs", 1), on(db, "Install packages with pnpm", 2)];
+    set(db, helped, { status: "active", confidence: 0.8 });
+    merge(db, later, helped);
+    expect(isGone(db, helped, later)).toEqual([false, false]);
+    set(db, later, { status: "active", confidence: 0.8 });
+    merge(db, later, helped);
+    expect(isGone(db, helped, later)).toEqual([true, false]);
+  });
+
   it("nothing that stands on the list for one that does not, also when that one was said later", () => {
     const db = freshDb();
     const [there, away] = [on(db, "Install packages with pnpm", 1), on(db, "Use pnpm for installs", 2)];
-    db.update(memories).set({ auto_inject: false }).where(eq(memories.id, away)).run();
+    set(db, away, { auto_inject: false });
     merge(db, away, there);
     expect(isGone(db, there, away)).toEqual([false, false]);
     expect(lines(db)).toEqual(["Install packages with pnpm"]);
   });
 
-  it("what was put away, when he says it again in other words", () => {
-    const db = freshDb();
-    const [away, again] = [on(db, "Use pnpm for installs", 1), on(db, "Install packages with pnpm", 2)];
-    db.update(memories).set({ auto_inject: false }).where(eq(memories.id, away)).run();
-    merge(db, away, again);
-    expect(isGone(db, away, again)).toEqual([true, false]);
-    expect(getMemory(db, again)).toMatchObject({ status: "active", auto_inject: true, repetition_count: 1 });
-  });
-
-  it("nothing of which only one of the two has a known place, so that this confirms nothing either", () => {
+  it("nothing of which only one of the two has a known place", () => {
     for (const [first, second] of [[1, 2], [2, 1]] as const) {
       const db = freshDb();
       const [nowhere, there] = [on(db, "Use pnpm for installs", first), on(db, "Install packages with pnpm", second)];
-      db.update(memories).set({ capture_context: { scope_unresolved: true } as never }).where(eq(memories.id, nowhere)).run();
+      set(db, nowhere, { capture_context: { scope_unresolved: true } });
       merge(db, nowhere, there);
-      expect([nowhere, there].map((id) => getMemory(db, id)!.status)).toEqual(["candidate", "candidate"]);
-      expect(lines(db)).toEqual(["Install packages with pnpm"]);
+      expect(isGone(db, nowhere, there)).toEqual([false, false]);
     }
   });
 
-  it("a report before his own words, also when neither stands on the list", () => {
+  it("a report before his own words, also when it came later and neither stands on the list", () => {
     const db = freshDb();
-    const report = say(db, "Use pnpm for installs", { evidence: [{ ...userEvidence("s1", "2026-01-01T09:00:00Z"), reported_by_agent: true } as EvidenceEntry] });
-    const own = on(db, "Install packages with pnpm", 2);
-    db.update(memories).set({ auto_inject: false }).where(eq(memories.id, own)).run();
+    const own = on(db, "Install packages with pnpm", 1);
+    const report = say(db, "Use pnpm for installs", { confidence: 0.5, evidence: [{ ...userEvidence("s9", "2026-01-09T09:00:00Z"), reported_by_agent: true } as EvidenceEntry] });
+    set(db, own, { auto_inject: false });
     merge(db, report, own);
-    expect(isGone(db, report, own)).toEqual([true, false]);
+    expect(isGone(db, own, report)).toEqual([false, true]);
   });
 
   it("the older one of two choices leaves the later one in its place", () => {
@@ -323,11 +269,12 @@ describe("what gives way in a merge", () => {
     expect(lines(db)).toEqual(["Use yarn for installs", "Install packages with pnpm"]);
   });
 
-  it("A and A' for A'', said in three sessions", () => {
-    const db = freshDb();
-    const [one, two, three] = [on(db, "Use pnpm for installs", 1), on(db, "Install packages with pnpm", 2), on(db, "Use pnpm for package installs", 3)];
-    merge(db, one, two, three);
-    expect(isGone(db, one, two, three)).toEqual([true, true, false]);
-    expect(getMemory(db, three)).toMatchObject({ status: "active", repetition_count: 2 });
+  it("and better words of the model are taken only for the one that it picked", () => {
+    for (const [pick, text] of [[0, "Install packages with pnpm"], [1, "Install all packages with pnpm"]] as const) {
+      const db = freshDb();
+      const ids = [on(db, "Use pnpm for installs", 1), on(db, "Install packages with pnpm", 2)] as const;
+      applyMergeDuplicates(db, mergeTask(ids.map((id) => ({ id, text: "" }))), { winner_id: ids[pick], same_ids: [ids[1 - pick]!], winner_text: "Install all packages with pnpm" });
+      expect(getMemory(db, ids[1])!.text).toBe(text);
+    }
   });
 });

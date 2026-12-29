@@ -3,6 +3,7 @@ import {
   asReports,
   EXPLICIT_CONFIRM_CONTEXT,
   hasNonDurableProvenance,
+  hasUsersYes,
   isGeneratedCaptureContext,
   isUmpSourceRecord,
   isUserWritten,
@@ -88,7 +89,7 @@ export function promoteMemory(
 
 /** What is risky, and what nobody knows the place of, only becomes active by the user's own yes, however often it was said. */
 const waitsForTheUser = (memory: MemoryItem): boolean =>
-  memory.capture_context?.scope_unresolved === true || isHighRiskRule(memory.text);
+  (memory.capture_context?.scope_unresolved === true || isHighRiskRule(memory.text)) && !hasUsersYes(memory);
 
 export function demoteMemory(
   db: RecallDb,

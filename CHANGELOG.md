@@ -4,9 +4,9 @@
 
 - Merging near-duplicates now compares the stored embeddings with each other, so
   paraphrases of a sentence in other sessions are found, including for entries
-  without a repo. When two entries become one, a sentence said in two sessions in
-  other words counts as said twice, and the words that you said last stay. So a
-  change of mind that a model takes for a repeat is not lost.
+  without a repo. When two entries become one, the words that you said last stay, and
+  the merge confirms nothing. So a change of mind that a model takes for a repeat is
+  not lost.
 - An agent now gets the whole list of what you told agents about a project at the
   start of a session, and one short reminder with each message to go through it.
   Before, it got three lines and rarely a match. What you said more than once or confirmed

@@ -517,13 +517,14 @@ If no key is configured, the daemon still enqueues tasks and dispatches them to 
 
 When the stored embeddings of memories of one repo are nearly the same, a `merge_duplicates` task asks a model which of them say the same thing. The vectors are compared with each other, so no new embedding is made for the search. Memories without a repo are compared among themselves, and a review pattern or a command only with its own kind; a rule and a decision meet. It picks one and lists the others that say the same in `same_ids`. Only those give way to it, and every other one is kept. An agent that takes such a task has to send `same_ids` too.
 
-When two entries become one, the words that you said last stay, whichever one the model picks. So when it takes a change of mind for a repeat, the change stays and not what you said before. The evidence of the others comes along, so what you said in two sessions counts as said twice, and it becomes active as it would have when said again. A session in which only an agent reported it does not count.
+When two entries become one, the words that you said last stay, whichever one the model picks. So when it takes a change of mind for a repeat, the change stays and not what you said before. For the same reason a merge confirms nothing: what you said once in these words still counts as said once. It is followed the same way, and you confirm it by saying it again or with `recall confirm`.
 
-Four things do not depend on the model:
+Five things do not depend on the model:
 
 - Memories are not merged when a name, a number or a condition differs, when one says "must" and the other "may", or "we" and "they", when two words have changed places ("the client asks the server", "the server asks the client"), or when they contradict each other. One that holds for the whole repo never gives way to one that holds only for a path. The one that stays holds where it held before.
-- What you confirmed or said in two sessions is never thrown out, and neither is what you said after the one that stays. So a wish that you confirmed and later put in other words can stand there twice until the newer entry ends. Before an agent's report your own words stay.
-- An entry of which nobody knows the project confirms no other one and does not give way to it.
+- What you confirmed or said in two sessions is never thrown out, and neither is what you said after the one that stays. So a wish that you confirmed and later put in other words stands there twice, in both wordings. Before an agent's report your own words stay.
+- An active entry does not give way to one that is not active.
+- When it is known for only one of them which project it is about, both stay.
 - A better wording is taken only when it keeps every name, number and condition, puts nothing in the place of something else, forbids nothing that was allowed, and brings no other name, number or person than was said around it. This also holds when a memory is refined or checked.
 
 The dispatcher handles all LLM-needing task kinds: `extract_rules_from_prompt` (capture, priority 14), `verify_capture` (priority 12), `refine_candidate`, `merge_duplicates`, `summarize_history`, `summarize_session`, `synthesize_repo`. Capture tasks are top-priority so the user sees fresh memories within seconds of a `/dispatch/wake` ping (see the Capture path section above).
