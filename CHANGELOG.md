@@ -6,7 +6,7 @@
   paraphrases of a sentence in other sessions are found, including for entries
   without a repo. When two entries become one, the loser's evidence comes to the
   winner, so a sentence said in two sessions in other words counts as said twice.
-  An entry said in between stays, so it does not look like the last word.
+  The time at which you last said it goes along.
 - An agent now gets the whole list of what you told agents about a project at the
   start of a session, and one short reminder with each message to go through it.
   Before, it got three lines and rarely a match. What you said more than once or confirmed

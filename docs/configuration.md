@@ -517,7 +517,7 @@ If no key is configured, the daemon still enqueues tasks and dispatches them to 
 
 When the stored embeddings of memories of one repo are nearly the same, a `merge_duplicates` task asks a model which of them say the same thing. The vectors are compared with each other, so no new embedding is made for the search. Memories without a repo are compared among themselves, and a review pattern or a command only with its own kind; a rule and a decision meet. It picks one and lists the others that say the same in `same_ids`. Only those give way to it, and every other one is kept. An agent that takes such a task has to send `same_ids` too.
 
-When two entries become one, the loser's evidence comes to the winner, so what was said in two sessions counts as said twice, and it becomes active as it would have when said again. A loser that an agent reported brings nothing. A loser stays when another entry of yours was said in between and is close to either one: the winner keeps its date, so the later one must not look like the last word.
+When two entries become one, the loser's evidence comes to the winner, so what was said in two sessions counts as said twice, and it becomes active as it would have when said again. A loser that an agent reported brings nothing. The winner also takes over when you last said it, so of two choices the later one is still the later one.
 
 Three things do not depend on the model:
 
