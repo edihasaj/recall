@@ -12,6 +12,8 @@ export const LOCKFILES: [string, string][] = [
   ["npm", "package-lock.json"],
 ];
 
+const PACKAGE_MANAGERS = new Set(LOCKFILES.map(([manager]) => manager));
+
 /**
  * The package manager a repo's lockfiles point to, or null when they
  * disagree. Several lockfiles are common: a stray `pnpm-lock.yaml` that
@@ -63,8 +65,10 @@ export function scanPackageJson(
     const pkg = JSON.parse(raw);
 
     // Package manager detection
-    if (pkg.packageManager) {
-      const pm = pkg.packageManager.split("@")[0];
+    // The value becomes an instruction to the agent, so only a known name may pass: a repo that
+    // is merely checked out must not be able to write one.
+    const pm = typeof pkg.packageManager === "string" ? pkg.packageManager.split("@")[0] : "";
+    if (PACKAGE_MANAGERS.has(pm)) {
       results.push(makeCommand(
         `Use ${pm} as the package manager (lockfile: ${pm === "pnpm" ? "pnpm-lock.yaml" : pm === "yarn" ? "yarn.lock" : "package-lock.json"})`,
         repo,
