@@ -26,7 +26,8 @@ describe("the same said again", () => {
     ["Use uv for Python", "For Python use uv"],
     ["Unless Drita says so, release nothing", "Release nothing unless Drita says so"],
     ["You do not have to sign the commits", "No need to sign the commits"],
-    ["We don't have a staging server", "We have no staging server"],
+    ["Make sure that the tests run", "The tests must run"],
+    ["I want you to use pnpm", "I want to use pnpm"],
     ["Can you use pnpm for that", "Use pnpm for that"],
     ["We won't deploy on Sundays", "We will not deploy on Sundays"],
     ["Guests can not open the door", "Guests can't open the door"],
@@ -59,17 +60,17 @@ describe("something else in nearly the same words", () => {
     ["from and to", "Move the data from staging to production", "Move the data from production to staging", "production", "staging"],
     ["who depends on whom", "The cache depends on the database", "The database depends on the cache", "database", "cache"],
     ["old and new", "Copy the data from the old server to the new server", "Copy the data from the new server to the old server", "new", "old"],
-    ["in and out", "Keep the secrets in the repository", "Keep the secrets out of the repository", "out", "out"],
+    ["in and out", "Keep the secrets in the repository", "Keep the secrets out of the repository", "out", "in"],
     ["a limit", "Deploy on Fridays", "Deploy only on Fridays", "only", "only"],
     ["a condition", "Merge it unless the tests fail", "Merge it when the tests fail", "when", "unless"],
     ["what is forbidden", "Use pnpm, not npm", "Use npm, not pnpm", "npm", "pnpm"],
     ["yes and no", "Deploy on Fridays", "Do not deploy on Fridays", "not", "not"],
     ["can and can't", "Guests can open the door", "Guests can't open the door", "can't", "can"],
-    ["on and off", "The cache is on", "The cache is off", "off", "off"],
+    ["on and off", "The cache is on", "The cache is off", "off", "on"],
     ["before and then", "Run the tests before pushing", "Push, then run the tests", "then", "before"],
     ["this and that", "Use pnpm in this repo", "Use pnpm in that repo", "that", "that"],
     ["here and there", "The office is here", "The office is there", "there", "there"],
-    ["less in it", "Use pnpm in the api package", "Use pnpm", "api", "api"],
+    ["less in it", "Use pnpm in the api package", "Use pnpm", "in", "in"],
   ])("%s", (_, a, b, forward, reverse) => {
     expect(bothWays(a, b)).toEqual([forward, reverse]);
   });
@@ -103,6 +104,15 @@ describe("something else in nearly the same words", () => {
     ["who alone and when alone", "Only Drita deploys on Fridays", "Drita deploys only on Fridays"],
     ["the first ones and first of all", "Check the first numbers", "Check the numbers first"],
     ["two numbers that changed places", "Team 3 has 5 members", "Team 5 has 3 members"],
+    ["who are what", "Admins are owners", "Owners are admins"],
+    ["who are what in one place", "Guests in Berlin are members", "Members are guests in Berlin"],
+    ["with and for", "Write the report with Arben", "Write the report for Arben"],
+    ["at and in", "Restart it at 5", "Restart it in 5"],
+    ["as and and", "Use the port as the key", "Use the port and the key"],
+    ["a note and nothing", "Write a note to Arben", "Write to Arben"],
+    ["whose code who reviews", "We review their code", "They review our code"],
+    ["whom to tell", "Tell me before you deploy", "Tell them before we deploy"],
+    ["what the part at the beginning belongs to", "In tests the worker needs the api key", "The api key in tests needs the worker"],
   ])("%s", (_, a, b) => expect(bothWays(a, b)).not.toContain(null));
 });
 
@@ -156,6 +166,8 @@ describe("what overrules a model", () => {
     ["the cache is on", "The cache of the shop is off", "off"],
     ["Never deploy on Fridays, ask Drita", "Never deploy on Fridays, do not ask Drita", "not"],
     ["the cache is off, um, for now", "The cache is off.", null],
+    ["we don't have a staging server", "There is no staging server.", null],
+    ["use pnpm here", "Use pnpm in this repository.", null],
   ])("better words for %j: %j", (said, reworded, lost) => expect(lostInRewording(said, reworded)).toBe(lost));
 
   it("may take a name or a number from what was said around it", () => {

@@ -3,14 +3,19 @@
 
 const list = (...words: string[]): ReadonlySet<string> => new Set(words.join(" ").split(" "));
 
-/** They carry no fact of their own. "Always" is one: "use pnpm" is meant to last as well. */
-const FILLERS = list(
-  "a an the this that these those it its is are be been being am has have had do does did",
-  "i me my mine we us our ours you your yours they them their theirs of in on at with for and as so also just there here now currently",
-  "always please must should shall would need needs sure make note remember uh um er hmm ok okay well yeah instead",
-);
+const EMPTY_WORDS = [
+  "a an the this that these those it its is are be been being am do does did and so also just there here now currently",
+  "i me my mine we us our ours you your yours they them their theirs",
+  "always please must should shall would sure uh um er hmm ok okay well yeah instead",
+];
+/** They say nothing of their own. "Always" is one: "use pnpm" is meant to last as well. */
+const EMPTY = list(...EMPTY_WORDS);
+/** A better wording may change these too. When something is said again, "with Drita" is not "for Drita". */
+const FILLERS = list(...EMPTY_WORDS, "of in on at with for as has have had need needs make note remember");
 /** What stands right behind these belongs to them, wherever they stand in the sentence. */
 const RELATIONS = list("not from to before after over under than into by until without except behind of in on at with for");
+/** "Remember: the api is new" says the same without it, "a note to Arben" does not. */
+const OPENINGS = list("note remember reminder");
 /** Without one of these a sentence says something else. "May" is not "must", and "was" is over. */
 const LIMITS = list("not only without except until unless when before after may was will necessary needless");
 /** They carry no fact, but "in this repo" is not "in that repo". */
@@ -77,7 +82,8 @@ function wordsOf(text: string): Word[] {
     // "The us bucket" and "us-east-1" are a place, "tell us" is not.
     const isPlace = key === "us" && (text[end] === "-" || /\b(?:the|an?|our|your)\s$/i.test(text.slice(Math.max(0, index - 6), index)));
     const isName = isPlace || /\p{Lu}/u.test(isFirst ? raw.slice(1) : raw);
-    words.push({ raw, key: inContext(key, last?.key ?? "", text.slice(end, end + 8)), isNumber: false, isName, mayBeName: isFirst && !isName && /^\p{Lu}/u.test(raw) });
+    const known = isFirst && OPENINGS.has(key) ? "please" : inContext(key, last?.key ?? "", text.slice(end, end + 20));
+    words.push({ raw, key: known, isNumber: false, isName, mayBeName: isFirst && !isName && /^\p{Lu}/u.test(raw) });
   }
   return withDates(withNumbers(words));
 }
@@ -90,7 +96,9 @@ function inContext(key: string, before: string, behind: string): string {
   const isNeed = /^needs?$/.test(key);
   if (isNeed && /^\s+not\b/i.test(behind)) return "needless";
   if ((isNeed || (/^(?:have|has)$/.test(key) && /^\s+to\b/i.test(behind))) && (SAME[before] ?? before) === "not") return "necessary";
+  if (key === "make" && /^\s+sure\b/i.test(behind)) return "please";
   // "In this repo" is here.
+  if (key === "in" && /^\s+(?:here\b|this\s+(?:repo|project|codebase))/i.test(behind)) return "here";
   if (before === "this" && /^(?:repo|repository|project|codebase)$/.test(key)) return "here";
   return key;
 }
@@ -147,13 +155,13 @@ function plainKey({ key, isNumber }: Word): string {
   return isNumber || RELATIONS.has(key) || LIMITS.has(key) ? key : stem(key);
 }
 
-function contentOf(words: Word[]): Word[] {
+function contentOf(words: Word[], empty = FILLERS): Word[] {
   const content: Word[] = [];
   let beginsPart = false;
   for (const word of words) {
     const key = plainKey(word);
     beginsPart ||= RELATIONS.has(key) || key === "when" || key === "unless";
-    if (!word.isName && FILLERS.has(word.key)) continue;
+    if (!word.isName && empty.has(word.key)) continue;
     content.push({ ...word, key, beginsPart });
     beginsPart = false;
   }
@@ -233,7 +241,7 @@ function denied(had: Word[], has: Word[]): Word | undefined {
 /** The word that makes the next sentence another statement, or null when it only says the same again. */
 export function changedWord(before: string, next: string): string | null {
   const [a, b] = [wordsOf(before), wordsOf(next)];
-  const [had, has] = [contentOf(a), contentOf(b)];
+  const [had, has] = [contentOf(a, EMPTY), contentOf(b, EMPTY)];
   const other = plainlyOther(a, b) ?? otherPeople(a, b) ?? missingIn(had, has) ?? missingIn(has, had);
   if (other) return other.raw;
   const from = had.findIndex(({ key }, at) => key !== has[at]?.key);
@@ -263,11 +271,16 @@ function isMoved(a: Word[], b: Word[]): boolean {
   return (isLoose(middle[0]) && turned(middle, 1, other)) || (isLoose(middle.at(-1)) && turned(middle, middle.length - 1, other));
 }
 
-/** "We" in one and "they" in the other. "I want you to use it" has two of them, and one is enough. */
+/** "We" in one and "they" in the other, or the other way round. "I want you to use it" has two of them, and one is enough. */
 function otherPeople(a: Word[], b: Word[]): Word | undefined {
-  const peopleIn = (words: Word[]) => WHO.map((group) => words.find(({ key, isName }) => !isName && group.has(key)));
-  const [first, second] = [peopleIn(a), peopleIn(b)];
-  return first.some(Boolean) && !first.some((word, at) => word && second[at]) ? second.find(Boolean) : undefined;
+  const peopleIn = (words: Word[]) => words.flatMap((word) => {
+    const who = word.isName ? -1 : WHO.findIndex((group) => group.has(word.key));
+    return who < 0 ? [] : [{ who, word }];
+  });
+  const [few, many] = [peopleIn(a), peopleIn(b)].sort((one, other) => one.length - other.length) as [ReturnType<typeof peopleIn>, ReturnType<typeof peopleIn>];
+  let found = 0;
+  for (const { who } of many) if (who === few[found]?.who) found += 1;
+  return few[found]?.word;
 }
 
 /** "Here" in one and "there" in the other. "That" also joins two clauses, so a sentence that has both says nothing about it. */
