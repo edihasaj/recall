@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { RecallDb } from "../db/client.js";
 import { memories, memoryMaintenanceTasks } from "../db/schema.js";
 import { NOT_QUEUED_FOR_OWN } from "./task-backlog.js";
-import { isMachinePrompt } from "../capture/context.js";
+import { isMachinePrompt, isNonUserCaptureContext } from "../capture/context.js";
 import { redactSensitiveValue } from "../security/redaction.js";
 import type {
   MaintenanceTask,
@@ -361,7 +361,9 @@ function taskTargetReasons(db: RecallDb, task: TaskRow): string[] {
 
   if (task.kind === "extract_rules_from_prompt") {
     const rawPrompt = payloadString(payload, "raw_prompt");
-    if (rawPrompt && isMachinePrompt(rawPrompt)) {
+    // Only the own model is asked whether a lasting fact stands beside a question.
+    const isNoStatement = isQueuedForOwn({ payload }) ? isMachinePrompt : isNonUserCaptureContext;
+    if (rawPrompt && isNoStatement(rawPrompt)) {
       return ["non_user_capture_context"];
     }
   }

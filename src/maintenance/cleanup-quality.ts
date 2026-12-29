@@ -28,7 +28,9 @@ const VERB_HINTS = [
   "configure", "enable", "disable",
 ];
 
-const BARE_MODAL_RE = /^\s*(must|never|always|do not|don't|required|prefer|should)\b[^\w]*(stay|do|stop|go|reply|reply\?)?\s*$/i;
+// "Always be used." and "never that one" say no more than "always" and "never".
+const BARE_MODAL_RE =
+  /^\s*(?:must|never|always|do not|don't|required|prefer|should)\b\W*(?:stay|do|stop|go|reply|really|mind|it|so|(?:this|that)(?:\s+one)?|be\s+(?:used|done|it|so|this|that))?\W*$/i;
 const TRAILING_QUESTION_RE = /\?\s*$/;
 const DANGLING_CONNECTOR_RE = /\b(?:and|or|but|with|without|to|from|for|of|as|because|instead|over|the|a|an|on|in|at|by)\s*$/i;
 const TRAILING_DOUBLE_DOT_RE = /\.{2,}\s*$/;

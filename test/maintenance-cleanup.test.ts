@@ -123,6 +123,10 @@ describe("maintenance cleanup — rejectFragmentCandidates", () => {
     const cases: Array<[string, string[]]> = [
       ["never downtime?", ["trailing_question"]],
       ["must stay", ["bare_modal"]],
+      ["always be used.", ["bare_modal"]],
+      ["never really.", ["bare_modal"]],
+      ["must be it.", ["bare_modal"]],
+      ["never that one", ["bare_modal"]],
       ["never sends a banner —", ["trailing_dash"]],
     ];
     for (const [text] of cases) {
@@ -145,6 +149,8 @@ describe("maintenance cleanup — rejectFragmentCandidates", () => {
     ["a fact without a verb of the list", "Drita owns the support queue now, no longer Arben."],
     ["a rule without a verb of the list", "Never put customer names in screenshots for the help center."],
     ["a short rule", "Use pnpm, not Yarn."],
+    ["a rule in three words", "Always be brief."],
+    ["another one", "Never use that."],
     ["a long rule", `Before a release: ${"check the numbers of the last one, ".repeat(20)}then ask.`],
   ])("keeps %s", (_, text) => {
     const db = freshDb();
