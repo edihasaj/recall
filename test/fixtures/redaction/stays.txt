@@ -264,6 +264,8 @@ the flag `mayLogin` became false after the token expired
 the session becomes invalid once the password changes
 curl -u "$USER:$TOKEN" https://api.test
 curl -u admin:${ADMIN_PW} https://api.test
+curl -u admin:%API_TOKEN% https://api.test
+curl -u admin:**** https://api.test
 curl -H "Authorization: Bearer $API_TOKEN" https://api.test
 curl -H "Authorization: Bearer $(cat token)" https://api.test
 mysql -p$MYSQL_PWD app

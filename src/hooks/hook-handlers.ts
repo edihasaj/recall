@@ -61,7 +61,8 @@ export async function handlePromptHook(
       repo: input.repo ?? null,
       repo_path: input.repo_path ?? null,
       path: input.path ?? null,
-      text: truncateText(redactSensitiveText(input.text), MAX_PROMPT_TEXT_LENGTH),
+      // It goes into a key, and nobody may find out a lone number from that.
+      text: truncateText(redactTypedMessage(input.text), MAX_PROMPT_TEXT_LENGTH),
     },
   }, async () => {
     const rawText = requireNonEmpty(input.text, "text");

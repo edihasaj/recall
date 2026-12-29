@@ -1,4 +1,4 @@
-import { REDACTED } from "./redaction.js";
+import { REDACTED, redactSensitiveValue } from "./redaction.js";
 import { isTelling } from "./secret-phrases.js";
 import { strengthOf } from "./secret-values.js";
 
@@ -28,6 +28,29 @@ export function forgetNamed(): void {
 export function withoutNamed<T extends object>(sessionId: string, input: T, ...texts: Array<keyof T>): T {
   const values = named.get(sessionId);
   return values ? { ...input, ...Object.fromEntries(texts.map((field) => [field, blankValues(input[field], values)])) } : input;
+}
+
+/** What holds words of the user or of the agent beside him, in the records that Recall keeps. */
+const FIELDS = [
+  "text", "raw_prompt", "prev_assistant_turn", "recent_tool_calls", "affects", "completion_excerpt", "tool_call", "tool_error",
+  "correction_text", "query_text", "matched_memory_text",
+];
+
+/** A record as it may be kept: without the passwords that a rule knows, and without what was named in this session. */
+export function toKeep<T>(sessionId: string | null | undefined, record: T): T {
+  return blankFields(redactSensitiveValue(record), named.get(sessionId ?? "") ?? []);
+}
+
+/** The same object when nothing in it changes. */
+export function blankFields<T>(record: T, values: readonly string[]): T {
+  if (!record || typeof record !== "object") return record;
+  let next = record as Record<string, unknown>;
+  for (const field of FIELDS) {
+    const before = next[field];
+    const after = blankValues(before, values);
+    if (JSON.stringify(after) !== JSON.stringify(before)) next = { ...next, [field]: after };
+  }
+  return next as T;
 }
 
 /** Blanks these values in a text, or in all texts of a list or an object. */

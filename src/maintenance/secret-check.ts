@@ -2,7 +2,7 @@ import { and, eq, gte, ne, sql } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import type { RecallDb } from "../db/client.js";
 import { activityEvents, historySnippets, hookCalls, memoryMaintenanceTasks, memoryValueEvents } from "../db/schema.js";
-import { blankValues, escaped, rememberNamed } from "../security/named-secrets.js";
+import { blankFields, escaped, rememberNamed } from "../security/named-secrets.js";
 import { REDACTED } from "../security/redaction.js";
 import { isTelling, mayHoldSecret } from "../security/secret-phrases.js";
 import { isFunctionWord } from "../security/secret-values.js";
@@ -59,12 +59,16 @@ export function blankNamedSecrets(db: RecallDb, task: MaintenanceTask, answer: u
   if (longestFirst.length > 0) {
     // Everything else first. When it stops in between, the question comes again.
     blankInSession(db, task, message, longestFirst);
-    // The old id was made of the message, so whoever knows the rest of it could find out the number that is gone.
-    payload.prompt_id = randomUUID();
-    next.target_key = targetKey(task.kind, String(payload.prompt_id));
+    Object.assign(next, withNewId(payload));
   }
-  db.update(memoryMaintenanceTasks).set({ payload, target_key: next.target_key }).where(eq(memoryMaintenanceTasks.id, task.id)).run();
+  db.update(memoryMaintenanceTasks).set({ payload: next.payload, target_key: next.target_key }).where(eq(memoryMaintenanceTasks.id, task.id)).run();
   return next;
+}
+
+/** The old id was made of the message, so whoever knows the rest of it could find out the number that is gone. */
+function withNewId(payload: MaintenanceTask["payload"]): Pick<MaintenanceTask, "payload" | "target_key"> {
+  const prompt_id = randomUUID();
+  return { payload: { ...payload, prompt_id }, target_key: targetKey("extract_rules_from_prompt", prompt_id) };
 }
 
 /**
@@ -75,7 +79,9 @@ export function blankNamedSecrets(db: RecallDb, task: MaintenanceTask, answer: u
 function asTyped(value: string, message: string): string[] | null {
   if (value.length > message.length) return null;
   const pattern = new RegExp(folded(value).split(/\s+/).map(escaped).join("\\s+"), "giu");
-  const isInWord = (at: number): boolean => /[\p{L}\p{N}]/u.test(message[at] ?? " ");
+  // "Beach-2030" is a part of "Sunny-Beach-2030".
+  const inWord = /[-_]/.test(value) ? /[\p{L}\p{N}_-]/u : /[\p{L}\p{N}]/u;
+  const isInWord = (at: number): boolean => inWord.test(message[at] ?? " ");
   const places = [...folded(message).matchAll(pattern)].map(({ 0: found, index }) => {
     let [start, end] = [index, index + found.length];
     if (isInWord(start)) while (isInWord(start - 1)) start -= 1;
@@ -96,12 +102,6 @@ function folded(text: string): string {
     return sign.length === 1 ? sign.normalize("NFD")[0]! : sign;
   }).join("");
 }
-
-/** What holds words of the user or of the agent beside him, in all the records below. */
-const FIELDS = [
-  "text", "raw_prompt", "prev_assistant_turn", "recent_tool_calls", "affects", "completion_excerpt", "tool_call", "tool_error",
-  "correction_text", "query_text", "matched_memory_text",
-];
 
 /** In the message itself all of them are blanked, elsewhere in the session what is no ordinary word. */
 function blankInSession(db: RecallDb, task: MaintenanceTask, message: string, values: readonly string[]): void {
@@ -127,24 +127,13 @@ function blankInSession(db: RecallDb, task: MaintenanceTask, message: string, va
     if (next !== evidence) db.update(memoryValueEvents).set({ evidence: next }).where(eq(memoryValueEvents.id, id)).run();
   }
   const others = and(ne(memoryMaintenanceTasks.id, task.id), sql`json_extract(${memoryMaintenanceTasks.payload}, '$.session_id') = ${session}`);
-  for (const { id, payload } of db.select().from(memoryMaintenanceTasks).where(others).all()) {
-    const next = blanked(payload);
-    if (next !== payload) db.update(memoryMaintenanceTasks).set({ payload: next }).where(eq(memoryMaintenanceTasks.id, id)).run();
+  for (const { id, kind, payload } of db.select().from(memoryMaintenanceTasks).where(others).all()) {
+    const next = blanked(payload as MaintenanceTask["payload"]);
+    if (next === payload) continue;
+    db.update(memoryMaintenanceTasks).set(kind === "extract_rules_from_prompt" ? withNewId(next) : { payload: next }).where(eq(memoryMaintenanceTasks.id, id)).run();
   }
   for (const { id, text } of db.select().from(historySnippets).where(eq(historySnippets.session_id, session)).all()) {
     const next = blanked({ text }).text;
     if (next !== text) db.update(historySnippets).set({ text: next, dedupe_key: null }).where(eq(historySnippets.id, id)).run();
   }
-}
-
-/** The same object when nothing in it changes. */
-function blankFields<T>(record: T, values: readonly string[]): T {
-  if (!record || typeof record !== "object") return record;
-  let next = record as Record<string, unknown>;
-  for (const field of FIELDS) {
-    const before = next[field];
-    const after = blankValues(before, values);
-    if (JSON.stringify(after) !== JSON.stringify(before)) next = { ...next, [field]: after };
-  }
-  return next as T;
 }

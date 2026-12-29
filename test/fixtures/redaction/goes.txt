@@ -217,6 +217,12 @@ Sunny-Beach-2030	guest wifi: Sunny-Beach-2030
 sommer	the passcode is sommer
 sunflower	docker login -u me -p sunflower r.io
 sunflower	redis-cli -a sunflower ping
+*Hj7!x	curl -u admin:*Hj7!x https://api.test
+%Hj7x	curl -u admin:%Hj7x https://api.test
+*Xk9pq	docker login -u mira -p *Xk9pq r.io
+%Xk9pq	sshpass -p %Xk9pq ssh deploy@10.0.0.9
+sunflowerfield	curl -H "Authorization: Bearer sunflowerfield" https://api.test
+meadowlarkfield	api-key: meadowlarkfield
 sunflower	mysqldump --password sunflower shop
 my secret pass	sshpass -p 'my secret pass' ssh deploy@10.0.0.9
 sunflower	curl -u admin:sunflower https://api.test

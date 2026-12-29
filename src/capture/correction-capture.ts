@@ -7,7 +7,8 @@ import { appendEvidence, countDistinctCorrectionSessions, createMemory, getMemor
 import type { CreateMemoryInput } from "../models/memory.js";
 import { normalizeDedupeText } from "../models/dedupe.js";
 import { getRepoQualityProfile, seedCandidateConfidence } from "../repo/quality.js";
-import { redactSensitiveText, withoutSecret } from "../security/redaction.js";
+import { toKeep } from "../security/named-secrets.js";
+import { withoutSecret } from "../security/redaction.js";
 import type { RecentToolCall } from "../agents/types.js";
 import type { CaptureContext, EvidenceEntry } from "../types.js";
 import { recordAuditWithSnapshot } from "../audit/trail.js";
@@ -69,7 +70,7 @@ export async function processCorrection(
   // Redaction can garble the title that identifies an agent's report, so
   // recognize agent prompts before it as well as after.
   if (isAgentAuthoredPrompt(text)) return { ids: [], reason_code: "agent_authored" };
-  text = redactSensitiveText(text);
+  ({ text } = toKeep(ctx.sessionId, { text }));
 
   // Quarantine machine-written / adversarial turns before ANY capture path runs.
   // This covers the LLM-primary path (which bypasses detectCorrections) and the

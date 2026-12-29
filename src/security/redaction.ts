@@ -72,14 +72,14 @@ function endOfMatch(pattern: RegExp, text: string, at: number): number {
 
 const SAMPLE_PASSWORD = /^(?:pass|password|passwd|pwd|pw|secret|test|example|x+|\$\{?\w+\}?|<[^<>]*>|\{+\w+\}+|\*+)$/i;
 
-/** "$TOKEN", "$(gh auth token)" and "<password>" only stand for a password. */
+/** "$TOKEN", "$(gh auth token)", "%TOKEN%" and "<password>" only stand for a password. */
 function isPlaceholder(value: string): boolean {
-  return SAMPLE_PASSWORD.test(value) || /^(?:\$[({]|[<{`*%…])/.test(value);
+  return SAMPLE_PASSWORD.test(value) || /^(?:\$[({]|[<{`…]|%\w+%$)/.test(value);
 }
 
 /** In "docker login -p is deprecated" and "the --token flag is required" there is no password at all. */
-function isProse(value: string, behind: string): boolean {
-  if (!/^\p{L}[\p{L}-]*$/u.test(value)) return false;
+function isProse(name: string, value: string, behind: string): boolean {
+  if (!/(?:^|\s)--?[\w-]+\s+$/.test(name) || !/^\p{L}[\p{L}-]*$/u.test(value)) return false;
   return (value.length > 3 && strengthOf(value) === 0) || isFunctionWord(value) || isFunctionWord(/^["'`]?\s+(\p{L}+)/u.exec(behind)?.[1] ?? "");
 }
 
@@ -87,7 +87,7 @@ function redactNamedValues(text: string, pattern: RegExp): string {
   return text.replace(pattern, (whole: string, name: string, value: string, at: number) => {
     const bare = value.replace(/^["']+|["'.,;:)]+$/g, "");
     const end = at + whole.length;
-    return isPlaceholder(bare) || (/\s$/.test(name) && isProse(bare, text.slice(end, end + 40))) ? whole : `${name}${REDACTED}`;
+    return isPlaceholder(bare) || isProse(name, bare, text.slice(end, end + 40)) ? whole : `${name}${REDACTED}`;
   });
 }
 

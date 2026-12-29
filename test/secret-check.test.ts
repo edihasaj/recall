@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { processCorrection, processReviewFeedback } from "../src/capture/correction.js";
 import { captureStories } from "../src/capture/explain.js";
 import { clearKeychainReadCache } from "../src/credentials/keychain.js";
 import { closeDb, type RecallDb } from "../src/db/client.js";
@@ -9,6 +10,8 @@ import { enqueueExtractRulesFromPrompt, listTasks } from "../src/maintenance/tas
 import { memoryMaintenanceTasks } from "../src/db/schema.js";
 import { createHistorySnippet } from "../src/history/snippets.js";
 import { createMemory, queryMemories } from "../src/models/memory.js";
+import { recordMemoryInjections } from "../src/models/memory-injections.js";
+import { recordCompletionUseValueEventsSemantic } from "../src/models/memory-value.js";
 import { forgetNamed } from "../src/security/named-secrets.js";
 import { mayHoldSecret } from "../src/security/secret-phrases.js";
 import { freshOwnStore, startOwnStub, useOwnEnv, type OwnStub } from "./helpers/own-server.js";
@@ -187,6 +190,25 @@ describe("a secret that only the sentence gives away", () => {
     expect(tablesWith("140592")).toEqual([]);
   });
 
+  it("is blanked when an agent reports it by itself, and so is a password that a rule knows", async () => {
+    server.named = { secrets: ["140592"] };
+    keeps("Mira runs the kitchen now.");
+    await type(IPAD);
+    await work();
+    const memory_ids = queryMemories(db, { repo }).map(({ id }) => id);
+    const report = (session_id: string, completion_text: string) => {
+      recordMemoryInjections(db, { session_id, repo, memory_ids });
+      return recordCompletionUseValueEventsSemantic(db, { session_id, completion_text, repo, memory_ids, source: "mcp" });
+    };
+    await report("s1", "I unlocked the ipad with 140592.");
+    await report("s9", "The wifi password is sommer24.");
+    await processCorrection(db, "always unlock the ipad with 140592 before the shift", { sessionId: "s1", repo });
+    await processReviewFeedback(db, "always unlock the ipad with 140592 before the shift", { sessionId: "s1", repo });
+    createHistorySnippet(db, { repo, session_id: "s1", kind: "session_summary", text: "They unlocked it with 140592, the wifi password is sommer24." });
+    expect(tablesWith("I unlocked the ipad with [REDACTED].")).toEqual(["memory_value_events"]);
+    expect([...tablesWith("140592"), ...tablesWith("sommer24")]).toEqual([]);
+  });
+
   it("is not written down as what Recall knows about a session, and other sessions keep the number", async () => {
     server.named = { secrets: ["140592"] };
     await type(IPAD);
@@ -200,6 +222,8 @@ describe("a secret that only the sentence gives away", () => {
     // Delivered twice, as it happens when an answer takes too long.
     await type(IPAD);
     await type(IPAD);
+    // This one is blanked together with the first, so nobody asks about it.
+    await type("Mira also said that 140592 works at the back door");
     const made = () => {
       const all = (sql: string) => db.$client.prepare(sql).pluck().all().filter((value): value is string => typeof value === "string");
       return [
@@ -212,7 +236,15 @@ describe("a secret that only the sentence gives away", () => {
     await work();
     expect(captureStories(db).map(({ explanation }) => /A model read it|given up/.test(explanation))).not.toContain(false);
     const ids = db.$client.prepare("SELECT id FROM memory_maintenance_tasks").pluck().all() as string[];
-    expect(made().filter((value) => before.includes(value))).toEqual(ids.concat(ids).slice(0, made().filter((value) => ids.includes(value)).length));
+    expect(ids).toHaveLength(2);
+    expect(made().filter((value) => before.includes(value) && !ids.includes(value))).toEqual([]);
+  });
+
+  it("is in no key either when it is the whole message", async () => {
+    await type("4711");
+    await type("8153");
+    // Two messages with two keys would be told apart by them.
+    expect(db.$client.prepare("SELECT count(DISTINCT dedupe_key) FROM hook_calls WHERE event = 'prompt_submitted'").pluck().get()).toBe(1);
   });
 
   it("stays in the messages of other sessions, which have their own question", async () => {
@@ -299,6 +331,7 @@ describe("what is blanked", () => {
     ["the door of a house opens with 47 11", ["the", "a", "of", " with ", "47 11"], "the door of a house opens with [REDACTED]"],
     // Only a part of it was copied.
     ["the ipad unlocks with 140592, order 4059 is on its way", ["1405"], "the ipad unlocks with [REDACTED], order 4059 is on its way"],
+    ["the gate opens with Sunny-Beach-2030 at night", ["Beach-2030"], "the gate opens with [REDACTED] at night"],
     ["the ipad unlocks with 140592 and Tr0ub4dor9 opens the rest", ["4059", "ub4dor"], "the ipad unlocks with [REDACTED] and [REDACTED] opens the rest"],
     // A part of an ordinary word is no secret.
     ["the deployment opens the gate", ["deploy"], "the deployment opens the gate"],

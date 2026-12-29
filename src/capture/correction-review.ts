@@ -1,7 +1,8 @@
 import type { RecallDb } from "../db/client.js";
 import { appendEvidence, countDistinctCorrectionSessions, createMemory, getMemory, promoteMemory } from "../models/memory.js";
 import { getRepoQualityProfile, seedCandidateConfidence } from "../repo/quality.js";
-import { redactSensitiveText, withoutSecret } from "../security/redaction.js";
+import { toKeep } from "../security/named-secrets.js";
+import { withoutSecret } from "../security/redaction.js";
 import type { EvidenceEntry } from "../types.js";
 import { detectCorrections } from "./correction-detect.js";
 import { findDuplicateMemory } from "./correction-rejected.js";
@@ -17,7 +18,7 @@ export async function processReviewFeedback(
   ctx: CorrectionContext & { reviewer?: string },
 ): Promise<string[]> {
   if (isAgentAuthoredPrompt(feedback) || isGeneratedCaptureContext(feedback)) return [];
-  feedback = redactSensitiveText(feedback);
+  ({ text: feedback } = toKeep(ctx.sessionId, { text: feedback }));
 
   const profile = getRepoQualityProfile(db, ctx.repo);
   const evidence: EvidenceEntry = {
