@@ -22,7 +22,7 @@ let server: OwnStub;
 /** What the model at home keeps, by a word of the message. It keeps nothing of any other one. */
 const KEPT: Record<string, string> = {
   "Drita": "Drita owns the support queue now, no longer Arben.",
-  "Kosovo": "The user lives in Kosovo.",
+  "Bergen": "The office is in Bergen.",
   "screenshots": "Never put customer names in screenshots for the help center.",
   "Yarn": "Use pnpm, not Yarn.",
   "Falkenstein": "Staging runs on the box in Falkenstein.",
@@ -85,7 +85,7 @@ afterEach(async () => {
 describe("the life of a typed sentence, with a model of one's own", () => {
   it.each([
     ["a fact in plain words", "Drita owns the support queue now.", KEPT.Drita],
-    ["a fact beside a question", "Where is it cheapest and best for my data ? I live in Kosovo also", KEPT.Kosovo],
+    ["a fact beside a question", "Which printer is best for a small room ? Our office is in Bergen also", KEPT.Bergen],
     ["a fact in another language", "Rradha e mbështetjes i takon Drita tani, jo më Arbenit.", KEPT.Drita],
     ["a rule that the patterns know", "Never put customer names in screenshots for the help center.", KEPT.screenshots],
     ["a short rule", "and no Yarn here please, pnpm", KEPT.Yarn],
@@ -149,7 +149,7 @@ describe("the same sentence without a model of one's own", () => {
     vi.stubEnv("OPENAI_API_KEY", key);
     const db = freshOwnStore();
     await type(db, "Drita owns the support queue now.");
-    await type(db, "Where is it cheapest? I live in Kosovo", "s2");
+    await type(db, "Which printer is best? Our office is in Bergen", "s2");
     expect(listTasks(db, {})).toHaveLength(0);
     expect(captureStories(db).map(({ reason }) => reason)).toEqual(["question_only", "no_rule_signal"]);
   });

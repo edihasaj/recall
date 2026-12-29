@@ -160,11 +160,11 @@ describe("maintenance cleanup — rejectFragmentCandidates", () => {
     const db = freshDb();
     for (const confidence of [0.5, 0.95]) {
       createMemory(db, {
-        type: "decision", text: "The user lives in Kosovo.", scope: "repo", repo: `r${confidence}`,
+        type: "decision", text: "The office is in Bergen.", scope: "repo", repo: `r${confidence}`,
         source: "user_correction", confidence,
         evidence: [{
           type: "session_correction", session: "s1", timestamp: new Date().toISOString(),
-          context: "Where is it cheapest and best for my data? I live in Kosovo.",
+          context: "Which printer is best for a small room? Our office is in Bergen.",
         }],
       });
     }

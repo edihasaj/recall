@@ -137,7 +137,7 @@ function looksLikeQuestionContext(text: string): boolean {
 /**
  * Text that no person wrote to tell an agent something: generated prompts, scaffolding,
  * worker contracts, pasted reports. A question is not among them: a person asks it, and a
- * lasting fact can stand beside it ("Where is it cheapest? I live in Kosovo").
+ * lasting fact can stand beside it ("Which printer is best? Our office is in Bergen").
  */
 export function isMachineContext(text: string): boolean {
   return (
