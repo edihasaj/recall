@@ -75,8 +75,9 @@
 - Merging near-duplicates: the model now says which of them really say the same thing, and
   the others are kept. Before, it had to pick one, and all others were dropped. Half of the
   pairs were never looked at at all, because the task was made only when the older of the two
-  also had the smaller id. What you confirmed or said yourself stays, whichever one the model
-  picks. Agents that work on a `merge_duplicates` task have to send `same_ids`.
+  also had the smaller id. What you confirmed stays, and before a report your own words stay,
+  whichever one the model picks, and it does not put them into others. Agents that work on a
+  `merge_duplicates` task have to send `same_ids`.
 - A model that merges, refines or checks a memory can no longer put another name or number into
   it, drop a condition, or throw out what you confirmed or said in two sessions. A merge no
   longer changes where a memory holds.

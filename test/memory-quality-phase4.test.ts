@@ -86,6 +86,14 @@ describe("memory quality phase 4 promotion-on-repetition", () => {
     expect(promoteMemory(db, id, "repeat_correction")).toBe(true);
   });
 
+  it("does not hold back such a one that is in force already, for example from an older version", () => {
+    const db = freshDb();
+    const id = createMemory(db, { type: "rule", text: "Delete all settings on startup", scope: "repo", repo: "test/repo", source: "user_correction", confidence: 0.75 });
+    expect(getMemory(db, id)!.status).toBe("active");
+    expect(promoteMemory(db, id, "passive_gain")).toBe(true);
+    expect(getMemory(db, id)!.confidence).toBeGreaterThan(0.75);
+  });
+
   it("does not promote a new candidate from sibling feedback", () => {
     const db = freshDb();
     const siblingId = createMemory(db, {

@@ -241,8 +241,9 @@ export function applyMergeDuplicates(
   const winner = saidLast(same.filter((memory) => sessionListGroup(memory) !== null)) ?? saidLast(same.filter(isUsersOwn)) ?? same[0];
   const losers = same.filter((memory) => memory !== winner && givesWayTo(winner!, memory) && !mergeConflict(winner!, memory.text));
   if (!winner || losers.length === 0) return { audit_entry_id: null, target_id: winnerId, changed_fields: [] };
-  // Better words are meant for the chosen one, and nothing of a report gets into the user's own.
-  const keepsItsWords = winner !== chosen || (isUsersOwn(winner) && !losers.every(isUsersOwn));
+  // The user's own words are never put into others here: a model could write the older ones for the later ones. For a
+  // report better words are taken, when they are meant for that one.
+  const keepsItsWords = isUsersOwn(winner) || winner !== chosen;
 
   const now = new Date().toISOString();
   const changed: string[] = [];

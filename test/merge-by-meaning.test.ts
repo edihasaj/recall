@@ -269,12 +269,28 @@ describe("what gives way in a merge", () => {
     expect(lines(db)).toEqual(["Use yarn for installs", "Install packages with pnpm"]);
   });
 
-  it("and better words of the model are taken only for the one that it picked", () => {
-    for (const [pick, text] of [[0, "Install packages with pnpm"], [1, "Install all packages with pnpm"]] as const) {
+  it("and the model never puts his own words into others, because it could write the older ones", () => {
+    const db = freshDb();
+    const [wish, change] = [on(db, "Keep answers short.", 1), on(db, "Give long, detailed answers.", 2)];
+    for (const byAgent of [false, true]) {
+      const outcome = applyMergeDuplicates(db, mergeTask([change, wish].map((id) => ({ id, text: "" }))), { winner_id: change, same_ids: [wish], winner_text: "Keep answers short." }, byAgent);
+      expect(outcome.target_id).toBe(change);
+      set(db, wish, { status: "candidate" });
+    }
+    expect(getMemory(db, change)).toMatchObject({ text: "Give long, detailed answers.", evidence: [{ session: "day-2", timestamp: "2026-01-02T09:00:00Z" }] });
+    expect(getMemory(db, change)!.evidence[0]).not.toHaveProperty("reported_by_agent");
+  });
+
+  it("but it may put a report into better words, when they are meant for that one", () => {
+    for (const rejected of [false, true]) {
       const db = freshDb();
-      const ids = [on(db, "Use pnpm for installs", 1), on(db, "Install packages with pnpm", 2)] as const;
-      applyMergeDuplicates(db, mergeTask(ids.map((id) => ({ id, text: "" }))), { winner_id: ids[pick], same_ids: [ids[1 - pick]!], winner_text: "Install all packages with pnpm" });
-      expect(getMemory(db, ids[1])!.text).toBe(text);
+      const [picked, next, last] = ["Use pnpm for installs", "Install packages with pnpm", "Install with pnpm"].map((text) =>
+        say(db, text, { confidence: 0.5, evidence: [{ ...userEvidence("s1", "2026-01-01T09:00:00Z"), reported_by_agent: true } as EvidenceEntry] })) as [string, string, string];
+      if (rejected) set(db, picked, { status: "rejected" });
+      applyMergeDuplicates(db, mergeTask([picked, next, last].map((id) => ({ id, text: "" }))), { winner_id: picked, same_ids: [next, last], winner_text: "Use pnpm for all installs" });
+      expect(isGone(db, picked, next, last)).toEqual([rejected, !rejected, true]);
+      expect(getMemory(db, picked)!.text).toBe(rejected ? "Use pnpm for installs" : "Use pnpm for all installs");
+      expect(getMemory(db, next)!.text).toBe("Install packages with pnpm");
     }
   });
 });
