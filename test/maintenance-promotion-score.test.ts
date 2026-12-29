@@ -353,6 +353,18 @@ describe("promotion — evidence_score path", () => {
     }
   });
 
+  it("a message that also asks something is the user's own word", () => {
+    const db = freshDb();
+    const id = candidate(db, RULE, {
+      evidence: [{
+        type: "session_correction", session: "capture", timestamp: new Date().toISOString(),
+        context: "Which file holds the settings? Always use .agent/config.json as the local main config file",
+      }],
+    });
+    followedTwice(db, id);
+    expect(planPromoteRepeats(db)).toHaveLength(1);
+  });
+
   it("session-scoped candidates do not become durable through injection outcomes", () => {
     const db = freshDb();
     const id = candidate(db, RULE, { scope: "session" });

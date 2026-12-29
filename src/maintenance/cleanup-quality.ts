@@ -4,7 +4,7 @@ import type { RecallDb } from "../db/client.js";
 import { maintenanceCleanupLog, memories } from "../db/schema.js";
 import { getMemory } from "../models/memory.js";
 import { recordAuditWithSnapshot } from "../audit/trail.js";
-import { isNonUserCaptureContextBeforeAgentPrompts } from "../capture/context.js";
+import { isMachineContext } from "../capture/context.js";
 import { DEFAULT_ACTOR, type RejectFragmentPlan } from "./cleanup-types.js";
 
 // --- rejectFragmentCandidates --------------------------------------------
@@ -28,7 +28,9 @@ const VERB_HINTS = [
   "configure", "enable", "disable",
 ];
 
-const BARE_MODAL_RE = /^\s*(must|never|always|do not|don't|required|prefer|should)\b[^\w]*(stay|do|stop|go|reply|reply\?)?\s*$/i;
+// "Always be used." and "never that one" say no more than "always" and "never".
+const BARE_MODAL_RE =
+  /^\s*(?:must|never|always|do not|don't|required|prefer|should)\b\W*(?:stay|do|stop|go|reply|really|mind|it|so|(?:this|that)(?:\s+one)?|be\s+(?:used|done|it|so|this|that))?\W*$/i;
 const TRAILING_QUESTION_RE = /\?\s*$/;
 const DANGLING_CONNECTOR_RE = /\b(?:and|or|but|with|without|to|from|for|of|as|because|instead|over|the|a|an|on|in|at|by)\s*$/i;
 const TRAILING_DOUBLE_DOT_RE = /\.{2,}\s*$/;
@@ -61,7 +63,12 @@ const TOOL_EMBARGO_TASK_RULE_RE =
   /^\s*do\s+not\s+(?:open\s+browser,\s+screenshot,\s+or\s+devtools\s+tools|open\s+browser,\s+take\s+screenshots,\s+or\s+use\s+devtools\s+tools)(?:\s+(?:during|for)\s+(?:this\s+|the\s+)?(?:task|benchmark(?:\s+run)?))?\.?\s*$/i;
 const E2E_VERIFICATION_ARTIFACT_RE =
   /\b(?:recall\s+(?:e2e|end[- ]to[- ]end)\s+verification|(?:e2e|end[- ]to[- ]end)\s+verification\s+(?:smoke|fixture|artifact)|for\s+recall\s+(?:e2e|end[- ]to[- ]end)\s+verification)\b/i;
-const ACTIVE_FRAGMENT_REASONS = new Set([
+// What shows a broken piece of speech, whoever stored it. The other reasons (no_verb,
+// too_short, too_long) only say that a sentence is unusual: "Drita owns the support queue"
+// has no verb of the list above, and "Use pnpm, not Yarn." has 19 characters. They keep the
+// patterns from storing a scrap. They must not throw out what a model, an agent or the user
+// has stored on purpose.
+const CLEAR_FRAGMENT_REASONS = new Set([
   "bare_modal",
   "trailing_question",
   "trailing_double_dot",
@@ -74,7 +81,6 @@ const ACTIVE_FRAGMENT_REASONS = new Set([
   "tool_embargo_task_rule",
   "e2e_verification_artifact",
   "embedded_question",
-  "non_user_capture_context",
   "never_the_less_fragment",
   "vague_preference_fragment",
   "missing_subject_fragment",
@@ -97,7 +103,6 @@ export function planRejectFragments(db: RecallDb): RejectFragmentPlan[] {
     text: memories.text,
     evidence: memories.evidence,
     source: memories.source,
-    status: memories.status,
   })
     .from(memories)
     .where(and(inArray(memories.status, ["active", "candidate"]), eq(memories.source, "user_correction")))
@@ -105,19 +110,16 @@ export function planRejectFragments(db: RecallDb): RejectFragmentPlan[] {
 
   const out: RejectFragmentPlan[] = [];
   for (const row of rows) {
-    const reasons = qualityReasons(row.text);
+    const reasons = clearFragmentReasons(row.text);
     if (hasNonUserEvidenceContext(row.evidence)) {
       reasons.push("non_user_capture_context");
     }
-    const actionableReasons = row.status === "active"
-      ? reasons.filter((reason) => ACTIVE_FRAGMENT_REASONS.has(reason))
-      : reasons;
-    if (actionableReasons.length > 0) {
+    if (reasons.length > 0) {
       out.push({
         kind: "reject_fragment_candidate",
         memory_id: row.id,
         text: row.text,
-        reasons: actionableReasons,
+        reasons,
       });
     }
   }
@@ -129,10 +131,16 @@ function hasNonUserEvidenceContext(value: unknown): boolean {
   return value.some((item) => {
     if (!item || typeof item !== "object" || Array.isArray(item)) return false;
     const context = (item as { context?: unknown }).context;
-    return typeof context === "string" && isNonUserCaptureContextBeforeAgentPrompts(context);
+    return typeof context === "string" && isMachineContext(context);
   });
 }
 
+/** The reasons for which something that is already stored is thrown out again. */
+export function clearFragmentReasons(text: string): string[] {
+  return qualityReasons(text).filter((reason) => CLEAR_FRAGMENT_REASONS.has(reason));
+}
+
+/** Everything that speaks against storing a piece that the patterns cut out of a message. */
 export function qualityReasons(rawText: string): string[] {
   const text = rawText.trim();
   const reasons: string[] = [];

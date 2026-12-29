@@ -1,6 +1,6 @@
 /** What a model of one's own answered, without what it thought. Many local servers hand over both in one text. */
 
-const CLOSING_MARK = "</think>";
+export const CLOSING_MARK = "</think>";
 
 /**
  * Some chat templates put the opening think mark into the prompt, so the answer

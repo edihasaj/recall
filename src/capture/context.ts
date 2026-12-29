@@ -134,8 +134,12 @@ function looksLikeQuestionContext(text: string): boolean {
   );
 }
 
-/** The capture filters that predate agent-written prompt envelopes. */
-export function isNonUserCaptureContextBeforeAgentPrompts(text: string): boolean {
+/**
+ * Text that no person wrote to tell an agent something: generated prompts, scaffolding,
+ * worker contracts, pasted reports. A question is not among them: a person asks it, and a
+ * lasting fact can stand beside it ("Which printer is best? Our office is in Bergen").
+ */
+export function isMachineContext(text: string): boolean {
   return (
     isGeneratedCaptureContext(text) ||
     isFixedReplyInstruction(text) ||
@@ -145,21 +149,25 @@ export function isNonUserCaptureContextBeforeAgentPrompts(text: string): boolean
     EPHEMERAL_TASK_CONTEXT_RE.test(text) ||
     looksLikePastedOperationalReport(text) ||
     LLM_WORKER_PROMPT_RE.test(text) ||
-    CODEX_INTERNAL_PROMPT_RE.test(text) ||
-    looksLikeQuestionContext(text)
+    CODEX_INTERNAL_PROMPT_RE.test(text)
   );
 }
 
 /**
- * Non-user check for text that is already stored, such as an evidence context
- * or a rule. It uses the stricter evidence rule for agent envelopes, so a
- * stored memory is not disowned on a wording heuristic.
+ * Non-user check for a message that is already stored as the evidence of a memory.
+ * It uses the stricter evidence rule for agent envelopes, so a stored memory is not
+ * disowned on a wording heuristic, nor because its message also asked something.
  */
 export function isNonUserEvidenceContext(text: string): boolean {
-  return isAgentAuthoredEvidenceContext(text) || isNonUserCaptureContextBeforeAgentPrompts(text);
+  return isAgentAuthoredEvidenceContext(text) || isMachineContext(text);
 }
 
-/** Full prompt-time non-user check, including T3 and routed agent envelopes. */
+/** Whether another program wrote the prompt. A model that judges the rest itself needs no more. */
+export function isMachinePrompt(text: string): boolean {
+  return isAgentAuthoredPrompt(text) || isMachineContext(text);
+}
+
+/** What the patterns must not read: other programs' prompts, and questions, which they cannot judge. */
 export function isNonUserCaptureContext(text: string): boolean {
-  return isAgentAuthoredPrompt(text) || isNonUserCaptureContextBeforeAgentPrompts(text);
+  return isMachinePrompt(text) || looksLikeQuestionContext(text);
 }

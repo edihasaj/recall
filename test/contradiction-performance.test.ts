@@ -28,6 +28,13 @@ describe("contradiction detection cost", () => {
     expect(polarities.get("alt-7")).toBe("excluded");
   });
 
+  // Each name once read its clause from the beginning again. One sentence without a full stop took ten seconds.
+  it("reads a clause without an end only once", () => {
+    const started = performance.now();
+    expect(termPolarities(`never use yarn. ${"pnpm npm ".repeat(25_000)}`).get("npm")).toBe("endorsed");
+    expect(performance.now() - started).toBeLessThan(5_000);
+  });
+
   it("compares many memories without re-analysing each text per pair", () => {
     const mems = Array.from({ length: 800 }, (_, i) =>
       memory(i, `Always run lint-${i % 40} before pushing; never skip check-${i} in repo ${i}, but keep host-${i}.local reachable.`));

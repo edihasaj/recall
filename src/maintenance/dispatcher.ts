@@ -15,11 +15,13 @@ import {
   callLlm,
   LlmCredentialError,
   LlmRequestError,
+  type LlmCallResult,
   type LlmProvider,
 } from "../llm/client.js";
 import { resolveLlmProvider } from "../credentials/keychain.js";
 import { MaintenanceTaskKind as MaintenanceTaskKindSchema } from "../types/maintenance.js";
-import { buildPrompt } from "./dispatcher-prompts.js";
+import { buildPrompt, type Prompt } from "./dispatcher-prompts.js";
+import { blankNamedSecrets, secretQuestion } from "./secret-check.js";
 
 export { buildPrompt } from "./dispatcher-prompts.js";
 export type { Prompt } from "./dispatcher-prompts.js";
@@ -177,7 +179,7 @@ async function runSingle(
     throw err;
   }
 
-  const prompt = buildPrompt(claimed);
+  let prompt = buildPrompt(claimed);
   if (!prompt) {
     releaseTask(db, claimed.id, DISPATCH_AGENT);
     return {
@@ -189,35 +191,51 @@ async function runSingle(
     };
   }
 
-  try {
-    const llmResult = await callLlm(db, {
-      provider,
-      model,
-      system: prompt.system,
-      user: prompt.user,
-      max_output_tokens: prompt.max_output_tokens,
-      json_output: true,
-      task_kind: claimed.kind,
+  const ask = (question: Prompt, task_kind: string): Promise<LlmCallResult> => callLlm(db, {
+    provider,
+    model,
+    system: question.system,
+    user: question.user,
+    max_output_tokens: question.max_output_tokens,
+    json_output: true,
+    task_kind,
+    task_id: claimed.id,
+    repo: claimed.repo,
+  });
+  const unusable = (answer: LlmCallResult, reason: string): DispatchOutcome => {
+    submitTask(db, claimed.id, DISPATCH_AGENT, {});
+    waitAfterBadAnswer(db, provider, claimed.id);
+    return {
       task_id: claimed.id,
+      kind: claimed.kind,
       repo: claimed.repo,
-    });
+      status: "rejected",
+      reason,
+      prompt_tokens: answer.usage.prompt_tokens,
+      completion_tokens: answer.usage.completion_tokens,
+      cost_usd: answer.usage.cost_usd,
+      duration_ms: answer.duration_ms,
+    };
+  };
 
-    const parsed = parseJson(llmResult.text);
-    if (!parsed) {
-      submitTask(db, claimed.id, DISPATCH_AGENT, {});
-      waitAfterBadAnswer(db, provider, claimed.id);
-      return {
-        task_id: claimed.id,
-        kind: claimed.kind,
-        repo: claimed.repo,
-        status: "rejected",
-        reason: "llm did not return valid JSON",
-        prompt_tokens: llmResult.usage.prompt_tokens,
-        completion_tokens: llmResult.usage.completion_tokens,
-        cost_usd: llmResult.usage.cost_usd,
-        duration_ms: llmResult.duration_ms,
-      };
+  try {
+    // Before the own model looks for what lasts, it names the passwords in the message.
+    const aboutSecrets = provider === "own" ? secretQuestion(claimed) : null;
+    if (aboutSecrets) {
+      const answer = await ask(aboutSecrets, "name_secrets");
+      const blanked = blankNamedSecrets(db, claimed, parseJson(answer.text));
+      if (!blanked) return unusable(answer, "the model did not say which words are secrets");
+      claimed = blanked;
+      prompt = buildPrompt(claimed) ?? prompt;
     }
+    if (claimed.payload.only_secrets) {
+      submitTask(db, claimed.id, DISPATCH_AGENT, { rules: [] });
+      return { task_id: claimed.id, kind: claimed.kind, repo: claimed.repo, status: "applied", changed_fields: [] };
+    }
+
+    const llmResult = await ask(prompt, claimed.kind);
+    const parsed = parseJson(llmResult.text);
+    if (!parsed) return unusable(llmResult, "llm did not return valid JSON");
 
     const submit = submitTask(db, claimed.id, DISPATCH_AGENT, parsed);
     if (submit.status !== "applied") waitAfterBadAnswer(db, provider, claimed.id);

@@ -1,3 +1,4 @@
+import { REDACTED } from "../security/redaction.js";
 import type { MemoryType } from "../types.js";
 import { isNonUserCaptureContext, looksLikePastedOperationalReport } from "./context.js";
 
@@ -62,9 +63,12 @@ const NOT = String.raw`\b(?:never(?:,\s*ever)?|avoid|cannot|can['’]t|(?:do|mus
 const FORBIDS_VERB_RE = new RegExp(String.raw`${NOT}(?:(?!(?:ask|wait|hesitat|bother|worr|fear|mind)\w*\b)\w+\s+or\s+)?$`, "i");
 const FORBIDS_DOING_RE = new RegExp(
   String.raw`(?:${NOT}|(?<!\b(?:never|not)\s+|n['’]t\s+)\b(?:no(?:\s+more)?|stop|quit)\s+)(?:(?:use|using|do|doing|run|running|make|making)\s+)?(?:(?:a|any|the|git)\s+)*$`, "i");
-// "Never merge a pull request without asking", but not "never be shy merging without asking".
+// "Never merge a pull request without asking", but not "never be shy merging without asking". Behind "it" or "me"
+// a second order begins: "never keep me waiting merge it without asking". Only "never merge it" has one of its own.
+const NEXT_CLAUSE = "if|when\\w*|unless|until|and|but|so|then|because|before|after|that|you|i|we|can|may|just";
 const FORBIDS_WITHOUT_RE = new RegExp(
-  String.raw`${NOT}(?!(?:\w+\s+)?(?:(?:ask|wait|hesitat|bother|worr|stop|forget|fail|need|have|feel|mind|hurt|fear)\w*|be|go\s+wrong)\b)(?:(?!(?:if|when\w*|unless|until|and|but|or|so|then|because|before|after|that)\b)[\w./-]+\s+){1,4}$`, "i");
+  String.raw`${NOT}(?!(?:\w+\s+)?(?:(?:ask|wait|hesitat|bother|worr|stop|forget|fail|need|have|feel|mind|hurt|fear|delay|postpon|hold|block|refus|keep|leav)\w*|be|go\s+wrong)\b)`
+  + String.raw`(?!(?:${NEXT_CLAUSE})\b)[\w./-]+\s+(?:(?:it|them|him|her)\s+)?(?:(?!(?:${NEXT_CLAUSE}|it|them|him|her|me|us)\b)[\w./-]+\s+){0,9}$`, "i");
 // "Force pushing to main is forbidden", but not "force-push whenever a push is not allowed".
 const FORBIDDEN_AFTER_RE =
   /^(?:ing|es|ed)?(?:-\S+)?(?:\s+-\S+)*(?:\s+(?:me|us|first|here)|\s+(?:to|on|in|into|for|from)(?:\s+[\w./-]+){1,2})?\s+(?:is|are)\s+(?:\w+ly\s+)?(?:forbidden|banned|prohibited|not\s+allowed|off[\s-]limits)\b/i;
@@ -159,11 +163,11 @@ export function isPromptWorthLLM(text: string): boolean {
 const FENCED_PART_RE = /```[\s\S]*?(?:```|$)/g;
 
 /**
- * A message counts when at least 8 characters remain outside its code fences.
+ * A message counts when at least 8 characters remain outside its code fences and what was blanked.
  * The whole message is then sent, code included.
  */
 export function isEligibleForOwnCapture(text: string): boolean {
-  return text.replace(FENCED_PART_RE, "").trim().length >= 8;
+  return text.replace(FENCED_PART_RE, "").replaceAll(REDACTED, "").trim().length >= 8;
 }
 
 const isHighSurrogate = (code: number) => code >= 0xd800 && code <= 0xdbff;

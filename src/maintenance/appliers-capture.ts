@@ -15,16 +15,18 @@ import {
 import { recordAuditWithSnapshot } from "../audit/trail.js";
 import { applySupersession } from "../contradictions/supersession.js";
 import { recordContradiction } from "../contradictions/detector.js";
-import { mergeConflict } from "../capture/merge-guard.js";
-import type { CaptureContext, EvidenceEntry, MaintenanceTask, MemoryType } from "../types.js";
+import { closestStatement, mayRepeat } from "../capture/merge-guard.js";
+import { normalizeDedupeText } from "../models/dedupe.js";
+import type { CaptureContext, EvidenceEntry, MaintenanceTask, MemoryItem, MemoryType } from "../types.js";
 import type { RecentToolCall } from "../agents/types.js";
 import { isHighRiskRule } from "../capture/correction.js";
-import { isEphemeralTaskConstraint, isNonUserCaptureContext } from "../capture/context.js";
+import { isEphemeralTaskConstraint, isMachinePrompt } from "../capture/context.js";
 import { isFixedReplyInstruction } from "../capture/fixed-reply.js";
 import { decideCaptureScope } from "../capture/scope.js";
 import { isUmpSourceRecord } from "../capture/provenance.js";
 import { getRepoQualityProfile, seedCandidateConfidence } from "../repo/quality.js";
-import type { ExtractedRule, ExtractRulesFromPromptResult } from "./tasks.js";
+import { withoutSecret } from "../security/redaction.js";
+import type { ExtractRulesFromPromptResult } from "./tasks.js";
 import type { ApplyOutcome } from "./appliers-types.js";
 
 // LLM-primary capture applier. The LLM extracted zero or more rules from the
@@ -62,7 +64,7 @@ export function applyExtractRulesFromPrompt(
   const repo = payload.repo ?? null;
   const profile = getRepoQualityProfile(db, repo ?? undefined);
 
-  if (!result.rules || result.rules.length === 0 || isNonUserCaptureContext(payload.raw_prompt ?? "")) {
+  if (!result.rules || result.rules.length === 0 || isMachinePrompt(payload.raw_prompt ?? "")) {
     return { audit_entry_id: null, target_id: task.id, changed_fields: [], memory_ids: [] };
   }
 
@@ -89,7 +91,11 @@ export function applyExtractRulesFromPrompt(
   const createdIds: string[] = [];
   const reinforcedIds: string[] = [];
   const sessionId = payload.session_id ?? "unknown";
-  for (const rule of result.rules) {
+  for (const found of result.rules) {
+    // Recall keeps no password, and a sentence that is about nothing else helps nobody without it.
+    const text = withoutSecret(found.text);
+    if (text === null) continue;
+    const rule = { ...found, text };
     // Session-only instructions already govern the live turn. Trust the LLM's
     // language-independent durability judgment when present; use the narrow
     // English heuristic only for legacy responses that predate that field.
@@ -114,7 +120,7 @@ export function applyExtractRulesFromPrompt(
       ...(byAgent || payload.reported_by_agent ? { reported_by_agent: true } : {}),
     };
 
-    const note = rule.affects ?? payload.affects ?? null;
+    const note = withoutSecret(rule.affects ?? payload.affects ?? "") || null;
     const decision = decideCaptureScope(knownRepos, repo, rule.text, rule.scope, rule.path_scope ?? null);
     const ruleRepo = decision.repo;
     const ruleProfile = ruleRepo === repo ? profile : getRepoQualityProfile(db, ruleRepo ?? undefined);
@@ -125,10 +131,11 @@ export function applyExtractRulesFromPrompt(
         ? { scope_unresolved: true, scope_reason: decision.scope_unresolved }
         : {}),
     };
-    const duplicate = findSimilar(db, ruleRepo, rule);
+    const isRisky = rule.is_destructive_risky || isHighRiskRule(rule.text);
+    const memoryType = (rule.type as MemoryType) ?? "rule";
     // Similar is not the same: a rule that contradicts its match is a new
     // memory, and the contradiction is flagged rather than reinforced.
-    const conflict = duplicate ? mergeConflict(duplicate, rule.text) : null;
+    const { memory: duplicate, conflict } = closestStatement(findSimilar(db, decision, { ...rule, type: memoryType }, isRisky), { ...decision, text: rule.text }) ?? {};
     if (duplicate && !conflict) {
       const before = getMemory(db, duplicate.id);
       if (note && !before?.note) setMemoryNote(db, duplicate.id, note);
@@ -180,7 +187,6 @@ export function applyExtractRulesFromPrompt(
       continue;
     }
 
-    const memoryType = (rule.type as MemoryType) ?? "rule";
     const id = createMemory(db, {
       type: memoryType,
       text: rule.text,
@@ -213,7 +219,7 @@ export function applyExtractRulesFromPrompt(
     // High-risk rules never auto-promote, even if LLM gives high confidence.
     // All first captures remain candidates; this branch documents the stricter
     // explicit-confirm requirement for high-risk rules.
-    if (rule.is_destructive_risky || isHighRiskRule(rule.text)) {
+    if (isRisky) {
       // No-op; candidate stays candidate until explicit confirm.
     }
   }
@@ -247,33 +253,30 @@ function isRicherCaptureContext(
   return captureContextDetail(next) >= captureContextDetail(current);
 }
 
-// Returns the existing memory this rule duplicates, so the caller can record
+// Returns the existing memories this rule may duplicate, so the caller can record
 // the repeat as evidence instead of dropping it.
 function findSimilar(
   db: RecallDb,
-  repo: string | null,
-  rule: ExtractedRule,
-): ReturnType<typeof getMemory> | undefined {
+  { repo, path_scope }: Pick<MemoryItem, "repo" | "path_scope">,
+  { text, type }: Pick<MemoryItem, "text" | "type">,
+  isRisky: boolean,
+): MemoryItem[] {
   // No-repo (global-scope) rules dedup against the other no-repo memories.
   // Bailing out here let every paraphrase of a global rule pile up as a new
   // candidate the user had to reject again.
-  const ruleIsHighRisk = rule.is_destructive_risky || isHighRiskRule(rule.text);
-  const candidates = queryMemories(db, {
-    repo: repo ?? undefined,
-    ...(ruleIsHighRisk ? {} : { type: rule.type as MemoryType }),
-  })
+  const candidates = queryMemories(db, { repo: repo ?? undefined })
     .filter((memory) => (repo ? true : memory.repo == null))
-    .filter((memory) => memory.status !== "rejected")
+    .filter((memory) => memory.status !== "rejected" && mayRepeat(memory, { type, path_scope }))
     // Never reinforce a UMP source record from a capture: the overwrite would
     // drop its stored protocol record.
     .filter((memory) => !isUmpSourceRecord(memory));
-  const normalized = rule.text.toLowerCase().trim();
-  return candidates.find((memory) => {
-    if (memory.text.toLowerCase().trim() === normalized) return true;
-    if (ruleIsHighRisk && isHighRiskRule(memory.text)) {
-      return containmentOverlap(memory.text, rule.text) >= 0.65;
+  const normalized = normalizeDedupeText(text);
+  return candidates.filter((memory) => {
+    if (normalizeDedupeText(memory.text) === normalized) return true;
+    if (isRisky && isHighRiskRule(memory.text)) {
+      return containmentOverlap(memory.text, text) >= 0.65;
     }
-    return jaccard(memory.text, rule.text) >= 0.85;
+    return jaccard(memory.text, text) >= 0.85;
   });
 }
 

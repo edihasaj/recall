@@ -5,6 +5,7 @@ import { computeHealthScore, computeAllHealthScores, formatHealthReport } from "
 import { detectContradictions, autoResolveContradictions } from "../../contradictions/detector.js";
 import { pruneMemories, formatPruneReport } from "../../pruning/pruner.js";
 import { getAuditTrail, getRecentAudit, formatAuditTrail, rollbackMemory } from "../../audit/trail.js";
+import { redactSensitiveText } from "../../security/redaction.js";
 import type { ToolContext } from "./context.js";
 
 export function registerGovernanceTools({ db, tool }: ToolContext): void {
@@ -57,7 +58,7 @@ export function registerGovernanceTools({ db, tool }: ToolContext): void {
         return { content: [{ type: "text" as const, text: "No contradictions detected." }] };
       }
       const lines = found.map(
-        (c) => `[${c.severity}] ${c.contradiction_type}: ${c.description} (${c.id.slice(0, 8)})`,
+        (c) => `[${c.severity}] ${c.contradiction_type}: ${redactSensitiveText(c.description)} (${c.id.slice(0, 8)})`,
       );
       return { content: [{ type: "text" as const, text: lines.join("\n") }] };
     },

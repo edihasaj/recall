@@ -12,6 +12,7 @@ import {
   abandonOverAttemptTasks,
   applyBacklogCaps,
   enqueueMaintenanceTasks,
+  getTask,
   hasActiveTaskForTarget,
   insertTaskIdempotent,
   listTasks,
@@ -269,6 +270,16 @@ describe("tier-2 maintenance tasks — phase 1", () => {
     expect(byId.get(deadTargetTask)?.status).toBe("abandoned");
     expect(byId.get(deadTargetTask)?.failure_reason).toContain("target_memory_rejected");
     expect(byId.get(liveTask)?.status).toBe("pending");
+  });
+
+  it("hands a question over to the own model only", () => {
+    const db = freshDb();
+    const ask = (target: string, queued_for?: "own") => insertTaskIdempotent(db, {
+      kind: "extract_rules_from_prompt", target, payload: { raw_prompt: "Which printer should we buy? Our office is in Bergen.", ...(queued_for ? { queued_for } : {}) },
+    })!;
+    const [older, own] = [ask("from an older version"), ask("for the own model", "own")];
+    expect(abandonInvalidOpenTasks(db)).toBe(1);
+    expect([older, own].map((id) => getTask(db, id)!.status)).toEqual(["abandoned", "pending"]);
   });
 
   it("applyBacklogCaps drops lowest-priority pending over per-kind cap", () => {

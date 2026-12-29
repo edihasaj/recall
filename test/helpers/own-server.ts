@@ -22,7 +22,11 @@ export type StubAnswer = { status: number; json: unknown };
 
 export interface OwnStub {
   url: string;
+  /** Every question but the one about secrets, which comes first for some messages. */
   requests: StubRequest[];
+  aboutSecrets: StubRequest[];
+  /** What it answers to the question about secrets. */
+  named: unknown;
   respond: (answer: (req: StubRequest) => StubAnswer) => void;
   close: () => Promise<void>;
 }
@@ -35,13 +39,18 @@ const OK_EMPTY_RULES: StubAnswer = {
 export async function startOwnStub(): Promise<OwnStub> {
   let answer: (req: StubRequest) => StubAnswer = () => OK_EMPTY_RULES;
   const requests: StubRequest[] = [];
+  const aboutSecrets: StubRequest[] = [];
+  const stub = { requests, aboutSecrets, named: { secrets: [] } as unknown };
   const server: Server = createServer((req, res) => {
     let raw = "";
     req.on("data", (chunk) => { raw += chunk; });
     req.on("end", () => {
       const request = { url: req.url ?? "", body: raw ? JSON.parse(raw) as Record<string, unknown> : {} };
-      requests.push(request);
-      const { status, json } = answer(request);
+      const isAboutSecrets = raw.includes("You guard a notebook.");
+      (isAboutSecrets ? aboutSecrets : requests).push(request);
+      const { status, json } = isAboutSecrets
+        ? { status: 200, json: { choices: [{ message: { content: JSON.stringify(stub.named) } }] } }
+        : answer(request);
       res.writeHead(status, { "Content-Type": "application/json" });
       res.end(JSON.stringify(json));
     });
@@ -49,12 +58,11 @@ export async function startOwnStub(): Promise<OwnStub> {
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const address = server.address();
   if (!address || typeof address === "string") throw new Error("no port");
-  return {
+  return Object.assign(stub, {
     url: `http://127.0.0.1:${address.port}/v1`,
-    requests,
-    respond: (next) => { answer = next; },
+    respond: (next: typeof answer) => { answer = next; },
     close: () => new Promise<void>((resolve) => server.close(() => resolve())),
-  };
+  });
 }
 
 export function freshOwnStore(): RecallDb {

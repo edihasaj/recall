@@ -1,6 +1,6 @@
 import type { EvidenceEntry, MemoryItem } from "../types.js";
 import { isFixedReplyInstruction } from "./fixed-reply.js";
-import { agentAuthoredEnvelope, handoffUserMessages, hasAgentTransportEnvelope } from "./agent-authored.js";
+import { agentAuthoredEnvelope, carriesUserMessage, handoffUserMessages, hasAgentTransportEnvelope } from "./agent-authored.js";
 
 // These are transport envelopes, not natural-language intent heuristics.
 // A generated message arriving on a user-prompt hook is still generated.
@@ -27,15 +27,15 @@ export function containsGeneratedHistory(text: string): boolean {
  *
  * - Only transport envelopes count. A prompt that merely reads like a
  *   delegation brief does not.
- * - Before handoffs were parsed, the whole handoff was stored as evidence and
- *   the rule may have come from its final user message. A handoff counts only
+ * - Before handoffs and notes were parsed, the whole text was stored as evidence
+ *   and the rule may have come from its final user message. Such a text counts only
  *   when no user message survived (for example it was truncated first), or
  *   when its single user message is itself generated or agent-written. Several
  *   separators are ambiguous and keep the memory.
  */
 export function isAgentAuthoredEvidenceContext(context: string): boolean {
   if (!hasAgentTransportEnvelope(context)) return false;
-  if (agentAuthoredEnvelope(context) !== "t3_context_handoff") return true;
+  if (!carriesUserMessage(agentAuthoredEnvelope(context))) return true;
   const userMessages = handoffUserMessages(context);
   if (userMessages.length === 0) return true;
   if (userMessages.length > 1) return false;

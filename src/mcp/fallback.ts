@@ -1,5 +1,7 @@
 import type { RecallDb } from "../db/client.js";
 import { processCorrection } from "../capture/correction.js";
+import type { CaptureReason } from "../capture/outcome.js";
+import { withoutSecret } from "../security/redaction.js";
 import { recordFeedback, getMemory, setMemoryNote } from "../models/memory.js";
 import { createActivityEvent } from "../models/activity.js";
 import { endSessionLifecycle } from "../session/lifecycle.js";
@@ -27,6 +29,8 @@ export interface CaptureCorrectionResult {
   pendingTaskId?: string;
   /** Captures skipped because they resembled a human-rejected memory. */
   blockedByRejectedExemplar?: number;
+  /** Why the capture ended the way it did. */
+  reason_code: CaptureReason;
 }
 
 export interface SignalOutcomeInput {
@@ -61,9 +65,10 @@ export interface SessionEndResult {
  * note in its task instead, and the extraction applies it.
  */
 function attachNote(db: RecallDb, ids: readonly string[], affects: string | undefined) {
-  if (!affects?.trim()) return;
+  const note = withoutSecret(affects ?? "");
+  if (!note?.trim()) return;
   for (const id of ids) {
-    if (!getMemory(db, id)?.note) setMemoryNote(db, id, affects);
+    if (!getMemory(db, id)?.note) setMemoryNote(db, id, note);
   }
 }
 
@@ -113,6 +118,7 @@ export async function captureCorrectionFallback(
     session_id: sessionId,
     pendingTaskId,
     blockedByRejectedExemplar,
+    reason_code,
   };
 }
 

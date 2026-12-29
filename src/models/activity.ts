@@ -9,7 +9,7 @@ import type {
   ActivityEventType,
   ActivitySource,
 } from "../types.js";
-import { redactSensitiveValue } from "../security/redaction.js";
+import { toKeep } from "../security/named-secrets.js";
 
 type ActivityRow = typeof activityEvents.$inferSelect;
 
@@ -30,8 +30,8 @@ export function createActivityEvent(
 ): string {
   const safeInput = {
     ...input,
-    request: redactSensitiveValue(input.request ?? {}),
-    result: redactSensitiveValue(input.result ?? {}),
+    request: toKeep(input.session_id, input.request ?? {}),
+    result: toKeep(input.session_id, input.result ?? {}),
   };
   const dedupeKey = activityEventDedupeKey(safeInput);
 

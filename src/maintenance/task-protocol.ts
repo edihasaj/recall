@@ -41,6 +41,8 @@ const SummarizeHistoryResult = z.object({
 
 const MergeDuplicatesResult = z.object({
   winner_id: z.string().uuid(),
+  /** Those that say the same as the winner. The others are kept. */
+  same_ids: z.array(z.string().uuid()),
   winner_text: z.string().min(1).max(4000).nullable().optional(),
   winner_scope: MemoryScope.nullable().optional(),
   winner_path_scope: z.string().max(512).nullable().optional(),
@@ -260,7 +262,7 @@ export function submitTask(
     return {
       status: "rejected",
       task_id: taskId,
-      reason: `validation-failed: ${parsed.error.issues[0]?.message ?? "shape mismatch"}`,
+      reason: `validation-failed: ${parsed.error.issues.map(({ path, message }) => `${path.join(".")}: ${message}`)[0] ?? "shape mismatch"}`,
       attempts,
       abandoned,
     };
