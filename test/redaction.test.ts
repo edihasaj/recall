@@ -156,6 +156,8 @@ describe("withoutSecret", () => {
     ["Set DATABASE_PASSWORD=Sommer2024 before the tests.", "Set DATABASE_PASSWORD=[REDACTED] before the tests."],
   ])("keeps how to call something: %j", (text, kept) => expect(withoutSecret(text)).toBe(kept));
 
+  it("does not take a sentence for a setting", () => expect(withoutSecret("My PIN = 4711. Use pnpm.")).toBe("Use pnpm."));
+
   it("does not take a hyphen in a word for a switch", () => expect(withoutSecret("The check-in [REDACTED] is for guests")).toBeNull());
 
   it("keeps an address without the password in it, and everything harmless", () => {

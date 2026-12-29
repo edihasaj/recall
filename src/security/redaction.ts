@@ -148,7 +148,7 @@ export function redactTypedMessage(text: string): string {
 /** "app:[REDACTED]@db", "--token [REDACTED]", "-u admin:[REDACTED]", "Bearer [REDACTED]", "API_KEY=[REDACTED]" */
 const IN_A_CALL = new RegExp([
   String.raw`:\[REDACTED\]@`, String.raw`(?:^|[\s"'\x60(])--?[A-Za-z][\w-]*(?:\s+|=)?["']?(?:[^\s:"']{1,64}:)?\[REDACTED\]`,
-  String.raw`\b(?:Bearer|Authorization\s*:\s*\w+)\s+\[REDACTED\]`, String.raw`\bapi-key\s*:\s*\[REDACTED\]`, String.raw`\b[A-Z][A-Z0-9_]*\s*=\s*["']?\[REDACTED\]`,
+  String.raw`\b(?:Bearer|Authorization\s*:\s*\w+)\s+\[REDACTED\]`, String.raw`\bapi-key\s*:\s*\[REDACTED\]`, String.raw`\b[A-Z][A-Z0-9_]*=["']?\[REDACTED\]`,
 ].join("|"), "g");
 
 /**
