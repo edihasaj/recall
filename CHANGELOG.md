@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.2.0
+## 2.2.0 - 2026-12-29
 
 After the update run `recall setup` again: a long list comes from several hooks, and `recall doctor`
 says when one of them is missing.
