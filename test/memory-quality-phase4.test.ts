@@ -3,7 +3,7 @@ import { mkdtempSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { initStandaloneDb } from "../src/db/client.js";
-import { confirmMemory, createMemory, getMemory, promoteMemory, recordFeedback } from "../src/models/memory.js";
+import { confirmMemory, createMemory, demoteMemory, getMemory, promoteMemory, recordFeedback } from "../src/models/memory.js";
 import { processCorrection } from "../src/capture/correction.js";
 import { promoteRepetitionCandidates } from "../src/maintenance/lifecycle.js";
 import { planPromoteRepeats } from "../src/maintenance/cleanup.js";
@@ -78,8 +78,12 @@ describe("memory quality phase 4 promotion-on-repetition", () => {
     expect(getMemory(db, id)!.status).toBe("candidate");
     expect(confirmMemory(db, id)).toBe(true);
     expect(getMemory(db, id)!.status).toBe("active");
-    // From here on it may get surer like any other.
+    // He said yes to exactly this one, so from here on it gets surer like any other, also when it was weaker for a while.
     expect(promoteMemory(db, id, "passive_gain")).toBe(true);
+    demoteMemory(db, id, "a test failed");
+    demoteMemory(db, id, "a test failed");
+    expect(getMemory(db, id)!.status).toBe("candidate");
+    expect(promoteMemory(db, id, "repeat_correction")).toBe(true);
   });
 
   it("does not promote a new candidate from sibling feedback", () => {

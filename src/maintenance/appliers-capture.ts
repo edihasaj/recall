@@ -1,11 +1,13 @@
 import type { RecallDb } from "../db/client.js";
 import {
   appendEvidence,
+  countDistinctCorrectionSessions,
   createMemory,
   setMemoryNote,
   getMemory,
   incrementMemoryRepetition,
   listRepos,
+  promoteMemory,
   queryMemories,
   restoreAutoInject,
   updateMemoryCaptureContext,
@@ -24,7 +26,6 @@ import { decideCaptureScope } from "../capture/scope.js";
 import { isUmpSourceRecord } from "../capture/provenance.js";
 import { getRepoQualityProfile, seedCandidateConfidence } from "../repo/quality.js";
 import { withoutSecret } from "../security/redaction.js";
-import { confirmWhenSaidAgain } from "../capture/said-again.js";
 import type { ExtractRulesFromPromptResult } from "./tasks.js";
 import type { ApplyOutcome } from "./appliers-types.js";
 
@@ -161,14 +162,23 @@ export function applyExtractRulesFromPrompt(
         incrementMemoryRepetition(db, duplicate.id);
       }
 
-      if (!rule.is_destructive_risky && confirmWhenSaidAgain(db, duplicate.id, ruleProfile.repeat_sessions_required)) {
+      const updated = getMemory(db, duplicate.id);
+      if (
+        updated &&
+        updated.status !== "active" &&
+        !updated.capture_context?.scope_unresolved &&
+        !rule.is_destructive_risky &&
+        !isHighRiskRule(updated.text) &&
+        countDistinctCorrectionSessions(updated) >= ruleProfile.repeat_sessions_required
+      ) {
+        promoteMemory(db, duplicate.id, "repeat_correction");
         const after = getMemory(db, duplicate.id);
         recordAuditWithSnapshot(
           db,
           duplicate.id,
           "promoted",
           `maintenance:${task.claimed_by ?? "llm"}`,
-          `repetition:${after?.repetition_count}`,
+          `repetition:${after?.repetition_count ?? updated.repetition_count}`,
           before ?? null,
           after ?? null,
         );

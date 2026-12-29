@@ -1,14 +1,12 @@
 import { eq } from "drizzle-orm";
 import type { RecallDb } from "../db/client.js";
 import { memories } from "../db/schema.js";
-import { appendEvidence, getMemory, incrementMemoryRepetition, setMemoryNote } from "../models/memory.js";
-import { asReports, isConfirmedByUser, isUmpSourceRecord, isUserWritten, isUsersOwn, lastSaidAt } from "../capture/provenance.js";
+import { getMemory, setMemoryNote } from "../models/memory.js";
+import { asReports, isConfirmedByUser, isUmpSourceRecord, isUsersOwn, lastSaidAt } from "../capture/provenance.js";
 import { mergeConflict, rewordingConflict } from "../capture/merge-guard.js";
 import { recordAuditWithSnapshot } from "../audit/trail.js";
 import { queueMemoryEmbeddingSync } from "../embeddings/embeddings.js";
-import { confirmWhenSaidAgain } from "../capture/said-again.js";
 import { sessionListGroup } from "../compiler/session-list.js";
-import { getRepoQualityProfile } from "../repo/quality.js";
 import type { MaintenanceTask, MemoryItem } from "../types.js";
 import type {
   RefineCandidateResult,
@@ -238,7 +236,8 @@ export function applyMergeDuplicates(
   const same = [chosen, ...others.flatMap(({ id }) => getMemory(db, id) ?? [])]
     .filter((memory) => memory.status !== "rejected" && !isUmpSourceRecord(memory));
   // The model says which ones are the same. It can be wrong, and then the user has changed his mind. So what he said last
-  // stays: of those on the list of a session, else of his own words. Only among reports the model's choice counts.
+  // stays: of those on the list of a session, else of his own words. Only among reports the model's choice counts. And a
+  // merge confirms nothing: the one that stays says what it said before, once or more than once.
   const winner = saidLast(same.filter((memory) => sessionListGroup(memory) !== null)) ?? saidLast(same.filter(isUsersOwn)) ?? same[0];
   const losers = same.filter((memory) => memory !== winner && givesWayTo(winner!, memory) && !mergeConflict(winner!, memory.text));
   if (!winner || losers.length === 0) return { audit_entry_id: null, target_id: winnerId, changed_fields: [] };
@@ -261,18 +260,19 @@ export function applyMergeDuplicates(
       .where(eq(memories.id, winner.id))
       .run();
     queueMemoryEmbeddingSync(db, winner.id);
-  }
-  takeOver(db, winner, losers, byAgent);
-  // A session in which only an agent reported it is no second time, and neither is what an agent's merge brought.
-  const isConfirmed = isConfirmedByUser(getMemory(db, winner.id)!)
-    && confirmWhenSaidAgain(db, winner.id, getRepoQualityProfile(db, winner.repo ?? undefined).repeat_sessions_required);
 
-  const after = getMemory(db, winner.id) ?? null;
-  const isChanged = JSON.stringify(after) !== JSON.stringify(winner);
-  const auditId = isChanged
-    ? recordAuditWithSnapshot(db, winner.id, isConfirmed ? "promoted" : "edited", actor, `merged_winner:${task.id}`, winner, after)
-    : null;
-  if (isChanged) changed.push(`winner:${winner.id}`);
+    const after = getMemory(db, winner.id);
+    recordAuditWithSnapshot(
+      db,
+      winner.id,
+      "edited",
+      actor,
+      `merged_winner:${task.id}`,
+      winner,
+      after ?? null,
+    );
+    changed.push(`winner:${winner.id}`);
+  }
 
   // Reject losers with supersedes=winner.
   for (const loser of losers) {
@@ -301,7 +301,7 @@ export function applyMergeDuplicates(
   }
 
   return {
-    audit_entry_id: auditId,
+    audit_entry_id: null,
     target_id: winner.id,
     changed_fields: changed,
   };
@@ -311,25 +311,15 @@ const saidLast = (memories: readonly MemoryItem[]): MemoryItem | undefined =>
   memories.reduce<MemoryItem | undefined>((last, next) => (last && lastSaidAt(last) >= lastSaidAt(next) ? last : next), undefined);
 
 /**
- * A report gives way. Of the user's own words only what he said once, and not after the winner, and when it is known
- * for both where they hold, or for none.
+ * A report gives way, and of the user's own words what he said once and not after the winner, when it is known for both
+ * where they hold, or for none. What is active never does for what is not, because it would be missing where only active
+ * ones are given.
  */
 function givesWayTo(winner: MemoryItem, memory: MemoryItem): boolean {
-  if (!holdsFor(memory, winner.path_scope)) return false;
+  if (!holdsFor(memory, winner.path_scope) || (memory.status === "active" && winner.status !== "active")) return false;
   if (!isUsersOwn(memory)) return true;
   return !isConfirmedByUser(memory) && lastSaidAt(memory) <= lastSaidAt(winner)
     && !memory.capture_context?.scope_unresolved === !winner.capture_context?.scope_unresolved;
-}
-
-/** When and where the user said the others is what he said of the winner now. So two sessions count as two, also in other words. */
-function takeOver(db: RecallDb, winner: MemoryItem, losers: readonly MemoryItem[], byAgent: boolean): void {
-  const known = new Set(winner.evidence.flatMap((entry) => entry.type === "session_correction" ? [entry.session] : []));
-  for (const entry of losers.flatMap(({ evidence }) => evidence.filter(isUserWritten))) {
-    appendEvidence(db, winner.id, byAgent ? asReports([entry])[0]! : entry);
-    if (entry.type !== "session_correction" || known.has(entry.session)) continue;
-    known.add(entry.session);
-    incrementMemoryRepetition(db, winner.id);
-  }
 }
 
 /** Store a written note unless the memory gained one meanwhile; never overwrite. */
