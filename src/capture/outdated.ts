@@ -30,7 +30,7 @@ interface Change {
   says: readonly string[];
   over: ReadonlyArray<{
     /** What it calls over, with the thing that it names for it: "The gym no longer has a sauna". */
-    words: ReadonlySet<string>;
+    words: readonly string[];
     /** Whether that is a sentence, and not only the end of one: "…, no longer on Monday". */
     is_sentence: boolean;
   }>;
@@ -39,10 +39,10 @@ interface Change {
 export function changesAmong(memories: readonly MemoryItem[]): Change[] {
   return memories.flatMap((memory) => {
     const clauses = memory.text.split(CLAUSE_END).map((clause) => clause.split(NO_LONGER));
-    const over = clauses.filter((parts) => parts.length > 1).map(([before = "", ...after]) => {
+    const over = clauses.flatMap(([before = "", ...after]) => after.map((end) => {
       const is_sentence = !NOTHING_NEW.test(before);
-      return { words: telling(wordsOf([is_sentence ? before : "", ...after].join(" "))), is_sentence };
-    }).filter(({ words }) => words.size > 0);
+      return { words: wordsOf(is_sentence ? `${before} ${end}` : end).filter(isTelling), is_sentence };
+    })).filter(({ words }) => words.length > 0);
     return over.length > 0
       ? [{ memory, said_at: lastSaidAt(memory), says: clauses.flatMap(([before = ""]) => wordsOf(before)), over }]
       : [];
@@ -56,21 +56,26 @@ export function changesAmong(memories: readonly MemoryItem[]): Change[] {
 export function lastChangeOf(line: MemoryItem, changes: readonly Change[]): MemoryItem | null {
   if (changes.length === 0) return null;
   const words = wordsNow(line.text);
-  const older = telling(words);
+  const older = words.filter(isTelling);
   const said_at = lastSaidAt(line);
   const last = changes.reduce<Change | null>((best, change) => (change.said_at > (best?.said_at ?? said_at)
     && isForSamePlace(change.memory, line) && takesBack(change, words, older) ? change : best), null);
   return last && (lastChangeOf(last.memory, changes) ?? last.memory);
 }
 
-function takesBack({ says, over }: Change, words: readonly string[], older: ReadonlySet<string>): boolean {
-  const gone = over.filter((part) => [...part.words].every((word) => older.has(word)));
+function takesBack({ says, over }: Change, words: readonly string[], older: readonly string[]): boolean {
+  const gone = over.filter((part) => isInOrder(part.words, older));
   if (gone.length === 0) return false;
   // "The gym no longer opens on Monday" is the older line itself, whatever comes after it.
-  if (gone.some((part) => part.is_sentence && part.words.size === older.size)) return true;
-  const still = telling(says);
-  const isOver = (word: string): boolean => !still.has(word) && gone.some((part) => part.words.has(word));
-  return [...older].every((word) => still.has(word) || isOver(word)) && !isLimited(says, words) && isAlike(says, words, isOver);
+  if (gone.some((part) => part.is_sentence && part.words.length === older.length)) return true;
+  const isOver = (word: string): boolean => !says.includes(word) && gone.some((part) => part.words.includes(word));
+  return older.every((word) => says.includes(word) || isOver(word)) && !isLimited(says, words) && isAlike(says, words, isOver);
+}
+
+/** "Pavel no longer reports to Nora" has all words of "Nora reports to Pavel" and is about something else. */
+function isInOrder(part: readonly string[], older: readonly string[]): boolean {
+  let at = 0;
+  return part.every((word) => (at = older.indexOf(word, at) + 1) > 0);
 }
 
 /** "On Friday in summer" says one thing more than "on Monday", and that can be the case in which alone it holds. */
@@ -113,7 +118,7 @@ function wordsNow(text: string): string[] {
   });
 }
 
-const telling = (words: readonly string[]): Set<string> => new Set(words.filter((word) => !PREPOSITIONS.has(word)));
+const isTelling = (word: string): boolean => !PREPOSITIONS.has(word);
 
 /**
  * Words without the ending that changes with the sentence: "opens" and "opened" are one, "import" and "important" two. An

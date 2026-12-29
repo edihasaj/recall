@@ -78,6 +78,8 @@ describe("a later line takes an older one back", () => {
     ["The sale ends on the 20th of May.", "The sale ends on the 3rd of June now, no longer on the 20th of May."],
     [MONDAY, "The gym no longer opens on Monday, it opens on Friday in summer."],
     ["Deliver on Tuesday and Friday.", "Deliver on Tuesday now, no longer on Friday."],
+    [MONDAY, "The gym will open on Friday now, no longer on Monday."],
+    ["The gym has a sauna.", "The gym no longer opens on Monday and no longer has a sauna."],
     ["Mira packs the orders on Monday.", "Tom packs the orders on Friday now, no longer Mira and no longer on Monday."],
   ])("%s -> %s", (older, newer) => expect(instead(older, newer)).toBe(true));
 
@@ -92,6 +94,7 @@ describe("a later line takes an older one back", () => {
     ["only a part of the year is over", MONDAY, "The gym no longer opens on Monday in summer."],
     ["only the word 'only' is over", MONDAY, "The gym no longer opens only on Monday."],
     ["only some branches are meant", "Ask before deleting branches.", "Agents no longer need to ask before deleting merged branches."],
+    ["somebody with a name like that is over", "Ask Alexander for the keys.", "Ask Nora for the keys now, no longer Alexandra."],
     ["another word begins the same", "Import orders every night.", "Important: orders no longer ship every night."],
     ["another path is over", "The guides are in docs/pages.", "The guides are in docs/new now, no longer in docs/page."],
     ["it is over for another thing", FRIDAY, "The pool no longer opens on Friday; the gym does."],
@@ -107,6 +110,8 @@ describe("a later line takes an older one back", () => {
     ["that word stands last", "Mira packs the orders.", "Tom packs the orders abroad now, no longer Mira."],
     ["that word is also the new value", "Answer customers in English.", "Answer German customers in German now, no longer in English."],
     ["it is said in another order", "Mira packs the orders.", "Urgent orders are packed by Tom now, no longer Mira."],
+    ["it is the other way round", "Nora reports to Pavel.", "Pavel no longer reports to Nora."],
+    ["it is the other way round without a name before it", "Merge main into develop.", "No longer merge develop into main."],
     ["it names what is over without the thing", "Use tabs.", "Go code has spaces in it now, no longer use tabs."],
   ])("but not when %s", (_, older, newer) => expect(instead(older, newer)).toBe(false));
 
@@ -278,6 +283,7 @@ describe("a new line that only repeats the older one", () => {
     [MONDAY, FRIDAY],
     ["Ada does the shop and Ben the app.", "Ben does the shop and Ada the app, no longer the other way round."],
     ["The gym has a sauna.", "The gym no longer has a sauna."],
+    ["The server uses HTTP.", "The server uses HTTPS now, no longer HTTP."],
   ])("but not %s -> %s", (older, newer) => expect(saysTheSame(older, newer)).toBe(false));
 });
 
