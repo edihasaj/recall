@@ -12,7 +12,7 @@ import {
   recordCompletionUseValueEventsSemantic,
 } from "../models/memory-value.js";
 import { isShellTool, learnFromToolOutcome } from "../feedback/tool-outcomes.js";
-import { redactSensitiveText } from "../security/redaction.js";
+import { redactSensitiveText, redactTypedMessage } from "../security/redaction.js";
 import {
   MAX_ASSISTANT_COMPLETION_LENGTH,
   MAX_PREV_ASSISTANT_LENGTH,
@@ -59,11 +59,11 @@ export async function handlePromptHook(
       repo: input.repo ?? null,
       repo_path: input.repo_path ?? null,
       path: input.path ?? null,
-      text: truncateText(redactSensitiveText(input.text), MAX_PROMPT_TEXT_LENGTH),
+      text: truncateText(redactTypedMessage(input.text), MAX_PROMPT_TEXT_LENGTH),
     },
   }, async () => {
     const rawText = requireNonEmpty(input.text, "text");
-    const redacted = redactSensitiveText(rawText);
+    const redacted = redactTypedMessage(rawText);
     const text = truncateText(redacted, MAX_PROMPT_TEXT_LENGTH);
     const sessionId = input.session_id?.trim() || "hook";
     const repo = resolveRepo(input.repo, input.repo_path);
@@ -80,7 +80,7 @@ export async function handlePromptHook(
     // What T3 puts in front of a message is not the user's. The message behind it is.
     const hasPreface = carriesUserMessage(envelope);
     const portion = hasPreface ? userAuthoredPortion(rawText) : null;
-    const wholeMessage = hasPreface ? portion && redactSensitiveText(portion) : redacted;
+    const wholeMessage = hasPreface ? portion && redactTypedMessage(portion) : redacted;
     const captureText = wholeMessage && truncateText(wholeMessage, MAX_PROMPT_TEXT_LENGTH);
     // Classify unconditionally, then select. The classifiers are plain text
     // predicates, so there is nothing to guard behind the null check.

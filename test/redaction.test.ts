@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { renderPack } from "../src/compiler/context-render.js";
-import { redactSensitiveText, withoutSecret } from "../src/security/redaction.js";
+import { redactSensitiveText, redactTypedMessage, withoutSecret } from "../src/security/redaction.js";
 import type { MemoryItem } from "../src/types.js";
 
 function linesOf(name: string): string[] {
@@ -91,6 +91,21 @@ describe("redactSensitiveText", () => {
     const started = performance.now();
     redactSensitiveText(chunk.repeat(Math.ceil(50_000 / chunk.length)));
     expect(performance.now() - started).toBeLessThan(3_000);
+  });
+});
+
+describe("redactTypedMessage", () => {
+  it.each(["Tr0ub4dor-Q8x", " sess-41de-88aa-20bc-7f3e\n", "xK9#mQ2vL!", "$&aB3$'x9Q"])("takes %j for a key that an agent asked for", (message) => {
+    expect(redactTypedMessage(message)).toBe(message.replace(message.trim(), () => "[REDACTED]"));
+  });
+
+  it.each(["continue", "phase2", "v2.1.0", "README.md", "8f14e45fceea167a5a36dedd4bea2543c1d2e3f4", "/Users/mira/notes-2027", "https://acme.test/a1b2c3"])("but not %j", (message) => {
+    expect(redactTypedMessage(message)).toBe(message);
+  });
+
+  it("does the same as elsewhere for a sentence, and elsewhere an id stays an id", () => {
+    expect(redactTypedMessage("the wifi pass is sommer24")).toBe("the wifi pass is [REDACTED]");
+    for (const id of ["source_5a8f5f1c2d3e4b5a", "toolu_01Hff4xo3n2vTnTXhD", "sess-41de-88aa-20bc-7f3e"]) expect(redactSensitiveText(id)).toBe(id);
   });
 });
 

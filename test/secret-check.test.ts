@@ -114,6 +114,11 @@ describe("a secret that only the sentence gives away", () => {
     expect(tablesWith("I opened the ipad with [REDACTED].")).toEqual(["activity_events", "memory_maintenance_tasks"]);
   });
 
+  it("needs no model when the message is the key alone", async () => {
+    await type("Tr0ub4dor-Q8x9");
+    expect(tablesWith("Tr0ub4dor")).toEqual([]);
+  });
+
   it("stays in the messages of other sessions, which have their own question", async () => {
     server.named = { secrets: ["140592"] };
     await type("order 140592 is late", "s2");

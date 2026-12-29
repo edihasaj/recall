@@ -343,9 +343,6 @@ function besideEmails(reader: SecretReader): Span[] {
 
 function passwordLikeWords(reader: SecretReader): Span[] {
   const { text } = reader;
-  // A message that is one odd word and nothing else.
-  const alone = text.length <= 80 ? text.trim() : "";
-  if (alone && !/\s/.test(alone) && isScrambled(alone)) return [{ start: text.indexOf(alone), end: text.indexOf(alone) + alone.length }];
   if (!/[\p{L}\p{N}][!^][\p{L}\p{N}]/u.test(text)) return [];
   const words = [...text.matchAll(/\S+/g)].map(({ index }) => reader.word(index));
   return words.filter((word): word is Word => word !== null && isPasswordLike(word.text));

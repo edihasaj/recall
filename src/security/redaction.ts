@@ -1,5 +1,6 @@
 import { defineOwn } from "./object.js";
 import { redactSecretPhrases } from "./secret-phrases.js";
+import { isScrambled } from "./secret-values.js";
 
 export const REDACTED = "[REDACTED]";
 
@@ -107,6 +108,12 @@ export function redactSensitiveText(text: string): string {
   let current = redactUrlPasswords(redactPrivateKeys(text));
   for (const [pattern, replacement] of SECRET_PATTERNS) current = current.replace(pattern, replacement);
   return redactSecretPhrases(redactCommandPasswords(redactKnownKeys(current)));
+}
+
+/** A whole message, as somebody typed it. One odd word and nothing else is the key that an agent has asked for. */
+export function redactTypedMessage(text: string): string {
+  const word = text.trim();
+  return word.length <= 200 && isScrambled(word) ? text.replace(word, () => REDACTED) : redactSensitiveText(text);
 }
 
 /**
