@@ -1,6 +1,6 @@
 {
   "name": "@edihasaj/recall",
-  "version": "2.1.0",
+  "version": "2.2.1",
   "description": "Cross-tool coding memory and instruction compiler",
   "license": "MIT",
   "homepage": "https://recallmemory.dev/",
@@ -65,7 +65,7 @@
   "overrides": {
     "@hono/node-server": "2.1.6",
     "@protobufjs/utf8": "1.1.2",
-    "adm-zip": "0.6.1",
+    "adm-zip": "0.6.3",
     "body-parser": "2.4.0",
     "esbuild": "0.28.1",
     "fast-uri": "3.1.9",
@@ -86,7 +86,7 @@
     "overrides": {
       "@hono/node-server": "2.1.6",
       "@protobufjs/utf8": "1.1.2",
-      "adm-zip": "0.6.1",
+      "adm-zip": "0.6.3",
       "body-parser": "2.4.0",
       "esbuild": "0.28.1",
       "fast-uri": "3.1.9",

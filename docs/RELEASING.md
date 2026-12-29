@@ -69,7 +69,12 @@ npm test
 npm run build
 node dist/cli.js reliability --canary
 node dist/cli.js reliability --canary --real-embeddings
+node scripts/check-release-package.mjs "$(npm pack --ignore-scripts --silent)"
 ```
+
+   The last line is the package check of the release job. Run it on the day of the release and before the
+   tag: a dependency that published a new version since the lock was written stops the job, and a tag that
+   is already public is not moved.
 
 4. Promote the reviewed release commit to `production` and create its matching version tag. Only enable and dispatch the paused workflows after an explicit release request.
 
