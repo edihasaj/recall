@@ -1,5 +1,6 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { tmpdir } from "node:os";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { evaluateCase, parseArgs, runEvaluation, type Options } from "../benchmark/longmemeval-qa.js";
 import { CATEGORY_UNION_SENTENCE, PREMISE_POLICIES, premiseCheckPrompt } from "../benchmark/longmemeval-premise-check.js";
@@ -25,7 +26,7 @@ const evalOptions = {
 };
 
 function files() {
-  const dir = makeTemp("/tmp/recall-lme-premise-policy-");
+  const dir = makeTemp(join(tmpdir(), "recall-lme-premise-policy-"));
   const input = join(dir, "input.json"), rankings = join(dir, "rankings.json");
   writeFileSync(input, JSON.stringify({ provenance: {}, cases: [item] }));
   writeFileSync(rankings, JSON.stringify({ status: "complete", results: [{ question_id: item.question_id, retrieved_session_ids: ids, retrieved_session_occurrences: occurrences }] }));
@@ -129,7 +130,7 @@ describe("premise policy", () => {
   });
 
   it("sends unchanged native request settings for answer, premise and judge", async () => {
-    const keyFile = join(makeTemp("/tmp/recall-lme-premise-key-"), "key");
+    const keyFile = join(makeTemp(join(tmpdir(), "recall-lme-premise-key-")), "key");
     writeFileSync(keyFile, "test-token\n");
     vi.stubEnv("DGX_BASE_URL", "http://127.0.0.1:9/v1");
     vi.stubEnv("DGX_KEY_FILE", keyFile);

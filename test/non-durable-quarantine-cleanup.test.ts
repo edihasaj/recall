@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
+import { tmpdir } from "node:os";
 import { eq } from "drizzle-orm";
 import { initStandaloneDb, type RecallDb } from "../src/db/client.js";
 import { auditTrail, maintenanceCleanupLog, memories } from "../src/db/schema.js";
@@ -31,7 +32,7 @@ const openDbs: RecallDb[] = [];
 const temporaryDirs: string[] = [];
 
 function freshDb(): RecallDb {
-  const directory = mkdtempSync("/tmp/recall-quarantine-test-");
+  const directory = mkdtempSync(join(tmpdir(), "recall-quarantine-test-"));
   temporaryDirs.push(directory);
   const db = initStandaloneDb(join(directory, "recall.db"));
   openDbs.push(db);
