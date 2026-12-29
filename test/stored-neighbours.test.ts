@@ -45,6 +45,14 @@ describe("stored neighbours", () => {
     expect(found.get(far)).toEqual([]);
   });
 
+  it("goes by the direction, not by the length", async () => {
+    const db = freshDb();
+    const [long, aside, short] = [say(db, "Use pnpm for installs", [10, 0, 0]), say(db, "Use yarn for installs", [0.7, 0.7, 0]), say(db, "Install packages with pnpm", [0.1, 0.01, 0])];
+    const found = await findStoredNeighbours([long, aside, short], loadStoredVectors(db, db.select().from(memories).all(), config), 0.9);
+    expect(found.get(long)!.map(({ id }) => id)).toEqual([short]);
+    expect(found.get(aside)).toEqual([]);
+  });
+
   it("leaves out stale vectors and entries without one", () => {
     const db = freshDb();
     const fresh = say(db, "Use pnpm for installs", [1, 0, 0]);
