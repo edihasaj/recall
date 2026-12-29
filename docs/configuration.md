@@ -44,7 +44,8 @@ Only your own words do:
 | An agent or another program reported it: over MCP, the memory protocol or the local route `/correct`, or with `recall correct` outside a terminal | Only once you say it in a message or confirm it |
 | It stood in a text of 2,000 characters or more, and [nobody knows](reliability.md#agent-authored-prompts) whether a person typed it | The same |
 | An agent changed your words or where they hold while it worked through Recall's queue, or read your message there because no model is set up | The same |
-| It came from your team, or from another computer of yours | The same |
+| It came from a team sync server (`recall sync`) | The same |
+| It came from another computer through Recall Cloud | Like your own, but mostly under the second heading until you say or confirm it here too. The entry brings along whether a person said it, though not which one: in a workspace with several people, their words stand there as yours |
 | Recall found it in the files of the project, in a review or after a failed command | Only once you confirm it |
 | A command that nobody followed, so that Recall stopped giving it | No |
 | A program wrote it, or it was meant for one task | No |
@@ -57,8 +58,10 @@ renews it. An agent that repeats it does not. An agent's report from before
 this version is known as one when the agent named no session, or when the activity of the
 last weeks still says who sent it. A confirmation counts as yours when an agent passes it
 on with the MCP tool `confirm`, or with `recall confirm`. When an agent or your team
-brings back a rule that you rejected, it is a report. What an agent reported and what Recall found by itself
-still comes with a message that matches it, and in the answer to a query. In the Mac App
+brings back a rule that you rejected, it is a report. What an agent reported still
+comes with a message that matches it, and in the answer to a query, but it is marked there as
+unconfirmed, however often it was reported. So does what Recall found by itself, without that
+mark once it is active. In the Mac App
 Store edition, what you type into the app counts as confirmed. All this tells your words
 from an agent's report. It is no lock: a program that pretends to be you on your own
 computer could change the store as well.

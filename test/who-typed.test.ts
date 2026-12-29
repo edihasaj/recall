@@ -1,18 +1,24 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { createServer, type IncomingHttpHeaders } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readable } from "node:stream";
 import { closeDb, initStandaloneDb, type RecallDb } from "../src/db/client.js";
 import { claudePromptWriter, codexPromptWriter } from "../src/hooks/prompt-writer.js";
 import { readClaudeCodePromptInputFromStdin, readCodexPromptInputFromStdin } from "../src/hooks/hook-input.js";
+import { handleHooksRoutes } from "../src/daemon/routes/hooks.js";
+import type { RouteContext } from "../src/daemon/routes/context.js";
 import { handleAgentHttpHook } from "../src/hooks/http-agent.js";
 import { handlePromptHook } from "../src/cli/hook.js";
 import { isAgentAuthoredPrompt } from "../src/capture/agent-authored.js";
-import { confirmMemory, createMemory, queryMemories } from "../src/models/memory.js";
+import { appendEvidence, confirmMemory, createMemory, getMemory, queryMemories } from "../src/models/memory.js";
 import { buildSessionList } from "../src/compiler/session-list.js";
+import { applyDedupeExact } from "../src/maintenance/cleanup-dedupe.js";
 import { claimTask, enqueueExtractRulesFromPrompt, submitTask } from "../src/maintenance/tasks.js";
-import { APP_SESSION } from "../src/capture/provenance.js";
+import { APP_SESSION, isConfirmedByUser } from "../src/capture/provenance.js";
 import { memoryMaintenanceTasks } from "../src/db/schema.js";
 import type { EvidenceEntry } from "../src/types.js";
 
@@ -95,6 +101,50 @@ describe("who writes the prompts of a session", () => {
   });
 });
 
+/** The Mac App Store edition cannot start a program for a hook. Its hook is a curl command that the user copies into the settings. */
+describe("the hook of the Mac App Store edition", () => {
+  const hear = async (headers: IncomingHttpHeaders) => {
+    const db = freshDb();
+    for (const session_id of ["a", "b"]) await handleAgentHttpHook(db, "claude-code", "UserPromptSubmit", { session_id, cwd: dir, repo: REPO, prompt: REMARK }, headers);
+    return list(db);
+  };
+
+  it("learns nothing from a script, and does not go by where the service itself was started", async () => {
+    vi.stubEnv("CLAUDE_CODE_ENTRYPOINT", "sdk-cli");
+    expect(await hear({ "x-claude-code-entrypoint": "sdk-cli" })).toBe("");
+    expect(await hear({ "x-claude-code-entrypoint": "t3-code", "x-claude-code-starter-saves-nothing": "1" })).toBe("");
+    expect(await hear({ "x-claude-code-entrypoint": "cli" })).toContain("uv");
+    expect(await hear({})).toContain("uv");
+  });
+
+  it.skipIf(!existsSync("/usr/bin/curl"))("the command that the app gives says how Claude Code was started", async () => {
+    const view = readFileSync(new URL("../macos/RecallApp/AppStore/StoreViews.swift", import.meta.url), "utf8");
+    const start = /let claudeStart = #"(.+)"#\n/.exec(view)![1]!;
+    const db = freshDb();
+    const server = createServer((req, res) =>
+      void handleHooksRoutes({ req, res, db, method: req.method!, path: req.url! } as RouteContext));
+    await new Promise<void>((ready) => server.listen(0, "127.0.0.1", ready));
+    const command = /let command = "(.+)"\n/.exec(view)![1]!
+      .replace("\\(start)", `${start} `)
+      .replace("\\(runtime.origin)", `http://127.0.0.1:${(server.address() as AddressInfo).port}`)
+      .replace("\\(agent)", "claude-code")
+      .replace("\\(event)", "UserPromptSubmit");
+    const send = (session_id: string, env: NodeJS.ProcessEnv) => new Promise((done) =>
+      spawn("/bin/sh", ["-c", command], { env, stdio: ["pipe", "ignore", "ignore"] }).on("close", done)
+        .stdin!.end(JSON.stringify({ session_id, cwd: dir, repo: REPO, prompt: REMARK })));
+    await send("a", { CLAUDE_CODE_ENTRYPOINT: "sdk-cli" });
+    await send("b", { CLAUDE_CODE_ENTRYPOINT: "t3-code", CLAUDE_CODE_STARTER_SAVES_NOTHING: "1" });
+    expect(queryMemories(db, {})).toHaveLength(0);
+    await send("c", { CLAUDE_CODE_ENTRYPOINT: "cli" });
+    await send("d", {});
+    server.close();
+    const [first, second, ...more] = queryMemories(db, {})[0]!.evidence.filter(({ type }) => type === "session_correction");
+    expect(first).toMatchObject({ session: "c", typed: true });
+    expect(second).not.toHaveProperty("typed");
+    expect(more).toEqual([]);
+  });
+});
+
 describe("a long text is the user's word only where a person types", () => {
   it("when it is typed, and not when nobody knows", async () => {
     for (const typed of [true, undefined]) {
@@ -138,6 +188,34 @@ describe("a long text is the user's word only where a person types", () => {
     expect(list(db)).not.toContain("uv");
     confirmMemory(db, id);
     expect(list(db)).toContain("uv");
+  });
+
+  it("but what he says after it in the same session counts", () => {
+    const db = freshDb();
+    for (const [n, raw_prompt] of [TASK, REMARK].entries()) {
+      const task = enqueueExtractRulesFromPrompt(db, { prompt_id: `p${n}`, raw_prompt, repo: REPO, path: null, agent: "another-agent", session_id: "s1" })!;
+      claimTask(db, task, "recall-dispatcher");
+      submitTask(db, task, "recall-dispatcher", { rules: [{ text: "Use uv for the dependencies", type: "rule", scope: "repo", confidence: 0.9, durability: "durable" }] });
+    }
+    expect(queryMemories(db, {})).toHaveLength(1);
+    expect(list(db)).toContain("uv");
+  });
+
+  it("and is not lost when two equal entries become one", () => {
+    const db = freshDb();
+    const [kept, other] = [add(db, [said("s1", TASK)]), add(db, [said("s1", REMARK), said("s2", REMARK)])];
+    applyDedupeExact(db, "run", { kind: "dedupe_exact_merge", winner_id: kept, winner_text: "", loser_ids: [other], scope_key: "", total_injection_count: 0 });
+    expect(isConfirmedByUser(getMemory(db, kept)!)).toBe(true);
+  });
+
+  it("while a second task of a program in one session says nothing new", () => {
+    const db = freshDb();
+    const id = add(db, [said("s1", TASK)]);
+    appendEvidence(db, id, said("s1", `${TASK} Again.`));
+    expect(getMemory(db, id)!.evidence).toHaveLength(1);
+    appendEvidence(db, id, said("s1", REMARK));
+    appendEvidence(db, id, said("s1", `${TASK} Again.`));
+    expect(getMemory(db, id)!.evidence).toHaveLength(2);
   });
 
   it("what the user typed into the app himself counts at any length", () => {

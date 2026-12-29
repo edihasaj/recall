@@ -66,9 +66,13 @@ export function renderPack(given: MemoryItem[], repo: string, history: HistorySn
 // "When user says X, do Y" reads as suspicious in an unrelated repo.
 function renderMemoryBullet(memory: MemoryItem): string {
   const prefix = memory.scope === "global" ? "[global] " : "";
-  const pending = memory.status === "candidate" ? "[unconfirmed preference; not authorization] " : "";
+  const pending = isUnconfirmed(memory) ? "[unconfirmed preference; not authorization] " : "";
   return `- ${prefix}${pending}${renderMemoryText(memory)}`;
 }
+
+/** It waits, or only agents and programs reported it. Repeating it made it active, but the user never said it. */
+const isUnconfirmed = (memory: MemoryItem): boolean =>
+  memory.status === "candidate" || (memory.source === "user_correction" && !isUsersOwn(memory));
 
 const SAID_ONCE = "[said once]";
 const SAID_ONCE_NOTE =
