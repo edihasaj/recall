@@ -36,7 +36,7 @@ describe("what the agent wrote last", () => {
       { type: "session_meta", payload: { source: "vscode" } },
       codex("First."),
       codex("Shall it go on elm or on ash?"),
-      codex('the "assistant" says ash', "user"),
+      { type: "response_item", payload: { type: "message", role: "user", to: "assistant", content: [{ type: "input_text", text: "on ash" }] } },
       { type: "response_item", payload: { type: "function_call_output", output: '"assistant"' } },
       { type: "event_msg", payload: { type: "agent_message", role: "assistant", message: "a report" } },
     ))).toBe("Shall it go on elm or on ash?");

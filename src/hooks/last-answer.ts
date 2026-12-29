@@ -18,28 +18,23 @@ export function lastAnswerIn(transcriptPath: unknown): string | null {
   return null;
 }
 
-interface Part {
-  type?: unknown;
-  text?: unknown;
-}
-
 /** What one line of the file holds of the agent's own words. An agent that works for this one speaks to it, and not to the user. */
 function answerIn(line: string): string {
-  let record: { type?: unknown; isSidechain?: unknown; message?: { content?: unknown }; payload?: { content?: unknown } } | null;
+  let record: { type?: unknown; isSidechain?: unknown; message?: { content?: unknown }; payload?: { role?: unknown; content?: unknown } } | null;
   try {
     record = JSON.parse(line);
   } catch {
     return ""; // The first line is cut off, and the last one may still be written.
   }
   const { type, payload } = record ?? {};
-  if (type === "assistant") return record!.isSidechain === true ? "" : wordsOf(record!.message?.content, "text");
-  // What Codex got itself, from the user or from a tool, is "input_text".
-  return type === "response_item" ? wordsOf(payload?.content, "output_text") : "";
+  if (type === "assistant") return record!.isSidechain === true ? "" : wordsOf(record!.message?.content);
+  return payload?.role === "assistant" ? wordsOf(payload.content) : "";
 }
 
-function wordsOf(content: unknown, type: string): string {
+/** Only what it says has a text. A thought and a call of a tool have other fields. */
+function wordsOf(content: unknown): string {
   if (typeof content === "string") return content;
-  return Array.isArray(content) ? (content as Array<Part | null>).flatMap((part) => (part?.type === type && typeof part.text === "string" ? [part.text] : [])).join("\n") : "";
+  return Array.isArray(content) ? content.flatMap((part: { text?: unknown } | null) => (typeof part?.text === "string" ? [part.text] : [])).join("\n") : "";
 }
 
 function endOf(path: string): string {

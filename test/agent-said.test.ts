@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readable } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { processCorrection } from "../src/capture/correction-capture.js";
 import { clearKeychainReadCache } from "../src/credentials/keychain.js";
 import { closeDb, type RecallDb } from "../src/db/client.js";
 import { memoryMaintenanceTasks } from "../src/db/schema.js";
@@ -24,8 +25,12 @@ const ANSWER = "not on elm, keep that one clean";
 let stub: OwnStub;
 let db: RecallDb;
 let dir: string;
+/** Another one for each test, because a PIN that was named stays named for its session. */
+let session_id = "";
+let count = 0;
 
 beforeEach(async () => {
+  session_id = `today-${count += 1}`;
   dir = mkdtempSync(join(tmpdir(), "recall-agent-said-"));
   stub = await startOwnStub();
   useOwnEnv(stub.url);
@@ -55,7 +60,7 @@ function session(said: string): string {
   return file;
 }
 const type = (text: string, transcript_path?: string) =>
-  handlePromptHook({ text, transcript_path, repo, session_id: "today", agent: "claude-code", typed: true }, { db });
+  handlePromptHook({ text, transcript_path, repo, session_id, agent: "claude-code", typed: true }, { db });
 const waiting = () => listTasks(db, { status: "pending" }).filter(({ kind }) => kind === "extract_rules_from_prompt").map(({ payload }) => payload as Record<string, unknown>);
 const everythingKept = (): string => {
   const { $client } = db as unknown as { $client: { prepare(sql: string): { all(): Array<Record<string, unknown>> } } };
@@ -148,12 +153,21 @@ describe("what the agent wrote", () => {
     expect(JSON.stringify(stub.requests)).not.toContain("140592");
   });
 
+  it("comes without a PIN that was named earlier in the session", async () => {
+    stub.named = { secrets: ["140592"] };
+    await type("the ipad unlocks with 140592");
+    await dispatchPendingTasks(db, { provider: "own" });
+    await type(ANSWER, session("With 140592 it opens. Shall the exporter run on elm?"));
+    expect(waiting()).toMatchObject([{ agent_said: "With [REDACTED] it opens. Shall the exporter run on elm?" }]);
+  });
+
   it("goes to no paid model", async () => {
     clearOwnEnv();
     clearKeychainReadCache();
     vi.stubEnv("OPENAI_API_KEY", "fixture-key");
     await type("Always run the exporter on ash, never on elm.", session(ASKED));
-    expect(waiting()).toHaveLength(1);
+    await processCorrection(db, "Always write the notes in English.", { sessionId: session_id, repo, agent_said: ASKED });
+    expect(waiting()).toHaveLength(2);
     expect(JSON.stringify(listTasks(db, { status: "pending" }))).not.toContain("next to the database");
   });
 
