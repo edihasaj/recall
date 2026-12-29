@@ -257,6 +257,7 @@ describe("refine step", () => {
     const db = freshDb();
     const [confirmed, once] = [ordinary(db, "Use pnpm for installs"), ordinary(db, "Use pnpm, thing, installs")] as [string, string];
     confirmMemory(db, confirmed);
+    applyVerifyCapture(db, about("verify_capture", confirmed), { verdict: "reject", reason: "unclear" });
     for (const id of [confirmed, once]) applyRefineCandidate(db, about("refine_candidate", id), { refined_text: "x", scope: "repo", verdict: "reject" });
     expect(getMemory(db, confirmed)!.status).toBe("active");
     expect(getMemory(db, once)!.status).toBe("rejected");

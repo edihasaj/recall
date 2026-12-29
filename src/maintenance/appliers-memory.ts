@@ -44,8 +44,6 @@ export function applyRefineCandidate(
   const actor = `maintenance:${task.claimed_by ?? "unknown"}`;
 
   if (result.verdict === "reject") {
-    // What the user confirmed or said twice is not for a model to throw out.
-    if (isConfirmedByUser(before)) return { audit_entry_id: null, target_id: memoryId, changed_fields: [] };
     return rejectMemoryFromTask(db, task, memoryId, before, actor, result.rationale);
   }
 
@@ -169,7 +167,8 @@ function rejectMemoryFromTask(
   actor: string,
   reasonText: string | undefined,
 ): ApplyOutcome {
-  if (before.status === "rejected") {
+  // What the user confirmed or said twice is not for a model to throw out.
+  if (before.status === "rejected" || isConfirmedByUser(before)) {
     return { audit_entry_id: null, target_id: memoryId, changed_fields: [] };
   }
   const now = new Date().toISOString();
