@@ -44,6 +44,7 @@ describe("rules that a person has to confirm", () => {
     "don't ever delete the config",
     "never permanently delete a backup",
     "never edit or delete the migration files",
+    "never stop or delete the database container",
     "force pushing to main is not allowed",
     "never use git push --force",
     "do not do a forced push",
@@ -78,12 +79,14 @@ describe("rules that a person has to confirm", () => {
     "You can't go wrong if you delete the config files.",
     "Force-push whenever a normal push is not allowed.",
     "force-push branches the bot is not allowed to touch",
-    "don't only delete the branch, delete the folder too",
+    "do not only delete the branch but its files as well",
+    "don't stall and deploy without asking",
     "never push directly, use push --force",
     "never be shy merging without asking",
     "you can't go wrong deploying without asking",
     "never wait to deploy without asking",
     "never ask or delete the files silently",
+    "don't hesitate or delete the files",
     "it is never wrong to deploy if you merge without asking",
   ])("but one that forbids something else: %s", (text) => expect(isDestructiveRisky(text)).toBe(true));
 

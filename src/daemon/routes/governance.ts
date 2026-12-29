@@ -151,7 +151,8 @@ export async function handleGovernanceRoutes(ctx: RouteContext): Promise<boolean
   // Audit: rollback
   if (path === "/audit/rollback" && method === "POST") {
     const body = await parseBody(req);
-    const ok = rollbackMemory(db, body.memory_id, body.audit_entry_id, body.actor ?? "daemon");
+    // Any program of this computer may call this, as with /correct.
+    const ok = rollbackMemory(db, body.memory_id, body.audit_entry_id, body.actor ?? "daemon", true);
     return send(res, ok ? 200 : 404, { success: ok });
   }
 

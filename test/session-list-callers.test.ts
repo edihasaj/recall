@@ -9,8 +9,10 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { closeDb, initStandaloneDb, type RecallDb } from "../src/db/client.js";
 import { buildSessionList } from "../src/compiler/session-list.js";
+import { registerGovernanceCommands } from "../src/cli/governance.js";
 import { registerMemoryCommands } from "../src/cli/memory.js";
 import { handleCaptureRoutes } from "../src/daemon/routes/capture.js";
+import { handleGovernanceRoutes } from "../src/daemon/routes/governance.js";
 import { handleSystemRoutes, type SystemRouteDeps } from "../src/daemon/routes/system.js";
 import { insertTaskIdempotent } from "../src/maintenance/tasks.js";
 import { handleRecallMcpHttpRequest } from "../src/mcp/http.js";
@@ -89,6 +91,14 @@ describe("who puts a memory on the list", () => {
     expect(await call("rollback", { memory_id: id, audit_entry_id: rejection!.id })).toContain("successfully");
     expect(getMemory(db, id!)).toMatchObject({ status: "active", evidence: [{ reported_by_agent: true }, { reported_by_agent: true }] });
     expect(listText()).not.toContain("use uv");
+    // The same for a program that asks the service, and for the command line without a terminal.
+    const res = { statusCode: 0, setHeader: () => {}, writeHead: () => res, end: () => {} };
+    await handleGovernanceRoutes({
+      req: Readable.from([JSON.stringify({ memory_id: id, audit_entry_id: rejection!.id })]) as unknown as IncomingMessage,
+      res: res as unknown as ServerResponse, url: new URL("http://recall/audit/rollback"), path: "/audit/rollback", method: "POST", db,
+    });
+    expect(getAuditTrail(db, id!).filter(({ action }) => action === "rolled_back")).toHaveLength(2);
+    expect(listText()).not.toContain("use uv");
     // The user himself gets it back as it was.
     expect(rollbackMemory(db, id!, rejection!.id, "cli")).toBe(true);
     expect(listText()).toMatch(/Confirmed:\nuse uv/);
@@ -127,10 +137,20 @@ describe("who puts a memory on the list", () => {
     try {
       const program = new Command();
       registerMemoryCommands(program);
+      registerGovernanceCommands(program);
       await program.parseAsync(["node", "recall", "correct", "always use uv, never pip", "--repo", REPO]);
       closeDb();
       db = initStandaloneDb(join(place, "recall.db"));
-      expect(queryMemories(db, { repo: REPO })).toHaveLength(1);
+      const [memory] = queryMemories(db, { repo: REPO });
+      expect(listText().includes("uv")).toBe(isTTY);
+      confirmMemory(db, memory!.id);
+      rejectMemory(db, memory!.id, "user");
+      const [rejection] = getAuditTrail(db, memory!.id).filter(({ action }) => action === "rejected");
+      closeDb();
+      await program.parseAsync(["node", "recall", "audit", "rollback", memory!.id, rejection!.id]);
+      closeDb();
+      db = initStandaloneDb(join(place, "recall.db"));
+      expect(getMemory(db, memory!.id)!.status).toBe("active");
       expect(listText().includes("uv")).toBe(isTTY);
     } finally {
       if (terminal) Object.defineProperty(process.stdin, "isTTY", terminal);
