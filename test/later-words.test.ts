@@ -1,0 +1,151 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { compileContext, compileContextHybrid } from "../src/compiler/context.js";
+import { renderSaidAt } from "../src/compiler/context-render.js";
+import { withLaterWords } from "../src/compiler/later-words.js";
+import { closeDb, initStandaloneDb, type RecallDb } from "../src/db/client.js";
+import { storeEmbedding } from "../src/embeddings/embeddings.js";
+import { createMemory, getMemory, type CreateMemoryInput } from "../src/models/memory.js";
+import { retrievalText } from "../src/models/retrieval-text.js";
+import type { EmbeddingConfig, EvidenceEntry } from "../src/types.js";
+
+// An agent that asks Recall gets the two best matches. When the user changed his mind, the older
+// wish often matches best, so the later one comes with it, and each says when it was said.
+
+const REPO = "acme/shop";
+const config: EmbeddingConfig = {
+  provider: "all-MiniLM-L6-v2", model: "test-model", dimensions: 3, version: "test-v1", similarity_threshold: 0.8,
+};
+let db: RecallDb;
+
+beforeEach(() => {
+  vi.stubEnv("RECALL_EMBEDDINGS_DISABLED", "true");
+  db = initStandaloneDb(join(mkdtempSync(join(tmpdir(), "recall-later-words-")), "recall.db"));
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+  closeDb();
+});
+
+const day = (n: number): string => new Date(Date.UTC(2027, 0, n, 9)).toISOString();
+const shown = (n: number): string => renderSaidAt(Date.UTC(2027, 0, n, 9));
+const typed = (n: number, more: object = {}): EvidenceEntry =>
+  ({ type: "session_correction", session: `day-${n}`, timestamp: day(n), context: "typed", ...more });
+
+/** Said on these days. Twice is a confirmation. */
+function say(text: string, days: number[], more: Partial<CreateMemoryInput> & { vector?: number[] } = {}): string {
+  const { vector, ...input } = more;
+  const id = createMemory(db, {
+    type: "rule", text, scope: "repo", repo: REPO, source: "user_correction",
+    confidence: days.length > 1 ? 0.9 : 0.5, evidence: days.map((n) => typed(n)), dedupe: false, ...input,
+  });
+  if (vector) storeEmbedding(db, id, retrievalText(getMemory(db, id)!), Float32Array.from(vector), config);
+  return id;
+}
+
+describe("withLaterWords", () => {
+  const known = () => ids.map((id) => getMemory(db, id)!);
+  const withLater = (id: string, given = config as EmbeddingConfig | null): string[] =>
+    withLaterWords(db, [getMemory(db, id)!], known(), given).map((memory) => memory.text);
+  let ids: string[];
+  const have = (...all: string[]): string => { ids = all; return all[0]!; };
+
+  it("gives what he said later about the same thing before the older word", () => {
+    const wish = have(
+      say("The mail goes out through Mailjet.", [1, 2], { vector: [1, 0, 0] }),
+      say("Postmark sends our letters.", [5], { vector: [0.9, 0.3, 0] }),
+      say("Tabs, not spaces.", [6], { vector: [0, 1, 0] }),
+    );
+    expect(withLater(wish)).toEqual(["Postmark sends our letters.", "The mail goes out through Mailjet."]);
+  });
+
+  it("gives nothing that he said before it", () => {
+    const wish = have(
+      say("Postmark sends our letters.", [1, 5], { vector: [1, 0, 0] }),
+      say("The mail goes out through Mailjet.", [4], { vector: [1, 0, 0] }),
+    );
+    expect(withLater(wish)).toEqual(["Postmark sends our letters."]);
+  });
+
+  it("gives the nearest and the last one when he changed his mind more than once", () => {
+    const wish = have(
+      say("Port 4100.", [1, 2], { vector: [1, 0, 0] }),
+      say("Port 4200.", [3], { vector: [1, 0.1, 0] }),
+      say("Port 4300.", [4], { vector: [1, 0.2, 0] }),
+      say("Port 4400.", [5], { vector: [1, 0.3, 0] }),
+    );
+    expect(withLater(wish)).toEqual(["Port 4200.", "Port 4400.", "Port 4100."]);
+  });
+
+  it("goes by the words when there is no vector", () => {
+    const wish = have(
+      say("Format the Python code with black.", [1, 2]),
+      say("Format the Python code with ruff.", [5]),
+      say("Answer in short sentences.", [6]),
+    );
+    const both = ["Format the Python code with ruff.", "Format the Python code with black."];
+    expect(withLater(wish)).toEqual(both);
+    expect(withLater(wish, null)).toEqual(both);
+  });
+
+  it("takes no agent's report for a later word of the user, and adds none to one", () => {
+    const report = { evidence: [typed(9, { reported_by_agent: true })] };
+    const wish = have(
+      say("Format the Python code with black.", [1, 2]),
+      say("Format the Python code with ruff.", [9], report),
+    );
+    expect(withLater(wish)).toEqual(["Format the Python code with black."]);
+    const reported = have(
+      say("Format the Python code with yapf.", [1], { evidence: [typed(1, { reported_by_agent: true })] }),
+      say("Format the Python code with ruff.", [9]),
+    );
+    expect(withLater(reported)).toEqual(["Format the Python code with yapf."]);
+  });
+
+  it("gives each line once", () => {
+    const [first, second, change] = [
+      say("Format the Python code with black.", [1, 2]),
+      say("Format the Python code with black, always.", [3, 4]),
+      say("Format the Python code with ruff.", [5]),
+    ];
+    have(first, second, change);
+    const given = withLaterWords(db, [getMemory(db, first)!, getMemory(db, second)!], known(), null).map(({ id }) => id);
+    expect(given).toEqual([change, first, second]);
+  });
+});
+
+describe("the answer to a query", () => {
+  const ask = async (query_text: string) => (await compileContextHybrid(db, { repo: REPO, session_id: "s1", query_text })).text;
+
+  it("says when each word was said, the later one below, and what was said only once", async () => {
+    say("Format the Python code with black before a commit.", [1, 2]);
+    say("Format the Python code with ruff.", [5]);
+    expect(await ask("format the Python code with black before a commit")).toBe([
+      `# Recall: ${REPO}`, "",
+      "## Rules",
+      `- ${shown(2)} Format the Python code with black before a commit.`,
+      `- ${shown(5)} [said once] Format the Python code with ruff.`, "",
+      "[said once]: follow it like the others. Only before it makes you delete, publish, send or pay for something, ask first. Where two lines contradict each other, the later one holds.", "",
+    ].join("\n"));
+  });
+
+  it("explains nothing when he said all of it more than once", async () => {
+    say("Format the Python code with black.", [1, 2], { scope: "global", repo: null });
+    expect(await ask("format the Python code with black")).toBe(
+      `# Recall: ${REPO}\n\n## Rules\n- ${shown(2)} [global] Format the Python code with black.\n`);
+  });
+
+  it("gives no time to what an agent reported, and still no permission", async () => {
+    say("Format the Python code with black.", [1], { evidence: [typed(1, { reported_by_agent: true })] });
+    expect(await ask("format the Python code with black")).toBe(
+      `# Recall: ${REPO}\n\n## Rules\n- [unconfirmed preference; not authorization] Format the Python code with black.\n`);
+  });
+});
+
+it("leaves the pack without a question as it was", () => {
+  say("Format the Python code with black.", [1, 2]);
+  expect(compileContext(db, { repo: REPO, session_id: "s1" }).text).toBe(
+    `# Recall: ${REPO}\n\n## Rules\n- Format the Python code with black.\n`);
+});
