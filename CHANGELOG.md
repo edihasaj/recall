@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- A website can no longer read your memories through the local service. A page that points its
+  own domain at your computer (DNS rebinding) got an answer before, and any page could listen
+  to the dashboard's live events while it ran. Both now answer only to `localhost` and to the
+  dashboard itself.
+- The `packageManager` field of a repository becomes an instruction only when it names a known
+  package manager.
 - Merging near-duplicates now compares the stored embeddings with each other, so
   paraphrases of a sentence in other sessions are found, including for entries
   without a repo. When two entries become one, the words that you said last stay, and

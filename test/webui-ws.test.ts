@@ -116,4 +116,23 @@ describe("webui websocket", () => {
     expect(messages[1]).toContain('"memory.created"');
     expect(messages[1]).toContain('"m-test"');
   });
+
+  it("refuses a socket that another site's page opens", async () => {
+    const port = await pickPort();
+    await start({ port });
+    const answer = (headers: string[]) => new Promise<string>((resolve, reject) => {
+      const socket = createConnection({ host: "127.0.0.1", port });
+      let received = "";
+      socket.on("connect", () => socket.write([
+        "GET /ws HTTP/1.1", ...headers, "Upgrade: websocket", "Connection: Upgrade",
+        `Sec-WebSocket-Key: ${randomBytes(16).toString("base64")}`, "Sec-WebSocket-Version: 13", "\r\n",
+      ].join("\r\n")));
+      socket.on("data", (chunk) => { received += chunk.toString("latin1"); socket.destroy(); });
+      socket.on("close", () => resolve(received));
+      socket.on("error", reject);
+    });
+    expect(await answer([`Host: 127.0.0.1:${port}`, "Origin: https://evil.example"])).toBe("");
+    expect(await answer([`Host: rebind.example:${port}`, `Origin: http://rebind.example:${port}`])).toBe("");
+    expect(await answer([`Host: 127.0.0.1:${port}`, `Origin: http://127.0.0.1:${port}`])).toContain("101 Switching Protocols");
+  });
 });
