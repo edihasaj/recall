@@ -74,7 +74,7 @@ it("gives what was typed into the App Store edition its entry", () => {
   expect(getMemory(db, typed)!.evidence).toEqual([{ type: "session_correction", session: "app", timestamp: created_at, context: "use uv" }]);
   expect([...others, teammates].map((id) => getMemory(db, id)!.evidence)).toEqual([[], [], [], []]);
   expect(getMemory(db, sure)!.evidence).toEqual([said("s1")]);
-  expect(buildSessionList(db, { repo: REPO }).parts[0]!.text).toMatch(/Confirmed:\nuse uv\n\nSaid once.*\nuse hatch$/);
+  expect(buildSessionList(db, { repo: REPO }).parts[0]!.text).toMatch(/or confirmed:\n\S+ \S+ use uv\n\nSaid once.*\n\S+ \S+ use hatch$/);
 });
 
 it("takes what came from a team as a report", () => {

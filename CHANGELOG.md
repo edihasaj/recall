@@ -4,14 +4,17 @@
 
 - An agent now gets the whole list of what you told agents about a project at the
   start of a session, and one short reminder with each message to go through it.
-  Before, it got three lines and rarely a match. Confirmed memories stand first.
-  Corrections you made only once follow under a heading that says they are no
-  permission for anything. Only your own words stand there: what an agent, another
+  Before, it got three lines and rarely a match. What you said more than once or confirmed
+  stands first. What you said once follows under a heading that tells the agent to follow it
+  too, but to ask before it makes the agent delete, publish, send or pay for something. Each line
+  begins with the time at which you last said it, and when you changed your mind the later
+  one holds, also when you said it only once. An agent that asks Recall itself gets the same:
+  a later word of yours comes with the older one that it changed. Only your own words stand there: what an agent, another
   program or your team sent is marked as a report, and is left out until you say it
   yourself or confirm it. The same holds when an agent changed your words or where they
   hold. A confirmed memory stays, also when no message matched it for 90 days. A session outside
   of any project gets what holds everywhere. The list costs
-  about 9,000 tokens at most, the reminder about 25 for each message. Being on the
+  about 9,000 tokens at most, the reminder about 45 for each message. Being on the
   list neither confirms nor weakens a memory. `RECALL_SESSION_LIST=confirmed` leaves
   the unconfirmed ones out, and `RECALL_SESSION_LIST=off` brings the three lines back.
   Run `recall setup` again after the update, because a long list comes from several

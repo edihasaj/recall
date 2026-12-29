@@ -101,7 +101,7 @@ describe("who puts a memory on the list", () => {
     expect(listText()).not.toContain("use uv");
     // The user himself gets it back as it was.
     expect(rollbackMemory(db, id!, rejection!.id, "cli")).toBe(true);
-    expect(listText()).toMatch(/Confirmed:\nuse uv/);
+    expect(listText()).toMatch(/or confirmed:\n\S+ \S+ use uv$/m);
   });
 
   it("not the tool that an agent finishes a task with", async () => {
@@ -168,6 +168,6 @@ describe("who puts a memory on the list", () => {
       res: res as unknown as ServerResponse, url: new URL(`http://recall${path}`), path, method: "POST", db,
     }, {} as SystemRouteDeps);
     expect([res.statusCode, answer]).toEqual([201, expect.stringContaining("id")]);
-    expect(listText()).toMatch(/Confirmed:\n.*use uv for the dependencies/);
+    expect(listText()).toMatch(/or confirmed:\n\S+ \S+ use uv for the dependencies$/m);
   });
 });
