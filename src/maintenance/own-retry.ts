@@ -12,8 +12,8 @@ import {
 // How the dispatcher treats a failed call to the own model. Paid providers do
 // not use this file.
 
-/** A message takes up to three questions: which words are secrets, what lasts, and a second look. Each may take the whole limit. */
-export const OWN_LEASE_SECONDS = Math.ceil((3 * OWN_CALL_TIMEOUT_MS) / 1000) + 60;
+/** A message takes up to four questions: which words are secrets, what lasts, what it changes, and a second look. Each may take the whole limit. */
+export const OWN_LEASE_SECONDS = Math.ceil((4 * OWN_CALL_TIMEOUT_MS) / 1000) + 60;
 
 const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;

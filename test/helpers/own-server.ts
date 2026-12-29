@@ -27,7 +27,7 @@ export interface OwnStub {
   aboutSecrets: StubRequest[];
   /** The same question once more, because the first answer was empty. */
   secondLooks: StubRequest[];
-  /** Whether the message changes something that he said before. Asked when both looks found nothing. */
+  /** Whether the message changes something that he said before. Asked when a line of the list is near. */
   aboutChanges: StubRequest[];
   /** What it answers to the question about secrets. */
   named: unknown;

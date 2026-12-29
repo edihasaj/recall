@@ -1,4 +1,5 @@
 import { inArray } from "drizzle-orm";
+import { changesAmong, lastChangeOf } from "../capture/outdated.js";
 import { isUsersOwn, lastSaidAt } from "../capture/provenance.js";
 import type { RecallDb } from "../db/client.js";
 import { memoryEmbeddings } from "../db/schema.js";
@@ -61,8 +62,8 @@ export function withLaterWords(
 }
 
 /**
- * Those of the lines that he said after one of the older ones, about the same thing. Each found one is an older one for
- * the next, because he can change his mind more than once.
+ * Those of the lines that he said after one of the older ones, about the same thing. And because he can change his mind
+ * more than once, also what takes back one of them, or one that was found.
  */
 export function saidAfter(
   db: RecallDb,
@@ -72,17 +73,15 @@ export function saidAfter(
 ): Set<string> {
   const vectors = config ? vectorsOf(db, [...older, ...lines]) : new Map<string, Float32Array>();
   const known = older.map((memory) => ({ memory, said_at: lastSaidAt(memory) }));
-  const found = new Set<string>();
-  const inOrder = lines.map((memory) => ({ memory, said_at: lastSaidAt(memory) })).sort((a, b) => a.said_at - b.said_at);
-  for (const line of inOrder) {
-    const isLater = known.some(({ memory, said_at }) => said_at < line.said_at
-      && (memory.repo === null || line.memory.repo === null || memory.repo === line.memory.repo)
-      && likeness(memory, line.memory, vectors, config) > 0);
-    if (!isLater) continue;
-    found.add(line.memory.id);
-    known.push(line);
-  }
-  return found;
+  const found = lines.filter((line) => {
+    const at = lastSaidAt(line);
+    return known.some(({ memory, said_at }) => said_at < at
+      && (memory.repo === null || line.repo === null || memory.repo === line.repo)
+      && likeness(memory, line, vectors, config) > 0);
+  });
+  const changes = changesAmong(lines);
+  const last = [...older, ...found].map((line) => lastChangeOf(line, changes.filter(({ memory }) => line.repo === null || memory.repo === line.repo)));
+  return new Set([...found, ...last].flatMap((line) => (line ? [line.id] : [])));
 }
 
 /** How alike two lines are, or 0 when they are about different things. */

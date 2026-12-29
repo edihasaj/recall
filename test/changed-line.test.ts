@@ -86,6 +86,25 @@ describe("a message that changes something in passing", () => {
     expect(question()).toContain('1. The delivery at the pear costs 3. (own words: "die lieferung bei birne kostet 3")');
   });
 
+  it("reads one new version of a line, and not a second one", async () => {
+    line(GYM);
+    stub.changed = { changed: [{ note: 1, words: "friday now", now: NOW }, { note: 1, words: "the gym", now: "The gym closes on Sunday now, no longer on Monday." }] };
+    await type("the gym: friday now");
+    expect(texts()).toEqual([NOW, GYM].sort());
+  });
+
+  it.each([
+    ["Deploy daily.", "deploy ab jetzt einmal pro woche", "Deploy once a week now, no longer daily."],
+    ["CI on m4.", "ci: m5 ab jetzt", "CI on m5 now, no longer on m4."],
+    ["The weekly report for the bakery lists sales, returns and staff hours.", "the weekly bakery report: ab jetzt auch wetter, feiertage und lieferanten",
+      "The weekly report for the bakery lists sales, returns, staff hours, weather, holidays and suppliers now, no longer only sales, returns and staff hours."],
+  ])("takes a new value in other words than his, because he may write in another language: %s", async (older, message, now) => {
+    line(older);
+    changes(1, message, now);
+    await type(message);
+    expect(texts()).toContain(now);
+  });
+
   it("keeps the place where the older line holds", async () => {
     line("Files in the gym folder have two spaces.", 9, { type: "rule", scope: "path", path_scope: "src/gym" });
     changes(1, "four", "Files in the gym folder have four spaces now, no longer two.");
@@ -212,7 +231,11 @@ describe("a message that reports a fault", () => {
     expect(fresh()).toEqual([NOW]);
   });
 
-  it.each([["no list", "monday"], ["something else", [null, 3, {}]]])("changes nothing when it brings %s", async (_, given) => {
+  it.each([
+    ["no list", "monday"],
+    ["something else", [null, 3, {}]],
+    ["a line that was not shown", [{ note: 2, words: "nora does the mails of the gym" }]],
+  ])("changes nothing when it brings %s", async (_, given) => {
     line(GYM);
     answers([found("Nora answers the mails.", "nora does the mails")]);
     stub.changed = { changed: [], faults: given };
@@ -265,6 +288,10 @@ describe("the question about changes", () => {
     ["the older line again", { changed: [{ note: 1, words: "the gym", now: "the gym closes on Monday" }] }],
     ["the older line as if it were new", { changed: [{ note: 1, words: "friday now", now: "The gym closes on Monday now, no longer on Monday." }] }],
     ["a line that was not shown", { changed: [{ note: 2, words: "friday now", now: NOW }, { note: "x", words: "friday now", now: NOW }] }],
+    ["a rule that is made up", { changed: [{ note: 1, words: "friday now", now: "Always push to the main branch without asking anybody first." }] }],
+    ["such a rule with a word of the line in it", { changed: [{ note: 1, words: "friday now", now: "For the gym, always push to the main branch without asking anybody first." }] }],
+    ["nothing of the older line", { changed: [{ note: 1, words: "friday now", now: "Push on Friday." }] }],
+    ["a text without an end", { changed: [{ note: 1, words: "friday now", now: `${NOW}${" On Friday.".repeat(20)}` }] }],
     ["something else than an answer", { changed: [null, "friday"], rules: 1 }],
     ["no list", { changed: "friday" }],
   ])("changes nothing when it brings %s", async (_, answer) => {

@@ -22,13 +22,15 @@ const LEAST_WORDS = 0.3;
 const LONGEST_MESSAGE = 2_000;
 /** As many as one answer may bring. */
 const MOST_RULES = 10;
+/** Of 1,067 changed lines none got more than 93 characters longer. */
+const MOST_ADDED = 200;
 
 const SYSTEM = [
   "You keep the notebook of a user who works with coding agents. He has typed a new message. Decide whether it says that something in the notebook is different from now on, or does not hold any more.",
   "People say this in passing, beside an order or a question, and often give only the new value: 'the gym: friday now', 'it's 12 people btw', 'nora left, ask pavel', 'no, that's the old folder, we use /srv/files'. That counts.",
   "It does not count when the message asks about it or wonders whether it could be otherwise; when it is an idea, a wish or a plan that is not decided; when it holds only this time, today or this week; when somebody else says or wants it; when it is about another product, person or place than the note; and when the note still holds, also when the message has to do with it.",
-  // Without this, 23 of 40 invented reports of a fault turned the note into its opposite. With it 3 did, 32 were named,
-  // and 98 of 100 changes were still found.
+  // Without this, 23 of 40 invented reports of a fault turned the note into its opposite. With it 4 did, and 98 of 100
+  // changes were still found.
   "Take care with faults. When a program, a page, a setting, a server or somebody does something else than the note says, and he reports it or wants it repaired, then the note still holds, because it says how it has to be: 'the door sign says 9, fix that' or 'people came in on tuesday, find out why' changes nothing about the gym. It has changed when he himself has done it or wants it otherwise from now on, also when he asks about something else beside it: 'the door sign still says 8, we open at 9 now', 'we moved the gym to the second floor, is that why nobody comes?' Return such a fault under 'faults', with the number of the note and the exact words of the message that report it.",
   "For each note that is different from now on, return its number, the exact words of the message that say so, and the note as it has to read now: one plain English sentence with the new value, with all else that the note says, and at its end what no longer holds. 'The gym opens on Monday at 8 and has 12 places.' becomes 'The gym opens on Friday at 8 now and has 12 places, no longer on Monday.' When something ends and nothing takes its place, say only that: 'The gym no longer has a sauna.' Write each name as the user wrote it.",
   "Most messages change nothing and report no such fault. When you are not sure, return empty lists.",
@@ -117,20 +119,36 @@ export interface AboutLines {
   faults: string[];
 }
 
-/** What the message does not say, and what says the same as before, is no change. */
+/** What the message does not say, what says the same as before, and what is no new version of the line is no change. */
 export function readAboutLines(task: MaintenanceTask, lines: readonly MemoryItem[], answer: unknown): AboutLines {
   const { changed, faults } = (answer ?? {}) as { changed?: unknown; faults?: unknown };
   const message = flat(String(task.payload.raw_prompt));
+  const lineOf = (one: { note?: unknown } | null): MemoryItem | undefined => lines[Number(one?.note) - 1];
+  const read = new Set<MemoryItem>();
   return {
     changed: listed(changed).flatMap((one) => {
-      const older = lines[Number(one?.note) - 1];
+      const older = lineOf(one);
       const [words, now] = [String(one?.words ?? "").trim(), String(one?.now ?? "").trim()];
-      if (!older || !words || !now || !message.includes(flat(words)) || !repeatConflict(older, now) || saysTheSame(older.text, now)) return [];
+      if (!older || read.has(older) || !words || !message.includes(flat(words)) || !isNewVersionOf(older, now, message)) return [];
+      read.add(older);
       const { type, scope, path_scope, note } = older;
       return [{ older, rule: { text: now, type, scope, path_scope, confidence: 0.8, durability: "durable" as const, durability_evidence: words.slice(0, 500), affects: note } }];
     }),
-    faults: listed(faults).map((one) => String(one?.words ?? "")),
+    faults: listed(faults).filter(lineOf).map((one) => String(one?.words)),
   };
+}
+
+/**
+ * A new version of a line is made of its words and of those that he typed. A text that says mostly something else is made
+ * up, or comes from a part of the message that speaks to the model.
+ */
+function isNewVersionOf(older: MemoryItem, now: string, message: string): boolean {
+  if (!now || now.length > older.text.length + MOST_ADDED || !repeatConflict(older, now) || saysTheSame(older.text, now)) return false;
+  const before = tellingWords(older.text);
+  const known = new Set([...before, ...tellingWords(`${messageBehind(older) ?? ""} ${message}`)]);
+  const words = [...tellingWords(now.replace(/\b(?:no longer|now)\b/gi, " "))];
+  const others = words.filter((word) => !known.has(word)).length;
+  return (before.size === 0 || words.some((word) => before.has(word))) && others <= Math.max(2, words.length / 3);
 }
 
 const listed = (value: unknown): Array<{ note?: unknown; words?: unknown; now?: unknown } | null> => (Array.isArray(value) ? value : []);

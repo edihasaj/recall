@@ -8,7 +8,9 @@ import { saidAfter } from "../src/compiler/later-words.js";
 import { buildSessionList } from "../src/compiler/session-list.js";
 import { closeDb, initStandaloneDb, type RecallDb } from "../src/db/client.js";
 import { memories } from "../src/db/schema.js";
+import { storeEmbedding } from "../src/embeddings/embeddings.js";
 import { confirmMemory, createMemory, getMemory, rejectMemory, type CreateMemoryInput } from "../src/models/memory.js";
+import { retrievalText } from "../src/models/retrieval-text.js";
 import { formatPruneReport, pruneMemories } from "../src/pruning/pruner.js";
 
 // "The gym opens on Friday now, no longer on Monday" takes back "The gym opens on Monday".
@@ -64,6 +66,11 @@ describe("a later line takes an older one back", () => {
     ["The API runs on port 8080.", "The API runs on port 80 now, no longer on port 8080."],
     ["The library is in the libra-web repo.", "The library is in the biblio repo now, no longer in the libra-web repo."],
     ["The shop is on shop.old.test.", "The shop is on shop.new.test now, no longer on shop.old.test. It has a map."],
+    ["Ask Alexander for the keys.", "Ask Alexandra for the keys now, no longer Alexander."],
+    ["The call is every Tuesday at 10.", "The call is every Thursday at 10 now, no longer on Tuesday."],
+    ["Invoices are sent on Monday.", "The invoice is sent on Friday now, no longer on Monday."],
+    ["The gym opens on Monday and closes on Friday.", "The gym opens on Sunday now and no longer on Monday, and closes on Friday."],
+    ["Do deploys on Monday.", "No longer do deploys on Monday."],
   ])("%s -> %s", (older, newer) => expect(instead(older, newer)).toBe(true));
 
   it.each<[string, string, string]>([
@@ -74,11 +81,30 @@ describe("a later line takes an older one back", () => {
     ["it holds beside what is over", "Order by noon.", "Deliver on Tuesday, no longer on Friday, and order by noon now."],
     ["another number is over", "The API runs on port 80.", "The API runs on port 81 now, no longer on port 8080."],
     ["the later one takes nothing back", MONDAY, "The gym opens on Monday and Friday."],
+    ["only a part of the year is over", MONDAY, "The gym no longer opens on Monday in summer."],
+    ["only the word 'only' is over", MONDAY, "The gym no longer opens only on Monday."],
+    ["only some branches are meant", "Ask before deleting branches.", "Agents no longer need to ask before deleting merged branches."],
+    ["another word begins the same", "Import orders every night.", "Important: orders no longer ship every night."],
+    ["another path is over", "The guides are in docs/pages.", "The guides are in docs/new now, no longer in docs/page."],
+    ["it is over for another thing", FRIDAY, "The pool no longer opens on Friday; the gym does."],
+    ["another thing stands behind an 'and'", "The pool opens on Tuesday.", "The gym opens on Friday now, no longer on Monday and the pool opens on Tuesday."],
+    ["the later one holds for a part of the year", MONDAY, "The gym opens on Friday in summer now, no longer on Monday."],
+    ["the later one holds in one case", "Reviews are done by Mira.", "Reviews are done by Ada when Mira is away, no longer by Mira."],
+    ["nothing but a little word is over", "Pay by card.", "Pay with a card now, no longer by."],
   ])("but not when %s", (_, older, newer) => expect(instead(older, newer)).toBe(false));
 
-  it("and not when the later one holds only for some files", () => {
-    const [a, b] = [said(MONDAY, 9), said(FRIDAY, 2, { scope: "path", path_scope: "src/gym" })].map((id) => getMemory(db, id)!);
+  it.each<[string, object, object]>([
+    ["the later one holds only for some files", {}, { scope: "path", path_scope: "src/gym" }],
+    ["the older one is about some files", { scope: "path", path_scope: "src/gym" }, {}],
+    ["the older one is about one project and the later one about all", {}, { scope: "global", repo: null }],
+  ])("and not when %s", (_, older, newer) => {
+    const [a, b] = [said(MONDAY, 9, older), said(FRIDAY, 2, newer)].map((id) => getMemory(db, id)!);
     expect(lastChangeOf(a!, changesAmong([a!, b!]))).toBeNull();
+  });
+
+  it("but in one project for what holds in all of them", () => {
+    const [a, b] = [said(MONDAY, 9, { scope: "global", repo: null }), said(FRIDAY, 2)].map((id) => getMemory(db, id)!);
+    expect(lastChangeOf(a!, changesAmong([a!, b!]))?.id).toBe(b!.id);
   });
 
   it("also for the same files, but not for what he said again since", () => {
@@ -171,9 +197,23 @@ describe("what he said once after something confirmed", () => {
   });
 
   it("stays also when it changes a change, in whichever order they are read", () => {
-    const [older, first, second] = [said("The gym opens on Monday.", 90, { twice: true }), said("The gym opens on Friday, eight sharp, back door.", 80), said("Friday, eight sharp, back door: Sunday instead.", 70)].map((id) => getMemory(db, id)!);
-    expect([...saidAfter(db, [older!], [second!, first!], null)]).toEqual([first!.id, second!.id]);
+    const [older, first, second] = [said("Deploy on Monday.", 90, { twice: true }), said("Deploy on Friday now, no longer on Monday.", 80), said("Deploy on Sunday now, no longer on Friday.", 70)].map((id) => getMemory(db, id)!);
+    expect([...saidAfter(db, [older!], [second!, first!], null)].sort()).toEqual([first!.id, second!.id].sort());
     expect([...saidAfter(db, [older!], [second!], null)]).toEqual([]);
+  });
+
+  it("stays also when it takes back a line that is not much like it", () => {
+    const config = { provider: "all-MiniLM-L6-v2", model: "test-model", dimensions: 2, version: "test-v1", similarity_threshold: 0.8 } as const;
+    const lines = [said(MONDAY, 90, { twice: true }), said(FRIDAY, 80), said("Order by noon.", 80)].map((id) => getMemory(db, id)!);
+    for (const [at, vector] of [[1, 0], [0.6, 0.8], [0.5, 0.866]].entries()) storeEmbedding(db, lines[at]!.id, retrievalText(lines[at]!), Float32Array.from(vector), config);
+    expect([...saidAfter(db, [lines[0]!], lines.slice(1), config)]).toEqual([lines[1]!.id]);
+  });
+
+  it("goes when it is only like a line that is like the confirmed one", () => {
+    said("Run the tests with vitest before each push.", 120, { twice: true });
+    const [near, , far] = [said("Run the tests with vitest on each merge.", 100), said("Run the tests with biome on each merge.", 100), said("Run the linter with biome on each merge.", 100)];
+    const { later_words_kept: kept } = pruneMemories(db);
+    expect([kept.includes(near), kept.includes(far)]).toEqual([true, false]);
   });
 
   it("stays also when it became active without a word of his, and nothing used it", () => {
