@@ -224,7 +224,7 @@ describe("what overrules a model", () => {
   ])("better words for %j: %j", (said, reworded, lost) => expect(lostInRewording(said, reworded)).toBe(lost));
 
   // Without reading it nobody can tell whether "just" is "only" here. A model may.
-  it.each([["Just archive the logs", "Archive the logs"], ["You can just archive the logs", "You can archive the logs"], ["The api just works", "The api works"]])("leaves %j and %j to a model", (one, other) => {
+  it.each([["Format just changed files", "Format changed files"], ["Lint just edited files", "Lint edited files"], ["Just archive the logs", "Archive the logs"], ["You can just archive the logs", "You can archive the logs"], ["The api just works", "The api works"]])("leaves %j and %j to a model", (one, other) => {
     expect(bothWays(one, other)).toEqual(["just", "just"].map((word) => expect.stringMatching(new RegExp(word, "i"))));
     expect([changedDetail(one, other), changedDetail(other, one), lostInRewording(one, `${other}.`)]).toEqual([null, null, null]);
   });
