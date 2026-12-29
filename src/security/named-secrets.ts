@@ -32,7 +32,7 @@ export function withoutNamed<T extends object>(sessionId: string, input: T, ...t
 
 /** What holds words of the user or of the agent beside him, in the records that Recall keeps. */
 const FIELDS = [
-  "text", "raw_prompt", "prev_assistant_turn", "recent_tool_calls", "affects", "completion_excerpt", "tool_call", "tool_error",
+  "text", "raw_prompt", "prev_assistant_turn", "agent_said", "recent_tool_calls", "affects", "completion_excerpt", "tool_call", "tool_error",
   "correction_text", "query_text", "matched_memory_text",
 ];
 

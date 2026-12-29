@@ -310,6 +310,12 @@ A model judges what lasts. The patterns of path B only decide who is asked:
    What an agent reports with `capture_correction` goes to either of them. So a fact in
    plain words ("Drita owns the support queue now") is kept with your own model, or when
    an agent reports it.
+   Much of what you type is an answer: "not on elm, keep that one clean" says nothing without the question before it.
+   So your own model also gets the end of what the agent wrote before your message, at most 1,500 characters, from the
+   file in which Claude Code or Codex keeps the session. It is only told to understand you with it. What the agent says
+   or proposes is not your word, also when you say ok to it. Recall deletes it as soon as your model has answered, or
+   when Recall gives up on the message. A paid model does not get it. Of 60 invented answers with something lasting,
+   all came onto the list with it, and 34 without it.
 3. The message becomes an `extract_rules_from_prompt` task (priority 14, top of queue), and the hook calls `POST /dispatch/wake` on the local daemon (debounced 3 s) so the dispatcher fires within seconds instead of waiting for its scheduled tick.
 4. Your own model is first asked which words of the message are passwords, PINs, keys or tokens, when the message may hold one. They are blanked before anything else happens with it. See [Passwords, PINs and keys](#passwords-pins-and-keys).
 5. The LLM extracts zero or more durable rules and lasting facts from the prompt, in any language, and returns one canonical English sentence for each with confidence and scope. How things are at this moment, guesses and plans that are not decided are left out. Empty list is a valid answer ("nothing worth saving here"). A paid one is asked only this. Your own one is asked more, because it costs nothing:
@@ -521,7 +527,7 @@ recall maintenance credentials set own --url http://127.0.0.1:11434/v1 --model m
 # only if the server wants a key, add --key-file <path> (preferred) or --key <key>
 ```
 
-Recall records a cost of 0 for an own model, because it does not know what your server costs. Every typed message goes to the address you set. A server on your own computer or network keeps them there. With an `https` address elsewhere, every typed message goes to that service, so choose one you trust with that.
+Recall records a cost of 0 for an own model, because it does not know what your server costs. Every typed message goes to the address you set, together with the end of what the agent wrote before it. A server on your own computer or network keeps them there. With an `https` address elsewhere, all of this goes to that service, so choose one you trust with that.
 
 On macOS, `recall maintenance credentials set own` keeps the setting in the Keychain. A stored entry wins over the variables completely: while it exists, no `RECALL_OWN_LLM_*` variable is read. Elsewhere, set `RECALL_OWN_LLM_URL`, `RECALL_OWN_LLM_MODEL`, and, only if the server wants a key, `RECALL_OWN_LLM_KEY_FILE` or `RECALL_OWN_LLM_KEY`. Prefer `--key-file` and `RECALL_OWN_LLM_KEY_FILE`: a key typed on the command line stays in your shell history. With a key file, the key is not stored in any setting or service definition, and a new key counts at once. Without a key, no `Authorization` header is sent.
 

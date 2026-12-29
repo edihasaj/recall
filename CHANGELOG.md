@@ -6,6 +6,11 @@
   sees which line of the list you mean. It writes a new one that keeps all else and names
   what is over. When all of it is over, the older line leaves the list. One that you had
   confirmed stays until the new one is confirmed too, and says that it no longer holds.
+- A short answer is now read together with what the agent wrote before it. "Not on elm, keep
+  that one clean" says nothing without the question. Only a model of your own gets the end of
+  the agent's text, and what the agent says never counts as your word.
+- A line that names a file no longer says "(only for docs/api.md)" behind it. Most of them are
+  about the file and hold everywhere.
 - A fault that you report ("the total shows no tax, fix that") is no longer saved as a fact.
   A model of your own that sees the older line about it also knows that this line still holds.
 - When you write in another language than English, your own sentence now stands behind the

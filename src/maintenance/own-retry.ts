@@ -2,6 +2,7 @@ import { and, eq } from "drizzle-orm";
 import type { RecallDb } from "../db/client.js";
 import { memoryMaintenanceTasks } from "../db/schema.js";
 import type { MaintenanceTask } from "../types.js";
+import { over } from "./task-backlog.js";
 import {
   LlmCredentialError,
   LlmRequestError,
@@ -70,17 +71,15 @@ function countOwnAttempt(
 ): OwnFailure {
   const attempts = task.attempts + 1;
   const abandoned = attempts >= task.max_attempts;
-  const nowIso = input.now.toISOString();
   db.update(memoryMaintenanceTasks)
     .set({
-      status: abandoned ? "abandoned" : "pending",
+      ...(abandoned ? over("abandoned", input.now.toISOString()) : { status: "pending" as const, completed_at: null }),
       claimed_by: null,
       claimed_at: null,
       claim_expires_at: null,
       attempts,
       failure_reason: input.reason.slice(0, 500),
       not_before: abandoned ? null : isoAfter(input.now, input.waitMs),
-      completed_at: abandoned ? nowIso : null,
     })
     .where(and(
       eq(memoryMaintenanceTasks.id, task.id),

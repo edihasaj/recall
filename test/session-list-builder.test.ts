@@ -107,6 +107,16 @@ describe("buildSessionList selection", () => {
     expect(text).toContain("only here (only for src/api)");
   });
 
+  it("says nothing of a path that the line names itself, because the line is about it", () => {
+    const db = freshDb();
+    addActive(db, "the test data is in seeds/demo.sql", { scope: "path", path_scope: "seeds/demo.sql" });
+    addActive(db, "kofi writes what is in web/", { scope: "path", path_scope: "web/**" });
+    addActive(db, "nobody formats this", { scope: "path", path_scope: "**" });
+    expect(buildSessionList(db, { repo: "owner/widget" }).parts[0]!.text).not.toContain("only for seeds");
+    expect(buildSessionList(db, { repo: "owner/widget" }).parts[0]!.text).not.toContain("only for web");
+    expect(buildSessionList(db, { repo: "owner/widget" }).parts[0]!.text).toContain("nobody formats this (only for **)");
+  });
+
   it("keeps every memory on one line, so that none can pretend to be another one or a heading", () => {
     const db = freshDb();
     addActive(db, "a confirmed rule");

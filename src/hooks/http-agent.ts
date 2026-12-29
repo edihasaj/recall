@@ -55,7 +55,7 @@ export async function handleAgentHttpHook(
       const prompt = text(payload, "prompt") ?? text(payload, "user_prompt");
       if (!prompt) throw new Error("prompt required");
       const writer = agent === "codex" ? codexPromptWriter(payload.transcript_path) : claudePromptWriter(claudeStart(headers));
-      result = await handlePromptHook({ ...common, text: prompt, ...writtenBy(writer) }, { db, source: "daemon" });
+      result = await handlePromptHook({ ...common, text: prompt, transcript_path: text(payload, "transcript_path"), ...writtenBy(writer) }, { db, source: "daemon" });
       break;
     }
     case "PostToolUse":

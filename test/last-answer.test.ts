@@ -1,0 +1,82 @@
+import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { lastAnswerIn } from "../src/hooks/last-answer.js";
+
+let dir: string;
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), "recall-last-answer-"));
+});
+afterEach(() => {
+  rmSync(dir, { recursive: true, force: true });
+});
+
+const session = (...records: unknown[]): string => {
+  const file = join(dir, "session.jsonl");
+  writeFileSync(file, records.map((record) => (typeof record === "string" ? record : JSON.stringify(record))).join("\n") + "\n");
+  return file;
+};
+const claude = (content: unknown, more: object = {}) => ({ type: "assistant", isSidechain: false, message: { role: "assistant", content }, ...more });
+const codex = (text: string, role = "assistant") => ({ type: "response_item", payload: { type: "message", role, content: [{ type: role === "assistant" ? "output_text" : "input_text", text }] } });
+
+describe("what the agent wrote last", () => {
+  it("is the last text of Claude Code, not a tool and not a thought", () => {
+    expect(lastAnswerIn(session(
+      claude([{ type: "text", text: "First." }]),
+      claude([{ type: "thinking", thinking: "elm or ash" }, { type: "text", text: "Shall it go on elm" }, { type: "text", text: "or on ash?" }]),
+      claude([{ type: "tool_use", name: "Bash", input: { command: "ls" } }]),
+      { type: "user", message: { role: "user", content: [{ type: "tool_result", content: "assistant" }] } },
+      { type: "system", subtype: "turn_duration" },
+    ))).toBe("Shall it go on elm\nor on ash?");
+  });
+
+  it("is the last text of Codex, not the user's and not a tool's", () => {
+    expect(lastAnswerIn(session(
+      { type: "session_meta", payload: { source: "vscode" } },
+      codex("First."),
+      codex("Shall it go on elm or on ash?"),
+      codex('the "assistant" says ash', "user"),
+      { type: "response_item", payload: { type: "function_call_output", output: '"assistant"' } },
+      { type: "event_msg", payload: { type: "agent_message", role: "assistant", message: "a report" } },
+    ))).toBe("Shall it go on elm or on ash?");
+  });
+
+  it("is a text that Claude Code keeps without parts", () => {
+    expect(lastAnswerIn(session(claude("Shall it go on elm?")))).toBe("Shall it go on elm?");
+  });
+
+  it("is not what a helper of the agent wrote to it", () => {
+    expect(lastAnswerIn(session(claude([{ type: "text", text: "Mine." }]), claude([{ type: "text", text: "The helper's." }], { isSidechain: true })))).toBe("Mine.");
+  });
+
+  it("is the end of a long text", () => {
+    const answer = lastAnswerIn(session(claude([{ type: "text", text: `${"a".repeat(5_000)} Shall it go on elm?` }])))!;
+    expect(answer).toHaveLength(1_500);
+    expect(answer.startsWith("…a")).toBe(true);
+    expect(answer.endsWith("Shall it go on elm?")).toBe(true);
+  });
+
+  it("is found in a long session without reading all of it", () => {
+    const file = session(claude([{ type: "text", text: "Too far away." }]), { type: "user", message: { content: "x".repeat(600 * 1024) } });
+    expect(lastAnswerIn(file)).toBeNull();
+    appendFileSync(file, `${JSON.stringify(claude([{ type: "text", text: "Near." }]))}\n`);
+    expect(lastAnswerIn(file)).toBe("Near.");
+  });
+
+  it("passes over a line that is cut off or still being written", () => {
+    const file = session(claude([{ type: "text", text: "Whole." }]));
+    appendFileSync(file, '{"type":"assistant","message":{"content":[{"type":"text","te');
+    expect(lastAnswerIn(file)).toBe("Whole.");
+  });
+
+  it("is nothing without a file, without an answer in it, or in another kind of file", () => {
+    expect(lastAnswerIn(undefined)).toBeNull();
+    expect(lastAnswerIn(join(dir, "none.jsonl"))).toBeNull();
+    expect(lastAnswerIn(dir)).toBeNull();
+    expect(lastAnswerIn(session({ type: "user", message: { content: "hello" } }, "null", '"assistant"'))).toBeNull();
+    const other = join(dir, "notes.txt");
+    writeFileSync(other, `${JSON.stringify(claude([{ type: "text", text: "Private." }]))}\n`);
+    expect(lastAnswerIn(other)).toBeNull();
+  });
+});

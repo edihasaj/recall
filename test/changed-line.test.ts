@@ -171,6 +171,45 @@ describe("a message in which the model also finds something alone", () => {
     expect(withAboutLines(task, [call], { changed: [{ older, rule: made }], faults: [] })).toEqual([call]);
   });
 
+  it("knows the older line by the question of the agent, but not by one word of it", async () => {
+    const words = "that one required too";
+    const found = { text: "The flu shot is required.", type: "rule" as const, scope: "repo" as const, confidence: 0.9, durability_evidence: words };
+    const made = { ...found, text: "The flu shot is required for a booking now, no longer optional." };
+    line("The flu shot is optional for a booking.");
+    const [older] = queryMemories(db, { repo });
+    const read = (agent_said?: string) => withAboutLines(
+      { kind: "extract_rules_from_prompt", payload: { raw_prompt: words, agent_said } } as unknown as MaintenanceTask,
+      [found], { changed: [{ older: older!, rule: made }], faults: [] },
+    ).map(({ text }) => text);
+    expect(read("A booking needs two papers. The flu shot is optional for now.")).toEqual([made.text]);
+    expect(read("A booking needs two papers.")).toEqual([found.text]);
+    expect(read()).toEqual([found.text]);
+  });
+
+  it("keeps the sentence found alone when the other one only adds something to an older line", async () => {
+    const old = "Collect the changes of the gym for the notes.";
+    line(old);
+    finds(["Start a changelog for the gym.", "and start a changelog for the gym"]);
+    changes(1, "and start a changelog for the gym", "Collect the changes of the gym for the notes, and start a changelog now.");
+    await type("and start a changelog for the gym");
+    expect(fresh(old)).toEqual(["Start a changelog for the gym."]);
+  });
+
+  it("takes an exception for a change, and what adds something when nothing else was found", async () => {
+    const old = "Classes at the gym last an hour.";
+    const exception = "Classes at the gym last an hour, except those for kids, which last 40 minutes now.";
+    line(old);
+    finds(["Classes for kids last 40 minutes.", "gym classes for kids last 40 minutes"]);
+    changes(1, "gym classes for kids last 40 minutes", exception);
+    await type("gym classes for kids last 40 minutes");
+    expect(fresh(old)).toEqual([exception]);
+
+    finds();
+    changes(1, "gym classes on saturdays too", "Classes at the gym last an hour, on Saturdays too.");
+    await type("gym classes on saturdays too");
+    expect(fresh(old, exception)).toEqual(["Classes at the gym last an hour, on Saturdays too."]);
+  });
+
   it("is enough when the first answer holds no list at all", async () => {
     line(GYM);
     stub.respond(() => ({ status: 200, json: { choices: [{ message: { content: '{"rules": "none"}' } }] } }));

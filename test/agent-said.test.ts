@@ -1,0 +1,228 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Readable } from "node:stream";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { clearKeychainReadCache } from "../src/credentials/keychain.js";
+import { closeDb, type RecallDb } from "../src/db/client.js";
+import { memoryMaintenanceTasks } from "../src/db/schema.js";
+import { handlePromptHook } from "../src/hooks/hook-handlers.js";
+import { readClaudeCodePromptInputFromStdin, readCodexPromptInputFromStdin } from "../src/hooks/hook-input.js";
+import { handleAgentHttpHook } from "../src/hooks/http-agent.js";
+import { buildPrompt } from "../src/maintenance/dispatcher-prompts.js";
+import { dispatchPendingTasks } from "../src/maintenance/dispatcher.js";
+import { abandonClaimedTask, abandonInvalidOpenTasks, abandonOverAttemptTasks, claimTask, expireStalePendingTasks, listTasks } from "../src/maintenance/tasks.js";
+import { createMemory, queryMemories } from "../src/models/memory.js";
+import type { MaintenanceTask } from "../src/types.js";
+import { clearOwnEnv, freshOwnStore, startOwnStub, useOwnEnv, type OwnStub } from "./helpers/own-server.js";
+
+// "Not on elm, keep that one clean" is about the exporter only for somebody who has read the question before it.
+
+const repo = "acme/shop";
+const ASKED = "The exporter is written. Shall it run on elm, next to the database, or on ash?";
+const ANSWER = "not on elm, keep that one clean";
+let stub: OwnStub;
+let db: RecallDb;
+let dir: string;
+
+beforeEach(async () => {
+  dir = mkdtempSync(join(tmpdir(), "recall-agent-said-"));
+  stub = await startOwnStub();
+  useOwnEnv(stub.url);
+  vi.stubEnv("RECALL_EMBEDDINGS_DISABLED", "true");
+  vi.stubEnv("RECALL_LLM_CAPTURE_DISABLED", undefined);
+  // Not the Keychain of the person who runs the tests.
+  vi.stubEnv("PATH", "/nonexistent");
+  clearKeychainReadCache();
+  db = freshOwnStore();
+});
+afterEach(async () => {
+  closeDb();
+  await stub.close();
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  clearOwnEnv();
+  clearKeychainReadCache();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+let files = 0;
+/** A session of Claude Code in which the agent wrote this last. */
+function session(said: string): string {
+  const file = join(dir, `session-${files += 1}.jsonl`);
+  writeFileSync(file, `${JSON.stringify({ type: "assistant", message: { role: "assistant", content: [{ type: "text", text: said }] } })}\n`);
+  return file;
+}
+const type = (text: string, transcript_path?: string) =>
+  handlePromptHook({ text, transcript_path, repo, session_id: "today", agent: "claude-code", typed: true }, { db });
+const waiting = () => listTasks(db, { status: "pending" }).filter(({ kind }) => kind === "extract_rules_from_prompt").map(({ payload }) => payload as Record<string, unknown>);
+const everythingKept = (): string => {
+  const { $client } = db as unknown as { $client: { prepare(sql: string): { all(): Array<Record<string, unknown>> } } };
+  return $client.prepare("select name from sqlite_master where type = 'table' and name not like '%_fts%'").all()
+    .map(({ name }) => { try { return JSON.stringify($client.prepare(`select * from "${String(name)}"`).all()); } catch { return ""; } }).join("\n");
+};
+
+describe("a short answer", () => {
+  it("is read together with what the agent wrote before it", async () => {
+    await type(ANSWER, session(ASKED));
+    expect(waiting()).toMatchObject([{ raw_prompt: ANSWER, agent_said: ASKED, queued_for: "own" }]);
+    await dispatchPendingTasks(db, { provider: "own" });
+    const [{ body }] = stub.requests as unknown as Array<{ body: { messages: Array<{ content: string }> } }>;
+    expect(body!.messages[1]!.content).toContain(`WHAT THE AGENT WROTE BEFORE IT:\n${JSON.stringify(ASKED)}\n\nUSER PROMPT:\n${JSON.stringify(ANSWER)}`);
+  });
+
+  it("is kept without what the agent wrote", async () => {
+    const rule = { text: "The exporter does not run on elm.", type: "decision", scope: "repo", confidence: 0.9, durability: "durable", durability_evidence: "not on elm" };
+    stub.respond(() => ({ status: 200, json: { choices: [{ message: { content: JSON.stringify({ rules: [rule] }) } }] } }));
+    await type(ANSWER, session(ASKED));
+    await dispatchPendingTasks(db, { provider: "own" });
+    expect(queryMemories(db, { repo }).map(({ text }) => text)).toEqual(["The exporter does not run on elm."]);
+    expect(everythingKept()).toContain(ANSWER);
+    expect(everythingKept()).not.toContain("next to the database");
+  });
+
+  it("is read that way too when it looks like a correction", async () => {
+    await type("no, always put that one on ash", session(ASKED));
+    expect(waiting()).toMatchObject([{ agent_said: ASKED }]);
+  });
+
+  it("leaves nothing of what the agent wrote, however the question ends", async () => {
+    const set = (values: object) => db.update(memoryMaintenanceTasks).set(values).run();
+    const dispatch = () => dispatchPendingTasks(db, { provider: "own" });
+    const says = (content: string, status = 200) => stub.respond(() => ({ status, json: { choices: [{ message: { content } }] } }));
+    const ends: Record<string, (id: string) => unknown> = {
+      "given up": (id) => { claimTask(db, id, "somebody"); abandonClaimedTask(db, id, "somebody", "gone"); },
+      "tried too often": () => { set({ attempts: 3 }); abandonOverAttemptTasks(db); },
+      "too old": () => expireStalePendingTasks(db, 14, new Date(Date.now() + 15 * 86_400_000)),
+      "of no project": () => { set({ repo: "Projects" }); abandonInvalidOpenTasks(db); },
+      "refused by the server": () => { says("", 400); return dispatch(); },
+      "not answered": () => { says("I do not know."); return dispatch(); },
+    };
+    for (const [how, end] of Object.entries(ends)) {
+      closeDb();
+      db = freshOwnStore();
+      await type(ANSWER, session(ASKED));
+      set({ max_attempts: 1 });
+      expect(everythingKept(), how).toContain("next to the database");
+      await end(listTasks(db, { status: "pending" })[0]!.id);
+      expect(listTasks(db).map(({ status, completed_at }) => [status, typeof completed_at]), how).toEqual([["abandoned", "string"]]);
+      expect(everythingKept(), how).toContain(ANSWER);
+      expect(everythingKept(), how).not.toContain("next to the database");
+    }
+  });
+
+  it("keeps it while the question comes again", async () => {
+    stub.respond(() => ({ status: 200, json: { choices: [{ message: { content: "I do not know." } }] } }));
+    await type(ANSWER, session(ASKED));
+    await dispatchPendingTasks(db, { provider: "own" });
+    expect(waiting()).toMatchObject([{ agent_said: ASKED }]);
+  });
+
+  it("is another one after another question, and the same one after the same", async () => {
+    await type("the second one please", session("Red or blue?"));
+    await type("the second one please", session("Red or blue?"));
+    await type("the second one please", session("Large or small?"));
+    expect(waiting().map(({ agent_said }) => agent_said).sort()).toEqual(["Large or small?", "Red or blue?"]);
+  });
+
+  it("is read alone when the agent wrote nothing before it", async () => {
+    await type(ANSWER);
+    await type("keep the other one clean too", join(dir, "none.jsonl"));
+    expect(waiting().map((payload) => "agent_said" in payload)).toEqual([false, false]);
+  });
+
+  it("comes without the passwords in what the agent wrote", async () => {
+    await type(ANSWER, session(`The key is sk-ant-api03-${"a".repeat(80)}. Shall it run on elm?`));
+    expect(waiting()[0]!.agent_said).toBe("The key is [REDACTED]. Shall it run on elm?");
+  });
+});
+
+describe("what the agent wrote", () => {
+  it("comes without the PIN that only the sentence of the user gives away", async () => {
+    stub.named = { secrets: ["140592"] };
+    await type("yes, the ipad unlocks with 140592", session("The ipad is set up. Is 140592 right?"));
+    await dispatchPendingTasks(db, { provider: "own" });
+    expect(stub.requests).toHaveLength(1);
+    expect(JSON.stringify(stub.requests)).toContain("Is [REDACTED] right?");
+    expect(JSON.stringify(stub.requests)).not.toContain("140592");
+  });
+
+  it("goes to no paid model", async () => {
+    clearOwnEnv();
+    clearKeychainReadCache();
+    vi.stubEnv("OPENAI_API_KEY", "fixture-key");
+    await type("Always run the exporter on ash, never on elm.", session(ASKED));
+    expect(waiting()).toHaveLength(1);
+    expect(JSON.stringify(listTasks(db, { status: "pending" }))).not.toContain("next to the database");
+  });
+
+  it("is found by the hooks of Claude Code and Codex, and by the service", async () => {
+    const transcript_path = session(ASKED);
+    const read = async (from: () => Promise<{ transcript_path?: string | null }>) => {
+      vi.spyOn(process, "stdin", "get").mockReturnValue(Readable.from([JSON.stringify({ session_id: "today", cwd: dir, prompt: ANSWER, transcript_path })]) as never);
+      return (await from()).transcript_path;
+    };
+    expect([await read(readClaudeCodePromptInputFromStdin), await read(readCodexPromptInputFromStdin)]).toEqual([transcript_path, transcript_path]);
+    await handleAgentHttpHook(db, "claude-code", "UserPromptSubmit", { session_id: "today", repo, prompt: ANSWER, transcript_path });
+    expect(waiting()[0]!.agent_said).toBe(ASKED);
+  });
+});
+
+describe("the question after a message of the agent", () => {
+  const ask = (more: object) => buildPrompt({ kind: "extract_rules_from_prompt", payload: { raw_prompt: ANSWER, repo, ...more } } as unknown as MaintenanceTask)!;
+
+  it("says that only the user's words count", () => {
+    expect(ask({ agent_said: ASKED }).system).toContain("never return what only the agent says, proposes, asks or has done");
+  });
+
+  it("is the same as before when there is none", () => {
+    expect(ask({}).system).not.toContain("what the agent wrote");
+    expect(ask({}).user).not.toContain("WHAT THE AGENT WROTE");
+  });
+});
+
+describe("the question about changes after a message of the agent", () => {
+  const line = (text: string) => createMemory(db, {
+    type: "decision", text, scope: "repo", repo, source: "user_correction", confidence: 0.5, dedupe: false,
+    evidence: [{ type: "session_correction", session: "day-1", timestamp: new Date(Date.now() - 86_400_000).toISOString(), context: text, typed: true }],
+  });
+  const question = (): string => (stub.aboutChanges.at(-1)!.body.messages as Array<{ content: string }>)[1]!.content;
+
+  it("shows the line that the agent asked about", async () => {
+    line("The gym opens at 8.");
+    await type("nine, not eight", session("The sign is done. Does the gym still open at 8?"));
+    await dispatchPendingTasks(db, { provider: "own" });
+    expect(question()).toContain('1. The gym opens at 8.\n\nWHAT THE AGENT WROTE BEFORE THE MESSAGE:\n"The sign is done. Does the gym still open at 8?"\n\nNEW MESSAGE:\n"nine, not eight"');
+    expect((stub.aboutChanges.at(-1)!.body.messages as Array<{ content: string }>)[0]!.content).toContain("What only the agent says or proposes changes nothing.");
+  });
+
+  it("shows a line once that both of them speak of", async () => {
+    line("The gym opens at 8.");
+    await type("the gym opens at 9 now", session("The sign is done. Does the gym still open at 8?"));
+    await dispatchPendingTasks(db, { provider: "own" });
+    expect(question()).toContain("1. The gym opens at 8.\n\nWHAT THE AGENT WROTE");
+  });
+
+  it("says nothing of the agent when he wrote nothing before it", async () => {
+    line("The gym opens at 8.");
+    await type("the gym opens at 9 now");
+    await dispatchPendingTasks(db, { provider: "own" });
+    expect(JSON.stringify(stub.aboutChanges)).not.toContain("the agent wrote");
+    expect(JSON.stringify(stub.aboutChanges)).not.toContain("WHAT THE AGENT WROTE");
+  });
+
+  it("goes by the end of a long text, where the question stands", async () => {
+    line("The gym opens at 8.");
+    await type("nine, not eight", session(`Does the gym still open at 8? ${"The invoices have a new head now. ".repeat(20)}Shall they be blue?`));
+    await dispatchPendingTasks(db, { provider: "own" });
+    expect(stub.aboutChanges).toHaveLength(0);
+  });
+
+  it("is not asked when neither of them speaks of it", async () => {
+    line("The gym opens at 8.");
+    await type("nine, not eight", session("Shall the invoices be blue?"));
+    await dispatchPendingTasks(db, { provider: "own" });
+    expect(stub.aboutChanges).toHaveLength(0);
+  });
+});

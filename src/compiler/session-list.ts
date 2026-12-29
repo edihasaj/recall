@@ -234,8 +234,13 @@ function newestFirst(entries: ListedMemory[]): ListedMemory[] {
 function toListedMemory(memory: MemoryItem, group: Group): ListedMemory {
   const text = cut(renderMemoryText(memory), SESSION_LIST_LINE_MAX_CHARS);
   const own = renderOwnWords(memory);
-  const line = `${text}${memory.path_scope ? ` (only for ${renderPath(memory.path_scope)})` : ""}${own}`;
+  const line = `${text}${limitOf(memory.path_scope, text)}${own}`;
   return { id: memory.id, group, said_at: lastSaidAt(memory), said_last: memory, line, is_translated: own !== "" };
+}
+
+/** A line that names the file is mostly about it and not limited to it: "The test data is in seeds/demo.sql." */
+function limitOf(path: string | null, text: string): string {
+  return path && !text.includes(path.replace(/[*/\\]+$/, "") || path) ? ` (only for ${renderPath(path)})` : "";
 }
 
 /** Only a path is printed. Anything else there would read like one more sentence of the user. */
