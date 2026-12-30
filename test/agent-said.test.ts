@@ -106,7 +106,7 @@ describe("a short answer", () => {
   });
 
   it("keeps nothing of what the model set aside, and still says what came of the message", async () => {
-    finds({ text: "The exporter does not run on elm.", durability_evidence: "not on elm" }, { text: "The exporter runs next to the database today.", durability: "ephemeral", durability_evidence: ANSWER });
+    finds({ text: "The exporter does not run on elm.", durability_evidence: "not on elm", rationale: "He answers whether it runs next to the database." }, { text: "The exporter runs next to the database today.", durability: "ephemeral", durability_evidence: ANSWER });
     await type(ANSWER, session(ASKED));
     await dispatchPendingTasks(db, { provider: "own" });
     expect(everythingKept()).not.toContain("next to the database");
@@ -214,6 +214,23 @@ describe("what the agent wrote", () => {
     await dispatchPendingTasks(db, { provider: "own" });
     expect(everythingKept()).toContain("[REDACTED] is right, and keep the exporter");
     expect(everythingKept()).not.toContain("140592");
+  });
+
+  it("holds no message back when a PIN in it is only seen beside the message", async () => {
+    stub.named = (asked: string) => ({ secrets: asked.includes("WHAT THE AGENT WROTE") ? ["140592"] : [] });
+    await type(ANSWER, session("The ipad unlocks with 140592 now. Shall the exporter run on elm?"));
+    await dispatchPendingTasks(db, { provider: "own" });
+    expect(JSON.stringify(stub.requests)).toContain("unlocks with [REDACTED] now");
+    expect(JSON.stringify(stub.requests)).toContain(ANSWER);
+    expect(everythingKept()).not.toContain("140592");
+  });
+
+  it("takes nothing out of what he types later, when a commit id in it was taken for a key", async () => {
+    stub.named = (asked: string) => ({ secrets: asked.includes("committed") ? ["9f8e7d6c5b4a"] : [] });
+    await type("revert 9f8e7d6c5b4a if the deployment fails, and always tell me", session("The token is set. I committed the fix as 9f8e7d6c5b4a. Merge?"));
+    await dispatchPendingTasks(db, { provider: "own" });
+    await type("9f8e7d6c5b4a broke the checkout page");
+    expect(waiting()).toMatchObject([{ raw_prompt: "9f8e7d6c5b4a broke the checkout page" }]);
   });
 
   it("is left out when nobody can say which words in it are secret, and the message is still read", async () => {

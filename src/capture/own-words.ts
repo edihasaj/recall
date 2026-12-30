@@ -35,12 +35,23 @@ export function ownWordsBehind(line: string, message: string, quotes: readonly s
   return said.length <= MOST_CHARS ? said : `${said.slice(0, MOST_CHARS - 1)}…`;
 }
 
-/** Whether the user has typed the words on which a model bases a line, and not the agent before him. */
+/** Whether the user has typed the words on which a model bases a line, in this order, and not the agent before him. */
 export function isTypedIn(message: string, quote: string): boolean {
-  const plain = (text: string): string => flat(text).toLowerCase().normalize("NFD").replace(/\p{M}/gu, "");
-  const [typed, words] = [new Set(wordsOf(plain(message))), wordsOf(plain(quote))];
+  const [typed, words] = [message, quote].map((text) => wordsOf(text.normalize("NFD").replace(/\p{M}/gu, ""))) as [string[], string[]];
   if (words.length === 0) return false;
-  return plain(message).includes(plain(quote)) || words.filter((word) => typed.has(word)).length >= words.length * MOST_OF_A_QUOTE;
+  // "e-mail" is also "email", and some languages write no spaces.
+  return typed.join("").includes(words.join("")) || inOrder(words, typed) >= words.length * MOST_OF_A_QUOTE;
+}
+
+/** How many of these words stand in the other text in the same order, whatever stands between them. */
+function inOrder(words: readonly string[], others: readonly string[]): number {
+  let longest = new Array<number>(others.length + 1).fill(0);
+  for (const word of words) {
+    const next = [0];
+    for (const [at, other] of others.entries()) next.push(word === other ? longest[at]! + 1 : Math.max(longest[at + 1]!, next[at]!));
+    longest = next;
+  }
+  return longest.at(-1)!;
 }
 
 /** The places of the sentences over which the quote goes. */

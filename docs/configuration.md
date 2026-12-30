@@ -365,7 +365,8 @@ Recall keeps none of them. A message is stored with `[REDACTED]` in their place:
    the question. Of 280 invented secrets in what an agent wrote the model named all, of 280 in
    messages all but one, and of 290 harmless texts it took one number for a secret.
 
-What is blanked or deleted is also overwritten in the database file (`secure_delete` of SQLite).
+What is blanked or deleted is also overwritten in the database file (`secure_delete` of SQLite). Its
+write-ahead log, and space that an older version has set free, hold the old bytes until they are used again.
 
 A sentence that is about a password is not kept as a memory. What stands beside it is, and so
 is a command, a header, a setting or an address, with `[REDACTED]` in it: it still tells how to

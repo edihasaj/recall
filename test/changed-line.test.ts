@@ -207,11 +207,14 @@ describe("a message in which the model also finds something alone", () => {
     expect(fresh("The gym opens at 8.")).toEqual([now]);
   });
 
-  it("does not take a no that the older line has too for something that is over", async () => {
-    const old = "Collect the changes of the gym for the notes, not for the shop.";
+  it.each([
+    ["Collect the changes of the gym for the notes, not for the shop, and start a changelog now.", "Collect the changes of the gym for the notes, not for the shop."],
+    ["Never change the gym on Fridays, and do not on Mondays either.", "Do not change the gym on Fridays."],
+    ["Show the times of the gym not only on Mondays, but daily.", "Show the times of the gym on Mondays."],
+  ])("does not take each no for something that is over: %s", async (now, old) => {
     line(old);
     finds(["Start a changelog for the gym.", "and start a changelog for the gym"]);
-    changes(1, "and start a changelog for the gym", "Collect the changes of the gym for the notes, not for the shop, and start a changelog now.");
+    changes(1, "and start a changelog for the gym", now);
     await type("and start a changelog for the gym");
     expect(fresh(old)).toEqual(["Start a changelog for the gym."]);
   });

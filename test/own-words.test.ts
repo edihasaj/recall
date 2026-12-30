@@ -25,6 +25,8 @@ describe("whether the user has typed a quote", () => {
     ["with one word of four in another way", "lieferung bei birne costs", true],
     ["with two words of four in another way", "delivery bei birne costs", false],
     ["of somebody else", "der server ash ist neu", false],
+    ["with a word written in two", "die Liefer-ung bei Birne kostet", true],
+    ["with words that stand elsewhere in it", "jetzt kostet die lieferung rot", false],
     ["that is empty", "", false],
     ["that has no word", "…", false],
   ])("%s", (_, quote, expected) => {
@@ -32,7 +34,7 @@ describe("whether the user has typed a quote", () => {
   });
 
   it("works for a language that writes no spaces", () => {
-    expect([isTypedIn("请以后都用中文回答，谢谢", "以后都用中文"), isTypedIn("请以后都用中文回答", "部署到新服务器")]).toEqual([true, false]);
+    expect([isTypedIn("请以后都用中文回答，谢谢", "以后都用中文"), isTypedIn("别用elm，保持干净", "别用 elm"), isTypedIn("请以后都用中文回答", "部署到新服务器")]).toEqual([true, true, false]);
   });
 });
 

@@ -56,18 +56,24 @@ export async function blankSecrets(db: RecallDb, task: MaintenanceTask, ask: (qu
   const agentSaid = typeof agent_said === "string" ? agent_said : "";
   if (!mayHoldSecret(agentSaid) && !mayHoldSecret(message)) return task;
 
-  const byAgent = mayHoldSecret(agentSaid) ? namedIn(agentSaid, await ask(questionAbout(agentSaid)).catch(unlessServerIsAway)) : [];
-  const surroundings: MaintenanceTask["payload"] = byAgent ? blankFields({ ...others, agent_said }, byAgent) : others;
-  const beside = message.length <= SHORT ? String(surroundings.agent_said ?? "") : "";
-  const byUser = mayHoldSecret(message) || mayHoldSecret(beside) ? namedIn(message, await ask(questionAbout(message, beside))) : [];
-  if (!byUser) return null;
-  // What the agent has given away, and he repeats, is as secret in his message.
-  const values = longestFirst([...byUser, ...(byAgent ?? []).flatMap((value) => asTyped(value, message) ?? [])]);
-  // Everything else first. When it stops in between, the question comes again.
-  if (values.length > 0) blankInSession(db, task, message, values);
+  const inAgents = mayHoldSecret(agentSaid) ? namedIn([agentSaid], await ask(questionAbout(agentSaid)).catch(unlessServerIsAway))?.[0] : [];
+  const before = inAgents ? agentSaid : "";
+  const beside = message.length <= SHORT ? before : "";
+  const isAsked = mayHoldSecret(message) || mayHoldSecret(beside);
+  const named = isAsked ? namedIn([message, beside], await ask(questionAbout(message, beside))) : [[], []];
+  if (!named) return null;
+  const [byUser, besideIt] = named as [string[], string[]];
 
-  const payload = { ...blankFields({ ...surroundings, raw_prompt: message }, values), secrets_checked: true };
-  const isSame = values.length === 0 && byAgent?.length === 0;
+  // What the agent has given away, and he repeats, is as secret in his message. But it was no word of his: a commit id
+  // that was taken for a key stays readable in what he types later.
+  const byAgent = [...inAgents ?? [], ...besideIt];
+  const values = longestFirst([...byUser, ...byAgent.flatMap((value) => asTyped(value, message) ?? [])]);
+  // Everything else first. When it stops in between, the question comes again.
+  if (values.length > 0) blankInSession(db, task, message, values, byUser);
+
+  const texts = { ...others, raw_prompt: message, ...(before ? { agent_said: before } : {}) };
+  const payload = { ...blankFields(texts, longestFirst([...values, ...byAgent])), secrets_checked: true };
+  const isSame = before === agentSaid && values.length + byAgent.length === 0;
   const next = { ...task, payload, ...(isSame ? {} : withNewId(payload)) };
   db.update(memoryMaintenanceTasks).set({ payload: next.payload, target_key: next.target_key }).where(eq(memoryMaintenanceTasks.id, task.id)).run();
   return next;
@@ -81,23 +87,23 @@ function unlessServerIsAway(err: unknown): null {
 const longestFirst = (values: readonly string[]): string[] => [...new Set(values)].sort((a, b) => b.length - a.length);
 
 /**
- * What the model has named, as it stands in the text, the longest first. Null when the answer cannot be used. A value
- * that does not stand there is such an answer: the model means something and has not said where it is.
+ * What the model has named, as it stands in each of these texts, the longest first. Null when the answer cannot be used. A
+ * value that stands in none of them is such an answer: the model means something and has not said where it is.
  */
-function namedIn(text: string, answer: unknown): string[] | null {
+function namedIn(texts: readonly string[], answer: unknown): string[][] | null {
   const named = (answer as { secrets?: unknown } | null)?.secrets;
   if (!Array.isArray(named)) return null;
-  const values = new Set<string>();
+  const found = texts.map((): string[] => []);
   for (const one of named) {
     if (typeof one !== "string") return null;
     const value = one.trim();
     // One or two signs and "the" are no secret.
     if (value.length < 3 || isFunctionWord(value) || REDACTED.includes(value)) continue;
-    const typed = asTyped(value, text);
-    if (!typed) return null;
-    for (const place of typed) values.add(place);
+    const typed = texts.map((text) => asTyped(value, text));
+    if (typed.every((places) => places === null)) return null;
+    for (const [at, places] of typed.entries()) found[at]!.push(...places ?? []);
   }
-  return longestFirst([...values]);
+  return found.map(longestFirst);
 }
 
 /** The old id was made of the message, so whoever knows the rest of it could find out the number that is gone. */
@@ -157,14 +163,14 @@ function folded(text: string): string {
   }).join("");
 }
 
-/** In the message itself all of them are blanked, elsewhere in the session what is no ordinary word. */
-function blankInSession(db: RecallDb, task: MaintenanceTask, message: string, values: readonly string[]): void {
+/** In the message itself all of them are blanked, elsewhere in the session what is no ordinary word, and later on what is `lasting`. */
+function blankInSession(db: RecallDb, task: MaintenanceTask, message: string, values: readonly string[], lasting: readonly string[]): void {
   // The hook calls keep no text, but a fingerprint of it, which has done its work after a few seconds.
   const since = new Date(Date.parse(task.created_at) - 60_000).toISOString();
   db.update(hookCalls).set({ dedupe_key: null }).where(gte(hookCalls.created_at, since)).run();
   const session = task.payload.session_id;
   if (typeof session !== "string") return;
-  rememberNamed(session, values);
+  rememberNamed(session, lasting);
   const beginning = message.slice(0, 1000);
   const blanked = <T>(record: T): T => {
     const isMessage = Object.values(record ?? {}).some((one) => typeof one === "string" && one.includes(beginning));
