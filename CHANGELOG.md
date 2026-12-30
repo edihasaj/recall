@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-## 2.3.0
+## 2.3.0 - 2026-12-30
 
 After the update run `recall setup` again: the cards of questions have a hook of their own, and
 `recall doctor` says when it is missing.
