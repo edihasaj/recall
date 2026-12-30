@@ -46,7 +46,7 @@ export function readDaemonProviderEnvironment(
 }
 
 // Non-secret settings the daemon needs in addition to provider credentials.
-export const DAEMON_PASSTHROUGH_ENV_KEYS = ["RECALL_SESSION_LIST"] as const;
+export const DAEMON_PASSTHROUGH_ENV_KEYS = ["RECALL_SESSION_LIST", "RECALL_SESSION_LIST_COMPACT"] as const;
 
 export type DaemonPassthroughEnvironment = Partial<
   Record<(typeof DAEMON_PASSTHROUGH_ENV_KEYS)[number], string>
