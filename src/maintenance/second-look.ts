@@ -1,3 +1,5 @@
+import { hasFewWords } from "../capture/own-capture.js";
+import { onlyRepeats } from "../capture/own-words.js";
 import type { RecallDb } from "../db/client.js";
 import type { MaintenanceTask } from "../types.js";
 import { changeQuestion, linesAbout, readAboutLines, withAboutLines } from "./changed-line.js";
@@ -10,9 +12,22 @@ import type { ExtractedRule } from "./tasks.js";
 const LOOK_AGAIN =
   "A first reader found nothing in this prompt. Read it once more for a plain statement about how the product, the business or the team works, who does what, what is used, or when something happens. When the user states one that will still hold in a month, return it. A question, a task for now, a guess and how things are at this moment are none. Nothing about a fault is one either: what goes wrong, since when, what he found out about it, and what a program, a page, a file or a setting does or says now and has to be repaired. Nor is a detail of the job in hand: then return {\"rules\": []}.";
 
+// When he only says "yes" or "the second one", all that a line says comes from the agent. After "it should always be on top, I
+// think. Shall I print them now?" the yes became a rule about the top. Asked about each line whether he decides it by his
+// answer, the model refused all 64 lines that invented answers about the work of the day could be misread as, and 46 of 46
+// that misread a lasting one. Of the 46 right ones it kept 45. Asked for the numbers of the right lines it also kept 70 of
+// these 110. Measure again after a change.
+const HIS_DECISION = [
+  "You check the notebook of a user who works with coding agents. An agent had written something, and the user answered it with a few words. Each new note claims to say what he decided by that for good.",
+  "First copy, word for word, the question that he answers: the last one that the agent asks, or the ways that it offers at the end. Then decide for each note, in their order, whether his answer to this very question says what the note says, for good and not only for now.",
+  "A yes takes what is asked, a no refuses it, and a number or a letter picks one of the ways. What the agent thinks, proposes, has done or will do beside that question is no decision of his, also when he says yes: after 'Backups should always be encrypted, I think. Shall I start one now?' his yes only starts one now.",
+  "Respond with a single JSON object matching the required schema, no prose, no markdown fences.",
+].join(" ");
+
 /**
  * What a model of one's own is asked beyond the first question, because it costs nothing: what the message changes of
- * that which the user said before, and when nothing is found at all, whether it has overlooked something.
+ * that which the user said before, when nothing is found at all whether it has overlooked something, and after an
+ * answer of a few words whether he has decided what was found.
  */
 export async function lookCloser(
   db: RecallDb,
@@ -21,13 +36,37 @@ export async function lookCloser(
   answer: unknown,
   ask: (question: Prompt, kind: string) => Promise<unknown>,
 ): Promise<unknown> {
-  const lines = await linesAbout(db, task);
-  const about = readAboutLines(task, lines, lines.length > 0 ? await ask(changeQuestion(task, lines), "what_changed") : null);
+  const older = await linesAbout(db, task);
+  const about = readAboutLines(task, older, older.length > 0 ? await ask(changeQuestion(task, older), "what_changed") : null);
   const together = (found: unknown): unknown =>
     about.changed.length + about.faults.length > 0 ? { rules: withAboutLines(task, rulesOf(found), about) } : found;
   const first = together(answer);
   const again = secondLook(task, question, first);
-  return again ? together((await ask(again, "look_again")) ?? answer) : first;
+  const found = again ? together((await ask(again, "look_again")) ?? answer) : first;
+  const lines = rulesOf(found).filter(isLasting);
+  const asked = lines.length > 0 ? decisionQuestion(task, lines) : null;
+  if (!asked) return found;
+  const { decided } = Object(await ask(asked, "his_decision")) as { decided?: unknown };
+  return { rules: lines.filter((_, place) => Array.isArray(decided) && decided[place] === true) };
+}
+
+/** Whether these lines are what he decided. Null when his message speaks for itself. */
+function decisionQuestion({ payload: { raw_prompt: message, agent_said } }: MaintenanceTask, lines: readonly ExtractedRule[]): Prompt | null {
+  if (typeof message !== "string" || typeof agent_said !== "string") return null;
+  if (!hasFewWords(message) && !onlyRepeats(message, agent_said)) return null;
+  const user = [
+    "WHAT THE AGENT WROTE:",
+    JSON.stringify(agent_said),
+    "",
+    "HIS ANSWER:",
+    JSON.stringify(message),
+    "",
+    "THE NEW NOTES:",
+    ...lines.map(({ text }, place) => `${place + 1}. ${text}`),
+    "",
+    'Return JSON with one true or false for each note: {"question": string, "decided": boolean[]}',
+  ].join("\n");
+  return { system: HIS_DECISION, user, max_output_tokens: 500 };
 }
 
 /** The same question once more, when the first answer holds nothing that lasts. Null when there is no need. */

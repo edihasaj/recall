@@ -437,3 +437,57 @@ describe("the question about changes after a message of the agent", () => {
     expect(stub.aboutChanges).toHaveLength(0);
   });
 });
+
+describe("the question whether he has decided it", () => {
+  const AT_WORK = "The order number should always be on top, I think. Shall I print the invoices now?";
+  const [top, paper] = [{ text: "The order number is on top.", durability_evidence: "yes" }, { text: "Invoices are printed.", durability_evidence: "yes" }];
+  const dispatch = () => dispatchPendingTasks(db, { provider: "own" });
+
+  it("comes after an answer of a few words, and leaves out what he did not decide", async () => {
+    finds(top, paper, { text: "Today is a good day.", durability: "ephemeral", durability_evidence: "yes" });
+    stub.decided = { question: "Shall I print the invoices now?", decided: [false, true] };
+    await type("yes", session(AT_WORK));
+    await dispatch();
+    expect(texts()).toEqual(["Invoices are printed."]);
+    const [system, user] = stub.aboutDecisions[0]!.body.messages as Array<{ content: string }>;
+    expect(system!.content).toContain("What the agent thinks, proposes, has done or will do beside that question is no decision of his");
+    expect(user!.content).toContain(`WHAT THE AGENT WROTE:\n${JSON.stringify(AT_WORK)}\n\nHIS ANSWER:\n"yes"\n\nTHE NEW NOTES:\n1. The order number is on top.\n2. Invoices are printed.\n\nReturn JSON`);
+  });
+
+  it("lets nothing in when its answer is of no use", async () => {
+    finds(top);
+    for (const [place, decided] of [{}, { decided: "yes" }, { decided: [1] }, { decided: ["true"] }, { decided: [] }, null].entries()) {
+      stub.decided = decided;
+      await type("yes", session(`${AT_WORK} ${place}?`));
+      await dispatch();
+    }
+    expect(stub.aboutDecisions).toHaveLength(6);
+    expect(texts()).toEqual([]);
+  });
+
+  it("holds for a line that changes as well", async () => {
+    createMemory(db, {
+      type: "decision", text: "The gym opens at 8.", scope: "repo", repo, source: "user_correction", confidence: 0.5, dedupe: false,
+      evidence: [{ type: "session_correction", session: "day-1", timestamp: new Date(Date.now() - 86_400_000).toISOString(), context: "The gym opens at 8.", typed: true }],
+    });
+    stub.changed = { changed: [{ note: 1, words: "yes", now: "The gym opens at 9 now, no longer at 8." }] };
+    stub.decided = { decided: [false] };
+    await type("yes", session("Others open the gym at 9. Shall I print the sign of the gym now?"));
+    await dispatch();
+    expect(texts()).toEqual(["The gym opens at 8."]);
+  });
+
+  it("does not come when his message speaks for itself, when nothing was found, or without the agent", async () => {
+    stub.decided = { decided: [false] };
+    await type("yes", session(AT_WORK));
+    await dispatch();
+    finds({ text: "The exporter does not run on elm.", durability_evidence: "not on elm" });
+    await type(ANSWER, session(ASKED));
+    await dispatch();
+    finds({ text: "Use pnpm.", durability_evidence: "pnpm" });
+    await type("use pnpm!");
+    await dispatch();
+    expect(stub.aboutDecisions).toEqual([]);
+    expect(texts().sort()).toEqual(["The exporter does not run on elm.", "Use pnpm."]);
+  });
+});

@@ -1,5 +1,6 @@
 import type { MemoryItem } from "../types.js";
 import { REDACTED } from "../security/redaction.js";
+import { hasFewWords } from "./own-capture.js";
 import { EXPLICIT_CONFIRM_CONTEXT, isUserWritten } from "./provenance.js";
 
 /**
@@ -17,20 +18,13 @@ const MOST_OF_A_QUOTE = 0.75;
 const flat = (text: string): string => text.replace(/\s+/g, " ").trim();
 const wordsOf = (text: string): string[] => text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
 
-/** Also in a language that writes no spaces between them. */
-const segmenter = new Intl.Segmenter(undefined, { granularity: "word" });
-const countWords = (text: string): number => [...segmenter.segment(text)].filter(({ isWordLike }) => isWordLike).length;
-
-/** "po", "yes sure" and "the first one" were an answer, and tell nobody anything without the question. */
-const FEWEST_WORDS = 4;
-
 /**
  * The sentences of the message that hold a quote, when the line is a translation of them. `quotes` are the exact words
  * on which the model bases the lines of this message, its own first. Null when the line is in the user's language, when
- * the message does not hold the quote, or when he only repeats what the agent had written before.
+ * the message does not hold the quote, when it is too short to tell anybody anything, or when he only repeats the agent.
  */
 export function ownWordsBehind(line: string, message: string, quotes: readonly string[], agent_said = ""): string | null {
-  if (countWords(message) < FEWEST_WORDS || isTypedIn(agent_said, message)) return null;
+  if (hasFewWords(message) || onlyRepeats(message, agent_said)) return null;
   const inMessage = new Set(wordsOf(message));
   const words = wordsOf(line);
   if (words.filter((word) => inMessage.has(word)).length >= words.length * SAME_LANGUAGE) return null;
@@ -51,6 +45,9 @@ export function isTypedIn(message: string, quote: string): boolean {
   // "e-mail" is also "email", and some languages write no spaces.
   return typed.join("").includes(words.join("")) || inOrder(words, typed) >= words.length * MOST_OF_A_QUOTE;
 }
+
+/** What he picks on a card is written by the agent, and so is what he takes over from its text. */
+export const onlyRepeats = (message: string, agent_said: string): boolean => isTypedIn(agent_said, message);
 
 /** How many of these words stand in the other text in the same order, whatever stands between them. */
 function inOrder(words: readonly string[], others: readonly string[]): number {
