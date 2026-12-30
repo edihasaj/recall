@@ -304,7 +304,7 @@ A model judges what lasts. The patterns of path B only decide who is asked:
 
    | Model | Reads |
    |---|---|
-   | Your own (`own`) | Every message with at least 8 characters outside code fences, except one that a [program](reliability.md#agent-authored-prompts) wrote, in any language, also one that asks something. A fact often stands beside a question. Of a shorter one it is only asked whether it holds a secret. |
+   | Your own (`own`) | Every message with at least 8 characters outside code fences, except one that a [program](reliability.md#agent-authored-prompts) wrote, in any language, also one that asks something. A fact often stands beside a question. A shorter one when the agent had asked something ("yes"), or when it is a mere number or letter that picks one of its ways ("2"). Of any other short one it is only asked whether it holds a secret. |
    | Anthropic, Azure OpenAI, OpenAI | A message in which the patterns of path B find a rule, because each call costs. |
 
    What an agent reports with `capture_correction` goes to either of them. So a fact in
@@ -314,8 +314,11 @@ A model judges what lasts. The patterns of path B only decide who is asked:
    So your own model also gets the end of what the agent wrote before your message, at most 1,500 characters, from the
    file in which Claude Code or Codex keeps the session. It is only told to understand you with it. What the agent says
    or proposes is not your word, also when you say ok to it: a line is saved only when your message holds the words that
-   it is based on. A paid model does not get this text. Of 60 invented answers with something lasting, all came onto the
-   list with it, and 34 without it.
+   it is based on. One thing is different: when the agent asks plainly whether something shall hold from now on or in
+   every case, your "yes", "no" or "2" decides that, and Recall saves what you decided. After "shall I push it?" your yes
+   says nothing that lasts. A mere "no" is not read either when the agent went on working after its question or when you
+   stopped it, because it may be about that. A paid model does not get this text. Of 60 invented answers with something
+   lasting, all came onto the list with it, and 34 without it.
    The text waits in Recall's database together with your message, and leaves it when your model has answered or when
    Recall gives up on the message. A [daily backup](reliability.md#backup-guarantees) that is made in between holds it too, until a
    newer one takes its place.
@@ -325,6 +328,7 @@ A model judges what lasts. The patterns of path B only decide who is asked:
    - Whether the message changes one of the lines on the list that are nearest to it. People often do that in passing, beside an order or a question ("the gym: friday now"), and alone such a message holds nothing that lasts. The new line keeps all else that the older one says, and names what is over. Of 100 invented changes it found 98, and it took none of 60 messages for one that only looked like it: a question, an idea, an exception for today, what somebody else wants.
    - Whether the message reports a fault of what a line says ("the door sign says 9, repair that"). Then the line stays as it is, and what the message says about the fault is not saved as a fact. Of 40 invented reports 4 still counted as a change.
    - To look once more, when nothing changed and it found nothing. A small model overlooks a plain fact now and then.
+   - After an answer of fewer than four words ("yes", "the second one"), whether you have decided each line by it. All that such a line says comes from the agent, and "it should always be on top, I think. Shall I print them now?" is no question about the top. Of 110 invented lines that misread such an answer it refused all, and of 46 right ones it kept 45. In place of a line that it refuses, Recall saves what your message says by itself about the same thing, read without the agent's text: after "The gallery branch is rebased. Shall I open the pull request now?" your "never force-push" becomes "Never force-push.", and not a line about that branch. It does so only when you say "never" or "from now on", or something else that the agent did not name at the end of its text. "english notes" after "Shall I write these notes in English or in German?" picks one of the two for now.
 6. The applier creates one candidate memory per rule, unless a similar one of the same repo already says the same. It counts as said again only when it has the same words. Another name, number, day, place or tool, "may" instead of "must", "need not" instead of "do not", "they" instead of "we", a condition that is gone, or a direction turned round ("A depends on B", "B depends on A") makes a memory of its own. Only a whole part ("before pushing, run the tests") or an adverb such as "directly" may stand at another place. So a sentence that only looks alike never disappears. When two memories say the same after all, a [merge](#merging-near-duplicates) can join them later. If the new rule contradicts the similar one, for example because it endorses a host, account, path or tool that the other one excludes, the contradiction is recorded for `recall contradictions` review. Duplicate hook deliveries for the same prompt share one extraction task, and a high-risk rule that is said again is recognised even when the LLM varies the rule type. Promotion still flows through repetition or explicit confirm — the LLM judges, never auto-activates.
 7. History snippets can supplement prompt-time memory only when they have a lexical match or clear vector relevance. Weak semantic matches are dropped so stale summaries do not steer unrelated turns.
 8. Strong normalized lexical matches remain eligible when embeddings are

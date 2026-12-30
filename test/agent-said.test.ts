@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readable } from "node:stream";
@@ -8,7 +8,7 @@ import { captureStories } from "../src/capture/explain.js";
 import { clearKeychainReadCache } from "../src/credentials/keychain.js";
 import { closeDb, type RecallDb } from "../src/db/client.js";
 import { memoryMaintenanceTasks } from "../src/db/schema.js";
-import { handlePromptHook } from "../src/hooks/hook-handlers.js";
+import { handleAssistantCompletionHook, handlePromptHook } from "../src/hooks/hook-handlers.js";
 import { readClaudeCodePromptInputFromStdin, readCodexPromptInputFromStdin } from "../src/hooks/hook-input.js";
 import { handleAgentHttpHook } from "../src/hooks/http-agent.js";
 import { buildPrompt } from "../src/maintenance/dispatcher-prompts.js";
@@ -177,6 +177,36 @@ describe("a short answer", () => {
     expect(waiting().map((payload) => "agent_said" in payload)).toEqual([false, false]);
   });
 
+  it("is read also when it is only a yes, but not when the agent had asked nothing", async () => {
+    const question = "It is pushed. Shall I run the tests before every push from now on?";
+    const rule = { text: "Run the tests before every push.", type: "rule", scope: "repo", confidence: 0.9, durability: "durable", durability_evidence: "po" };
+    stub.respond(() => ({ status: 200, json: { choices: [{ message: { content: JSON.stringify({ rules: [rule] }) } }] } }));
+    await type("yes", session("It is pushed."));
+    expect(waiting()).toEqual([]);
+    await type("po", session(question));
+    expect(waiting()).toMatchObject([{ raw_prompt: "po", agent_said: question }]);
+    await dispatchPendingTasks(db, { provider: "own" });
+    const [saved] = queryMemories(db, { repo });
+    expect(saved).toMatchObject({ text: "Run the tests before every push.", evidence: [{ context: "po", typed: true }] });
+    expect(saved!.evidence[0]).not.toHaveProperty("own_words");
+  });
+
+  it("is not read when it is only a no and the agent was at work", async () => {
+    const asked = session("Shall I switch every repo from now on? I look at the lockfile first.");
+    appendFileSync(asked, `${JSON.stringify({ type: "assistant", message: { role: "assistant", content: [{ type: "tool_use", name: "Bash" }] } })}\n`);
+    await type("no", asked);
+    expect(waiting()).toEqual([]);
+    await type(ANSWER, asked);
+    expect(waiting()).toMatchObject([{ raw_prompt: ANSWER, agent_said: "Shall I switch every repo from now on? I look at the lockfile first." }]);
+  });
+
+  it("is read also when it is a mere number, which might as well be a PIN", async () => {
+    finds({ text: "Old drafts are deleted after 120 days.", durability_evidence: "120" });
+    await type("120", session("The cleanup runs. After how many days shall it delete old drafts from now on?"));
+    await dispatchPendingTasks(db, { provider: "own" });
+    expect(texts()).toEqual(["Old drafts are deleted after 120 days."]);
+  });
+
   it("comes without the passwords in what the agent wrote", async () => {
     await type(ANSWER, session(`The key is sk-ant-api03-${"a".repeat(80)}. Shall it run on elm?`));
     expect(waiting()[0]!.agent_said).toBe("The key is [REDACTED]. Shall it run on elm?");
@@ -234,6 +264,23 @@ describe("what the agent wrote", () => {
     await dispatchPendingTasks(db, { provider: "own" });
     expect(JSON.stringify(stub.requests)).toContain("I found [REDACTED] on the note");
     expect(everythingKept()).not.toMatch(/1405|14\.05/);
+  });
+
+  it("takes no date out of the message that has the same digits as a PIN in it", async () => {
+    stub.named = (asked: string) => ({ secrets: asked.includes("unlocks") ? ["1230"] : [] });
+    await type("ship the release before 2026-12-30, and keep the exporter off elm", session("The ipad unlocks with 1230 now. Shall the exporter run on elm?"));
+    await dispatchPendingTasks(db, { provider: "own" });
+    expect(JSON.stringify(stub.requests)).toContain("before 2026-12-30, and");
+    expect(JSON.stringify(stub.requests)).toContain("unlocks with [REDACTED] now");
+  });
+
+  it("leaves the session as well when only the user has given it away", async () => {
+    stub.named = (asked: string) => ({ secrets: asked.includes("MESSAGE:\n\"the gate") ? ["copper lantern 77"] : [] });
+    await handleAssistantCompletionHook({ session_id, repo, text: "I found Copper-Lantern-77 on the note.", agent: "claude-code" }, { db });
+    await type("the gate opens with copper lantern 77, and keep the exporter off elm", session("I found Copper-Lantern-77 on the note."));
+    await dispatchPendingTasks(db, { provider: "own" });
+    expect(everythingKept()).toContain("I found [REDACTED] on the note.");
+    expect(everythingKept()).not.toMatch(/lantern/i);
   });
 
   it("holds no message back when a PIN in it is only seen beside the message", async () => {
@@ -324,12 +371,16 @@ describe("the question after a message of the agent", () => {
   const ask = (more: object) => buildPrompt({ kind: "extract_rules_from_prompt", payload: { raw_prompt: ANSWER, repo, ...more } } as unknown as MaintenanceTask)!;
 
   it("says that only the user's words count", () => {
-    expect(ask({ agent_said: ASKED }).system).toContain("never return what only the agent says, proposes, asks or has done");
+    expect(ask({ agent_said: ASKED }).system).toContain("never return what only the agent says, proposes or has done");
+  });
+
+  it("says at its end what an answer decides, and asks for the name of the thing, which often only the agent has named", () => {
+    expect(ask({ agent_said: ASKED }).user).toMatch(/USER PROMPT:\n.*\n\nWhen the agent asked about now, .* nothing that lasts\..* also when only the agent has named it, .*\nReturn JSON:/);
   });
 
   it("is the same as before when there is none", () => {
     expect(ask({}).system).not.toContain("what the agent wrote");
-    expect(ask({}).user).not.toContain("WHAT THE AGENT WROTE");
+    expect(ask({}).user).not.toMatch(/what the agent wrote/i);
   });
 });
 
@@ -346,6 +397,15 @@ describe("the question about changes after a message of the agent", () => {
     await dispatchPendingTasks(db, { provider: "own" });
     expect(question()).toContain('1. The gym opens at 8.\n\nWHAT THE AGENT WROTE BEFORE THE MESSAGE:\n"The sign is done. Does the gym still open at 8?"\n\nNEW MESSAGE:\n"nine, not eight"');
     expect((stub.aboutChanges.at(-1)!.body.messages as Array<{ content: string }>)[0]!.content).toContain("What only the agent says or proposes changes nothing.");
+  });
+
+  it("takes a yes for the new state that the agent has asked for", async () => {
+    line("The gym opens at 8.");
+    stub.changed = { changed: [{ note: 1, words: "yes", now: "The gym opens at 9 now, no longer at 8." }] };
+    await type("yes", session("The sign is done. Shall the gym open at 9 from now on?"));
+    await dispatchPendingTasks(db, { provider: "own" });
+    expect(texts()).toContain("The gym opens at 9 now, no longer at 8.");
+    expect((stub.aboutChanges.at(-1)!.body.messages as Array<{ content: string }>)[0]!.content).toContain("his yes decides that");
   });
 
   it("shows a line once that both of them speak of", async () => {

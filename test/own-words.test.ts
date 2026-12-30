@@ -33,6 +33,10 @@ describe("whether the user has typed a quote", () => {
     expect(isTypedIn(`${MESSAGE}. ändere keinen ohne ihn`, quote)).toBe(expected);
   });
 
+  it("counts what was blanked as no word of his", () => {
+    expect([isTypedIn("[REDACTED]", "[REDACTED]"), isTypedIn("the gate opens with [REDACTED], keep it shut", "[REDACTED], keep it shut")]).toEqual([false, true]);
+  });
+
   it("works for a language that writes no spaces", () => {
     expect([isTypedIn("请以后都用中文回答，谢谢", "以后都用中文"), isTypedIn("别用elm，保持干净", "别用 elm"), isTypedIn("请以后都用中文回答", "部署到新服务器")]).toEqual([true, true, false]);
   });
@@ -66,6 +70,12 @@ describe("which words of the user stay with a line", () => {
 
   it.each([["no quote", []], ["an empty one", [""]], ["words that are not in the message", ["die lieferung kostet nichts"]]])("is nothing with %s", (_, quotes) => {
     expect(ownWordsBehind(LINE, MESSAGE, quotes)).toBeNull();
+  });
+
+  it("is nothing when he says only a few words, which mean nothing without the question", () => {
+    for (const few of ["die lieferung jetzt", "ja klar, so"]) expect(ownWordsBehind(LINE, few, [few])).toBeNull();
+    expect(ownWordsBehind(LINE, "die lieferung kostet jetzt", ["die lieferung kostet jetzt"])).toBe("die lieferung kostet jetzt");
+    expect([ownWordsBehind("Answer in Chinese.", "用中文", ["用中文"]), ownWordsBehind("Always answer in Chinese.", "以后都用中文回答", ["以后都用中文回答"])]).toEqual([null, "以后都用中文回答"]);
   });
 
   it("works without spaces between the words", () => {

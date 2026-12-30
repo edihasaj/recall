@@ -1,6 +1,7 @@
 import type { RecallDb } from "../db/client.js";
 import { repeatConflict } from "../capture/merge-guard.js";
 import { changesAmong, lastChangeOf, saysTheSame } from "../capture/outdated.js";
+import { askedIn } from "../capture/own-capture.js";
 import { messageBehind, ownWordsOf } from "../capture/own-words.js";
 import { renderMemoryText, renderOwnWords } from "../compiler/context-render.js";
 import { memoriesOnList } from "../compiler/session-list.js";
@@ -20,8 +21,6 @@ const LEAST_LIKENESS = 0.6;
 const LEAST_WORDS = 0.3;
 /** What is longer is no remark in passing, and it is slow to compare. */
 const LONGEST_MESSAGE = 2_000;
-/** What the agent asks stands at the end of what it wrote. */
-const MOST_OF_THE_QUESTION = 400;
 /** As many as one answer may bring. */
 const MOST_RULES = 10;
 /** Of 1,067 changed lines none got more than 93 characters longer. */
@@ -40,7 +39,7 @@ const SYSTEM = [
 ].join(" ");
 
 const AFTER_THE_AGENT =
-  "Before the message stands the end of what the agent wrote. Use it only to understand what he means: after a question about the gym '9, not 8' changes the note about the gym. What only the agent says or proposes changes nothing.";
+  "Before the message stands the end of what the agent wrote. Use it only to understand what he means: after a question about the gym '9, not 8' changes the note about the gym. When it asks whether something shall be different from now on, his yes decides that. What only the agent says or proposes changes nothing.";
 
 const flat = (text: string): string => text.replace(/\s+/g, " ").trim().toLowerCase();
 
@@ -60,7 +59,7 @@ export async function linesAbout(db: RecallDb, task: MaintenanceTask): Promise<M
   };
   const about = await nearest(message);
   // "9, not 8" has nothing in common with the line about the gym. What the agent asked before it has.
-  return typeof agent_said === "string" ? [...new Set([...about, ...await nearest(`${agent_said.slice(-MOST_OF_THE_QUESTION)}\n${message}`)])] : about;
+  return typeof agent_said === "string" ? [...new Set([...about, ...await nearest(`${askedIn(agent_said)}\n${message}`)])] : about;
 }
 
 /** The nearest by meaning, by the words that he typed for the line then, and by the words of the line. */
@@ -196,10 +195,10 @@ function namesWhatIsOver({ older, rule }: ChangedLine): boolean {
 }
 
 /** A "not" and what stands behind it, up to the next stop. "Not only on Mondays" denies nothing. */
-const DENIED = /\b(?:not(?! only| just)|never|instead of|rather than)\b[^,.;:]*/gi;
+const DENIED = /(?:\b(?:never|instead of|rather than)|(?:\b(?:can)?not|n['’]t)(?! only| just))\b[^,.;:]*/gi;
 
 /** Numbers whole, and of a word that tells something the beginning, because an ending changes with the sentence. */
-const stemsOf = (text: string): string[] =>
+export const stemsOf = (text: string): string[] =>
   (text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter((word) => !isFunctionWord(word)).map((word) => (/\p{N}/u.test(word) ? word : word.slice(0, 5)));
 
 const quoteOf = ({ durability_evidence }: ExtractedRule): string => String(durability_evidence ?? "");

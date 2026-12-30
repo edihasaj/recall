@@ -355,6 +355,8 @@ describe("what is blanked", () => {
     ["the ipad unlocks with 14.05.92 or 14/05/92 now", ["140592"], "the ipad unlocks with [REDACTED] or [REDACTED] now"],
     ["the gate - the old one - opens with ---", ["---"], "the gate - the old one - opens with ---"],
     ["x marks it, it opens with x - y", ["x -"], "x marks it, it opens with [REDACTED] y"],
+    // A date with the same digits is another thing.
+    ["the ipad unlocks with 1230, ship it before 2026-12-30", ["1230"], "the ipad unlocks with [REDACTED], ship it before 2026-12-30"],
     // Only a part of it was copied.
     ["the ipad unlocks with 140592, order 4059 is on its way", ["1405"], "the ipad unlocks with [REDACTED], order 4059 is on its way"],
     ...["Beach-2030", "Beach\u20112030", "beach-2030", "2030", "Sunny", "-2030"].map((part) =>

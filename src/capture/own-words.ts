@@ -1,4 +1,6 @@
 import type { MemoryItem } from "../types.js";
+import { REDACTED } from "../security/redaction.js";
+import { hasFewWords } from "./own-capture.js";
 import { EXPLICIT_CONFIRM_CONTEXT, isUserWritten } from "./provenance.js";
 
 /**
@@ -18,10 +20,11 @@ const wordsOf = (text: string): string[] => text.toLowerCase().match(/[\p{L}\p{N
 
 /**
  * The sentences of the message that hold a quote, when the line is a translation of them. `quotes` are the exact words
- * on which the model bases the lines of this message, its own first. Null when the line is in the user's language, or
- * when the message does not hold the quote.
+ * on which the model bases the lines of this message, its own first. Null when the line is in the user's language, when
+ * the message does not hold the quote, or when it is too short to tell anybody anything.
  */
 export function ownWordsBehind(line: string, message: string, quotes: readonly string[]): string | null {
+  if (hasFewWords(message)) return null;
   const inMessage = new Set(wordsOf(message));
   const words = wordsOf(line);
   if (words.filter((word) => inMessage.has(word)).length >= words.length * SAME_LANGUAGE) return null;
@@ -37,7 +40,7 @@ export function ownWordsBehind(line: string, message: string, quotes: readonly s
 
 /** Whether the user has typed the words on which a model bases a line, in this order, and not the agent before him. */
 export function isTypedIn(message: string, quote: string): boolean {
-  const [typed, words] = [message, quote].map((text) => wordsOf(text.normalize("NFD").replace(/\p{M}/gu, ""))) as [string[], string[]];
+  const [typed, words] = [message, quote].map((text) => wordsOf(text.replaceAll(REDACTED, " ").normalize("NFD").replace(/\p{M}/gu, ""))) as [string[], string[]];
   if (words.length === 0) return false;
   // "e-mail" is also "email", and some languages write no spaces.
   return typed.join("").includes(words.join("")) || inOrder(words, typed) >= words.length * MOST_OF_A_QUOTE;

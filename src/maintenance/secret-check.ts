@@ -69,11 +69,12 @@ export async function blankSecrets(db: RecallDb, task: MaintenanceTask, ask: (qu
   const byAgent = [...inAgents ?? [], ...besideIt];
   const repeated = (named: readonly string[], text: string): string[] => named.flatMap((value) => asTyped(value, text) ?? []);
   const values = longestFirst([...byUser, ...repeated(byAgent, message)]);
+  const inBoth = longestFirst([...values, ...repeated(byUser, before)]);
   // Everything else first. When it stops in between, the question comes again.
-  if (values.length > 0) blankInSession(db, task, message, values, byUser);
+  if (values.length > 0) blankInSession(db, task, message, inBoth, byUser);
 
   const texts = { ...others, raw_prompt: message, ...(before ? { agent_said: before } : {}) };
-  const payload = { ...blankFields(texts, longestFirst([...values, ...byAgent, ...repeated(byUser, before)])), secrets_checked: true };
+  const payload = { ...blankFields(texts, longestFirst([...inBoth, ...byAgent])), secrets_checked: true };
   const isSame = before === agentSaid && values.length + byAgent.length === 0;
   const next = { ...task, payload, ...(isSame ? {} : withNewId(payload)) };
   db.update(memoryMaintenanceTasks).set({ payload: next.payload, target_key: next.target_key }).where(eq(memoryMaintenanceTasks.id, task.id)).run();
@@ -124,7 +125,9 @@ function asTyped(value: string, message: string): string[] | null {
   const pattern = inAnyForm(folded(value));
   const words = spansOf(/[\p{L}\p{N}]+/gu, text);
   const joined = spansOf(/[\p{L}\p{N}]+(?:[-_]+[\p{L}\p{N}]+)*/gu, text);
-  const places = spansOf(pattern, text).map((found) => ({ found, word: around(words, found), all: around(joined, found) }));
+  const places = spansOf(pattern, text).map((found) => ({ found, word: around(words, found), all: around(joined, found) }))
+    // "12-30" in "2026-12-30" is no other form of "1230".
+    .filter(({ found, all }) => bare(text.slice(found.start, found.end)) === bare(folded(value)) || (all.start === found.start && all.end === found.end));
   if (places.length === 0) return null;
   const typed = ({ start, end }: Span): string => message.slice(start, end);
   const whole = places.filter(({ found, word }) => word.start === found.start && word.end === found.end);
@@ -141,6 +144,8 @@ function inAnyForm(value: string): RegExp {
   const isWide = value.length <= 100 && parts.join("").length > 2;
   return new RegExp(isWide ? parts.map(escaped).join(String.raw`[\s_./-]{0,3}`) : value.split(/\s+/).map(escaped).join(String.raw`\s+`), "giu");
 }
+
+const bare = (text: string): string => text.toLowerCase().replace(/^[\s_./-]+|[\s_./-]+$/g, "").replace(/\s+/g, " ");
 
 interface Span {
   start: number;
