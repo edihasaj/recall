@@ -4,10 +4,13 @@ import { isEligibleForOwnCapture, truncateOwnCaptureText } from "./correction-de
 
 /** What the agent asks stands at the end of what it wrote. */
 const MOST_OF_THE_QUESTION = 400;
+/** "2", "b" and "(1)" pick one of the ways that the agent offers, also when it writes them down without a question. */
+const PICKS_ONE = /^\W*(?:\d{1,2}|\p{L})\W*$/u;
 
 /** "yes" and "2" say nothing by themselves. After a question they can decide something that lasts. */
 export function isAnswer(message: string, agent_said: string | null | undefined): boolean {
-  return message.trim() !== "" && /[?？؟]/.test(agent_said?.slice(-MOST_OF_THE_QUESTION) ?? "");
+  if (!agent_said || message.trim() === "") return false;
+  return PICKS_ONE.test(message) || /[?？؟]/.test(agent_said.slice(-MOST_OF_THE_QUESTION));
 }
 
 /** "ok 4711" says nothing that lasts, but what is stored of it may hold a secret, and only the own model can tell. */
