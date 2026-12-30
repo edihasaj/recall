@@ -301,7 +301,7 @@ describe("the question after a message of the agent", () => {
   const ask = (more: object) => buildPrompt({ kind: "extract_rules_from_prompt", payload: { raw_prompt: ANSWER, repo, ...more } } as unknown as MaintenanceTask)!;
 
   it("says that only the user's words count", () => {
-    expect(ask({ agent_said: ASKED }).system).toContain("never return what only the agent says, proposes, asks or has done");
+    expect(ask({ agent_said: ASKED }).system).toContain("never return what only the agent says, proposes or has done");
   });
 
   it("is the same as before when there is none", () => {
