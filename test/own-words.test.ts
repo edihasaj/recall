@@ -78,6 +78,13 @@ describe("which words of the user stay with a line", () => {
     expect([ownWordsBehind("Answer in Chinese.", "用中文", ["用中文"]), ownWordsBehind("Always answer in Chinese.", "以后都用中文回答", ["以后都用中文回答"])]).toEqual([null, "以后都用中文回答"]);
   });
 
+  it("is nothing when the line holds his words already, numbers aside", () => {
+    const line = "Bookings of the gym are kept for a day; then remind twice and cancel after 3 days.";
+    expect(ownWordsBehind(line, "remind twice, then cancel after 3 days", ["remind twice"])).toBeNull();
+    expect(ownWordsBehind(line, "remind twice, then cancel, that is what vesa wants after 3 days", ["remind twice"])).toBe("remind twice, then cancel, that is what vesa wants after 3 days");
+    expect(ownWordsBehind("At the pear it costs 2.50 instead of 3 now, for 2 of them.", "birne 2,50 statt 3 für 2", ["birne 2,50"])).toBe("birne 2,50 statt 3 für 2");
+  });
+
   it("is nothing when the agent had written the same before", () => {
     expect(ownWordsBehind(LINE, QUOTE, [QUOTE], `Schreibe ich das so: ${QUOTE}?`)).toBeNull();
     expect(ownWordsBehind(LINE, QUOTE, [QUOTE], "Was kostet die Lieferung jetzt?")).toBe(QUOTE);
