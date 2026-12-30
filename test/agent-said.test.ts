@@ -237,6 +237,28 @@ describe("what the agent wrote", () => {
     expect(everythingKept()).not.toContain("140592");
   });
 
+  it.each([
+    ["1405 92 is right, exporter off elm", "The ipad unlocks with 140592 now, right?", "140592"],
+    ["copper lantern 77 is right, exporter off elm", "The gate opens with Copper-Lantern-77 now, right?", "Copper-Lantern-77"],
+    ["copper lantern 77 is right, and keep the exporter off elm for as long as it runs", "The gate opens with Copper-Lantern-77 now, right?", "Copper-Lantern-77"],
+  ])("also when he types it in another way: %s", async (message, asked, secret) => {
+    stub.named = (question: string) => ({ secrets: question.includes(secret) ? [secret] : [] });
+    await type(message, session(asked));
+    await dispatchPendingTasks(db, { provider: "own" });
+    expect(everythingKept()).toContain("[REDACTED] is right, ");
+    expect(everythingKept()).not.toMatch(/1405|lantern/i);
+  });
+
+  it("says nothing about a longer number of the user in which it stands", async () => {
+    stub.named = (asked: string) => ({ secrets: asked.includes("4821 now") ? ["4821"] : [] });
+    await type("yes, and use port 48210", session("The gate opens with 4821 now. Shall I go on?"));
+    await dispatchPendingTasks(db, { provider: "own" });
+    expect(JSON.stringify(stub.requests)).toContain("yes, and use port 48210");
+    expect(JSON.stringify(stub.requests)).not.toContain("4821 now");
+    await type("port 48210 refuses connections");
+    expect(waiting()).toMatchObject([{ raw_prompt: "port 48210 refuses connections" }]);
+  });
+
   it("holds no message back when a PIN in it is only seen beside the message", async () => {
     stub.named = (asked: string) => ({ secrets: asked.includes("WHAT THE AGENT WROTE") ? ["140592"] : [] });
     await type(ANSWER, session("The ipad unlocks with 140592 now. Shall the exporter run on elm?"));
