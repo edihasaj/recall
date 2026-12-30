@@ -88,7 +88,7 @@ finish() {
   if [[ "$result" != success && "$stopped" == true ]]; then
     "$app/Contents/Resources/Runtime/bin/recall" daemon restart || true
   fi
-  /usr/bin/open "$app" || true
+  /usr/bin/open -g "$app" --args --background || true
   if [[ "$result" == success ]]; then
     /bin/rm -f "$state"
     /bin/rm -rf "$stage"

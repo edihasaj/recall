@@ -22,7 +22,7 @@ finish() {
   status=$?
   printf '%s\t%s\n' "$result" "$version" > "$result_file"
   if [[ -d /Applications/Recall.app ]]; then
-    /usr/bin/open /Applications/Recall.app || true
+    /usr/bin/open -g /Applications/Recall.app --args --background || true
   else
     /usr/bin/open "https://github.com/edihasaj/recall/releases/tag/v$version" || true
   fi

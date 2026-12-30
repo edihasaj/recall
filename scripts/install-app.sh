@@ -41,7 +41,7 @@ mv "$staging_path" "$target_path"
   daemon start || true
 
 # Best-effort GUI relaunch + async cleanup of the old bundle.
-open "$target_path" || true
+open -g "$target_path" --args --background || true
 if [[ -e "$backup_path" ]]; then
   # Drop the old bundle from LaunchServices *before* it moves to the Trash.
   # A trashed .app stays registered until the Trash is emptied, so without

@@ -57,7 +57,7 @@ if [[ '${release}' == '${version}' && "$*" == 'daemon restart' && "$FAIL_RESTART
     if (process.env.BAD_SIGNATURE) process.exit(1);
   `);
   const spctl = mock("spctl", `if (process.env.BAD_NOTARIZATION) process.exit(1);`);
-  const open = mock("open", `require('fs').appendFileSync(process.env.CALLS, 'open ' + process.argv.at(-1) + '\\n');`);
+  const open = mock("open", `require('fs').appendFileSync(process.env.CALLS, 'open ' + process.argv.slice(2).join(' ') + '\\n');`);
   const mv = mock("mv", `
     const args = process.argv.slice(2);
     if (process.env.FAIL_SWAP && args[0].endsWith('/unpacked/Recall.app') && args[1] === process.env.APP) process.exit(1);
@@ -93,7 +93,7 @@ suite("direct macOS updater", () => {
     expect(readFileSync(f.result, "utf8")).toBe(`success\t${version}\n`);
     expect(existsSync(stage)).toBe(false);
     expect(readFileSync(f.calls, "utf8")).toContain('identifier "com.edihasaj.recall" and certificate leaf[subject.OU] = "T8J48M4QVY"');
-    expect(readFileSync(f.calls, "utf8")).toContain(`open ${f.app}`);
+    expect(readFileSync(f.calls, "utf8")).toContain(`open -g ${f.app} --args --background`);
   });
 
   it.each(["BAD_CHECKSUM", "BAD_SIGNATURE", "BAD_NOTARIZATION"])("rejects %s before touching the installed app", (failure) => {
@@ -134,7 +134,7 @@ suite("direct macOS updater", () => {
     expect(readFileSync(join(f.home, ".recall", "recall.db"), "utf8")).toBe("local memories");
     expect(readFileSync(f.result, "utf8")).toBe(`failed\t${version}\n`);
     expect(readFileSync(f.calls, "utf8")).toContain("2.0.2 daemon restart");
-    expect(readFileSync(f.calls, "utf8")).toContain(`open ${f.app}`);
+    expect(readFileSync(f.calls, "utf8")).toContain(`open -g ${f.app} --args --background`);
     // HEALTH_VERSION exhausts all 30 health attempts, each spawning two Node
     // processes (mocked curl + node -e). Bounded by process start-up, not sleep.
   }, 30_000);
