@@ -45,6 +45,11 @@ export function resolveSessionListMode(
   return "all";
 }
 
+/** What a session gets at its start: nothing when the hooks are told to give agents nothing. */
+export function givenListMode(): SessionListMode {
+  return process.env.RECALL_HOOK_INJECT_CONTEXT === "false" ? "off" : resolveSessionListMode();
+}
+
 export interface SessionListPart {
   text: string;
   memory_ids: string[];
@@ -64,6 +69,9 @@ interface ListedMemory {
   said_last: MemoryItem;
   text: string;
   is_translated: boolean;
+  is_everywhere: boolean;
+  /** The later line that says otherwise, when this one stays all the same. */
+  instead?: ListedMemory | null;
 }
 
 /** One line of the list as data, for a program on this computer that shows it itself. */
@@ -76,6 +84,8 @@ export interface ToldLine {
   confirmed: boolean;
   /** It holds in all of his projects and not only in this one. */
   everywhere: boolean;
+  /** The later line that says otherwise. This one no longer holds then. */
+  replaced_by: string | null;
 }
 
 export type SessionListGroup = "confirmed" | "waiting";
@@ -104,12 +114,13 @@ export function buildSessionList(
 /** The same lines, oldest first, and also the ones that have no room on the list of a session. */
 export function toldLines(db: RecallDb, req: { repo: string; mode: SessionListMode }): ToldLine[] {
   if (req.mode === "off") return [];
-  return memoriesHere(db, req).map(({ id, text, said_at, group, said_last }) => ({
+  return memoriesHere(db, req).map(({ id, text, said_at, group, is_everywhere, instead }) => ({
     memory_id: id,
     text,
     said_at: new Date(said_at).toISOString(),
     confirmed: group === "confirmed",
-    everywhere: said_last.scope === "global",
+    everywhere: is_everywhere,
+    replaced_by: instead?.id ?? null,
   }));
 }
 
@@ -176,8 +187,7 @@ function memoriesHere(db: RecallDb, req: ListRequest): ListedMemory[] {
     // What he took back is gone. But what he confirmed goes only for what he confirmed too, and a translated line may
     // be the only place where a name stands. These stay, and say where to look.
     if (instead && !entry.is_translated && (entry.group === "waiting" || instead.group === "confirmed")) return [];
-    const over = instead ? ` (no longer holds, see the line of ${renderSaidAt(instead.said_at)})` : "";
-    return [{ ...entry, text: `${entry.text}${over}` }];
+    return [{ ...entry, instead }];
   });
 }
 
@@ -236,8 +246,9 @@ function charsOf(part: PackedPart, group: Group, entry: ListedMemory): number {
   return lineOf(entry).length + 1 + (part[group].length > 0 ? 0 : HEADINGS[group].length + 2);
 }
 
-function lineOf({ said_at, text }: ListedMemory): string {
-  return `${renderSaidAt(said_at)} ${text}`;
+function lineOf({ said_at, text, instead }: ListedMemory): string {
+  const over = instead ? ` (no longer holds, see the line of ${renderSaidAt(instead.said_at)})` : "";
+  return `${renderSaidAt(said_at)} ${text}${over}`;
 }
 
 function headerFor(repo: string | null, isTranslated: boolean): Header {
@@ -264,7 +275,10 @@ function toListedMemory(memory: MemoryItem, group: Group): ListedMemory {
   const words = cut(renderMemoryText(memory), SESSION_LIST_LINE_MAX_CHARS);
   const own = renderOwnWords(memory);
   const text = `${words}${limitOf(memory.path_scope, words)}${own}`;
-  return { id: memory.id, group, said_at: lastSaidAt(memory), said_last: memory, text, is_translated: own !== "" };
+  return {
+    id: memory.id, group, said_at: lastSaidAt(memory), said_last: memory, text,
+    is_translated: own !== "", is_everywhere: memory.scope === "global",
+  };
 }
 
 /** A line that names the file is mostly about it and not limited to it: "The test data is in seeds/demo.sql." */

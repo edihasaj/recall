@@ -12,7 +12,7 @@ import { writeRepoContextArtifact } from "../../artifacts/context.js";
 import { createActivityEvent } from "../../models/activity.js";
 import { emit as emitEvent } from "../events.js";
 import { recordSignal, getSignalStats } from "../../feedback/implicit.js";
-import { resolveSessionListMode, toldLines } from "../../compiler/session-list.js";
+import { givenListMode, toldLines } from "../../compiler/session-list.js";
 import { canonicalizeRepoSlug } from "../../repo/aliases.js";
 
 export async function handleMemoriesRoutes(ctx: RouteContext): Promise<boolean> {
@@ -95,7 +95,7 @@ export async function handleMemoriesRoutes(ctx: RouteContext): Promise<boolean> 
   if (path === "/told" && method === "GET") {
     const repo = canonicalizeRepoSlug(db, url.searchParams.get("repo"));
     if (!repo) return send(res, 400, { error: "repo required" });
-    const mode = resolveSessionListMode();
+    const mode = givenListMode();
     return send(res, 200, { repo, mode, lines: toldLines(db, { repo, mode }) });
   }
 

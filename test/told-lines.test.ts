@@ -41,10 +41,30 @@ describe("what the user told agents, for another program", () => {
     const everywhere = said("Answer in short sentences.", ["2026-01-03"], { scope: "global", repo: undefined });
     said("Gadget is free.", ["2026-01-04"], { repo: "owner/gadget" });
     expect(await told(`?repo=${REPO}`)).toEqual({ status: 200, body: { repo: REPO, mode: "all", lines: [
-      { memory_id: everywhere, text: "Answer in short sentences.", said_at: "2026-01-03T09:30:00.000Z", confirmed: false, everywhere: true },
-      { memory_id: twice, text: "Prices of Widget include the tax.", said_at: "2026-01-05T09:30:00.000Z", confirmed: true, everywhere: false },
-      { memory_id: once, text: "Widget stays offline until I say yes.", said_at: "2026-02-01T09:30:00.000Z", confirmed: false, everywhere: false },
+      { memory_id: everywhere, text: "Answer in short sentences.", said_at: "2026-01-03T09:30:00.000Z", confirmed: false, everywhere: true, replaced_by: null },
+      { memory_id: twice, text: "Prices of Widget include the tax.", said_at: "2026-01-05T09:30:00.000Z", confirmed: true, everywhere: false, replaced_by: null },
+      { memory_id: once, text: "Widget stays offline until I say yes.", said_at: "2026-02-01T09:30:00.000Z", confirmed: false, everywhere: false, replaced_by: null },
     ] } });
+  });
+
+  it.each([
+    ["everywhere", ["2026-01-03", "2026-01-06"], ["2026-03-03"], true],
+    ["here", ["2026-01-03"], ["2026-03-02", "2026-03-03"], false],
+  ])("says of the same words in both places what holds for the confirmed one: %s", async (_, all, here, everywhere) => {
+    const ids = [said("Answer in English.", all, { scope: "global", repo: undefined }), said("Answer in English.", here)];
+    expect((await told(`?repo=${REPO}`)).body.lines).toEqual([
+      { memory_id: ids[everywhere ? 0 : 1], text: "Answer in English.", said_at: "2026-03-03T09:30:00.000Z", confirmed: true, everywhere, replaced_by: null },
+    ]);
+  });
+
+  it("names the later line when the older one stays without holding any more", async () => {
+    const older = said("Always use tabs for indentation.", ["2026-01-01", "2026-01-02"]);
+    const later = said("Always use spaces for indentation, no longer tabs.", ["2026-02-01"]);
+    expect((await told(`?repo=${REPO}`)).body.lines).toMatchObject([
+      { memory_id: older, text: "Always use tabs for indentation.", replaced_by: later },
+      { memory_id: later, replaced_by: null },
+    ]);
+    expect(buildSessionList(db, { repo: REPO }).parts[0]!.text).toContain("Always use tabs for indentation. (no longer holds, see the line of 2026-02-01 ");
   });
 
   it("holds what stands on the list of a session, and nothing else", async () => {
@@ -77,6 +97,9 @@ describe("what the user told agents, for another program", () => {
     vi.stubEnv("RECALL_SESSION_LIST", "confirmed");
     expect((await told(`?repo=${REPO}`)).body).toMatchObject({ mode: "confirmed", lines: [{ text: "Said twice." }] });
     vi.stubEnv("RECALL_SESSION_LIST", "off");
+    expect((await told(`?repo=${REPO}`)).body).toEqual({ repo: REPO, mode: "off", lines: [] });
+    vi.stubEnv("RECALL_SESSION_LIST", undefined);
+    vi.stubEnv("RECALL_HOOK_INJECT_CONTEXT", "false");
     expect((await told(`?repo=${REPO}`)).body).toEqual({ repo: REPO, mode: "off", lines: [] });
   });
 

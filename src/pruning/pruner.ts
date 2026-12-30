@@ -32,7 +32,7 @@ import {
   loopRepoForMemory,
 } from "./loop-activity.js";
 import { RESTORE_ACTOR, RESTORE_REASON_PREFIX } from "./restore.js";
-import { resolveSessionListMode, sessionListGroup, type SessionListGroup } from "../compiler/session-list.js";
+import { givenListMode, sessionListGroup, type SessionListGroup } from "../compiler/session-list.js";
 
 const DEFAULT_CONFIG: PruneConfig = {
   candidate_unconfirmed_days: 30,
@@ -81,7 +81,7 @@ export interface PruneResult {
  * and what was said once stays until one of the later limits (steps 1b and 2).
  */
 function placeOnList(memory: MemoryItem): SessionListGroup | null {
-  const mode = process.env.RECALL_HOOK_INJECT_CONTEXT === "false" ? "off" : resolveSessionListMode();
+  const mode = givenListMode();
   // One of a single session stands on the list of that session only.
   if (mode === "off" || memory.scope === "session") return null;
   const group = sessionListGroup(memory);
