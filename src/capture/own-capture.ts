@@ -1,4 +1,5 @@
 import { hasProviderConfigured } from "../credentials/keychain.js";
+import { REDACTED } from "../security/redaction.js";
 import { mayHoldSecret } from "../security/secret-phrases.js";
 import { isEligibleForOwnCapture, truncateOwnCaptureText } from "./correction-detect.js";
 
@@ -6,12 +7,15 @@ import { isEligibleForOwnCapture, truncateOwnCaptureText } from "./correction-de
 export const askedIn = (agent_said: string): string => agent_said.slice(-400);
 
 /** "2", "b" and "(1)" pick one of the ways that the agent offers, also when it writes them down without a question. */
-const PICKS_ONE = /^[^\p{L}\p{N}]*(?:\d{1,2}|\p{L})[^\p{L}\p{N}]*$/u;
+const PICKS_ONE = /^[^\p{L}\p{N}]*(?:\p{Nd}{1,2}|\p{L})[^\p{L}\p{N}]*$/u;
+
+/** "…/order?id=4" asks nothing. */
+const ASKS = /\?(?![\w=&/%-])|[？؟]/;
 
 /** "yes" and "2" say nothing by themselves. After a question they can decide something that lasts. */
 export function isAnswer(message: string, agent_said: string | null | undefined): boolean {
-  if (!agent_said || message.trim() === "") return false;
-  return PICKS_ONE.test(message) || /[?？؟]/.test(askedIn(agent_said));
+  if (!agent_said || message.replaceAll(REDACTED, "").trim() === "") return false;
+  return PICKS_ONE.test(message) || ASKS.test(askedIn(agent_said));
 }
 
 /** "ok 4711" says nothing that lasts, but what is stored of it may hold a secret, and only the own model can tell. */
@@ -27,12 +31,12 @@ export function isForSecretsOnly(message: string, agent_said?: string): boolean 
  * and no facts, so a message that has to match them first is mostly lost. Nobody else reads
  * every message, because a paid model would cost with each of them.
  */
-export function forOwnModel(message: string, lastAnswer: () => string | null): { text: string; agent_said?: string } | null {
+export function forOwnModel(message: string, lastAnswer: (asTheEnd: boolean) => string | null): { text: string; agent_said?: string } | null {
   if (process.env.RECALL_LLM_CAPTURE_DISABLED === "true") return null;
   const isLong = isEligibleForOwnCapture(message) || mayHoldSecret(message);
-  const asked = isLong ? null : lastAnswer();
+  const asked = isLong ? null : lastAnswer(true);
   // Too short, and no question before it: do not even ask the Keychain.
   if (!(isLong || isAnswer(message, asked)) || !hasProviderConfigured("own")) return null;
-  const agent_said = asked ?? lastAnswer();
+  const agent_said = asked ?? lastAnswer(false);
   return { text: truncateOwnCaptureText(message), ...(agent_said ? { agent_said } : {}) };
 }

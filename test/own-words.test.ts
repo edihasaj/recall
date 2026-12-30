@@ -33,6 +33,10 @@ describe("whether the user has typed a quote", () => {
     expect(isTypedIn(`${MESSAGE}. ändere keinen ohne ihn`, quote)).toBe(expected);
   });
 
+  it("counts what was blanked as no word of his", () => {
+    expect([isTypedIn("[REDACTED]", "[REDACTED]"), isTypedIn("the gate opens with [REDACTED], keep it shut", "[REDACTED], keep it shut")]).toEqual([false, true]);
+  });
+
   it("works for a language that writes no spaces", () => {
     expect([isTypedIn("请以后都用中文回答，谢谢", "以后都用中文"), isTypedIn("别用elm，保持干净", "别用 elm"), isTypedIn("请以后都用中文回答", "部署到新服务器")]).toEqual([true, true, false]);
   });

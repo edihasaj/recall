@@ -58,7 +58,7 @@ const READ_AS_ANSWER =
 // thing, and with it all 46 with the name. It needs both sides: asked for the name alone, the model also returned 7 of 64
 // answers about the work of the day, and with this 1. Measure again after a change.
 const AT_THE_END =
-  "When the agent asked about now, or which way to take for this one post, build, file or meeting, his answer to that is nothing that lasts. When it asked about every case, from now on, in general or as a rule, his answer decides that for good. Its text then names the product, app, shop, customer or project that it is about, also when only the agent has named it, in a sentence before its question.";
+  "When the agent asked about now, or which way to take for this one post, build, file or meeting, his answer to that is nothing that lasts. When it asked about every case, from now on, in general or as a rule, his answer decides that for good. The text that you return for it names the product, app, shop, customer or project that it is about, also when only the agent has named it, in a sentence before its question.";
 
 function buildExtractRulesFromPromptPrompt(task: MaintenanceTask): Prompt {
   const payload = task.payload as {

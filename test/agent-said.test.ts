@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readable } from "node:stream";
@@ -189,6 +189,15 @@ describe("a short answer", () => {
     const [saved] = queryMemories(db, { repo });
     expect(saved).toMatchObject({ text: "Run the tests before every push.", evidence: [{ context: "po", typed: true }] });
     expect(saved!.evidence[0]).not.toHaveProperty("own_words");
+  });
+
+  it("is not read when it is only a no and the agent was at work", async () => {
+    const asked = session("Shall I switch every repo from now on? I look at the lockfile first.");
+    appendFileSync(asked, `${JSON.stringify({ type: "assistant", message: { role: "assistant", content: [{ type: "tool_use", name: "Bash" }] } })}\n`);
+    await type("no", asked);
+    expect(waiting()).toEqual([]);
+    await type(ANSWER, asked);
+    expect(waiting()).toMatchObject([{ raw_prompt: ANSWER, agent_said: "Shall I switch every repo from now on? I look at the lockfile first." }]);
   });
 
   it("is read also when it is a mere number, which might as well be a PIN", async () => {

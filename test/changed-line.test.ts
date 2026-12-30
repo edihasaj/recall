@@ -203,6 +203,7 @@ describe("a message in which the model also finds something alone", () => {
     ["The gym opens at 9 instead of 8 like before."],
     ["The gym never opens at 8 again, it opens at 9."],
     ["The gym opens at 9, it doesn't open at 8."],
+    ["The gym opens at 9, it cannot open at 8."],
   ])("sees in other words too that something is over: %s", async (now) => {
     line("The gym opens at 8.");
     finds(["The opening is at 9.", "the gym opens at 9 now"]);
@@ -215,6 +216,7 @@ describe("a message in which the model also finds something alone", () => {
     ["Collect the changes of the gym for the notes, not for the shop, and start a changelog now.", "Collect the changes of the gym for the notes, not for the shop."],
     ["Never change the gym on Fridays, and do not on Mondays either.", "Do not change the gym on Fridays."],
     ["Show the times of the gym not only on Mondays, but daily.", "Show the times of the gym on Mondays."],
+    ["Show the times of the gym daily, it doesn't only open on Mondays.", "Show the times of the gym on Mondays."],
     ["Collect the changes of the gym for the notes, and never collect them for the shop, and start a changelog now.", "Collect the changes of the gym for the notes."],
     ["Keep the gym exporter on elm, and do not run the gym exporter at night, and start a changelog now.", "Keep the gym exporter on elm."],
     ["The gym opens daily, but never at noon, and start a changelog now.", "The gym opens at 8."],

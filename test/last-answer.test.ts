@@ -52,6 +52,25 @@ describe("what the agent wrote last", () => {
     expect(lastAnswerIn(session(claude([{ type: "text", text: "Mine." }]), claude([{ type: "text", text: "The helper's." }], { isSidechain: true })))).toBe("Mine.");
   });
 
+  it("is no end when the agent went on after it, or when the user stopped it", () => {
+    const asked = "Every repo from now on? I look at the lockfile first.";
+    const asks = claude([{ type: "text", text: asked }]);
+    const call = claude([{ type: "tool_use", name: "Bash", input: { command: "ls" } }]);
+    const user = (content: unknown) => ({ type: "user", message: { role: "user", content } });
+    const result = user([{ type: "tool_result", content: "[Request interrupted by user]" }]);
+    const stopped = user([{ type: "text", text: "[Request interrupted by user]" }]);
+    const item = (type: string, kind = "response_item") => ({ type: kind, payload: { type } });
+    const asEnd = (...records: unknown[]) => [lastAnswerIn(session(...records), true), lastAnswerIn(session(...records))];
+    for (const after of [[call], [call, result], [stopped], [call, result, stopped]]) expect(asEnd(asks, ...after)).toEqual([null, asked]);
+    expect(asEnd(claude([{ type: "text", text: asked }, { type: "tool_use", name: "Bash" }]))).toEqual([null, asked]);
+    // What came before it, what a helper does, and what only looks like a stop.
+    for (const after of [[], [{ ...call, isSidechain: true }], [result], [user("assistant")], [user([null, { type: "text", text: "assistant" }])], [{ type: "system", content: "assistant" }]]) {
+      expect(asEnd(call, result, stopped, asks, ...after)).toEqual([asked, asked]);
+    }
+    for (const after of [item("function_call"), item("custom_tool_call"), item("turn_aborted", "event_msg")]) expect(asEnd(codex(asked), after)).toEqual([null, asked]);
+    for (const after of [item("reasoning"), item("function_call_output"), item("task_complete", "event_msg")]) expect(asEnd(item("function_call"), codex(asked), after)).toEqual([asked, asked]);
+  });
+
   it("is the end of a long text", () => {
     const answer = lastAnswerIn(session(claude([{ type: "text", text: `${"a".repeat(5_000)} Shall it go on elm?` }])))!;
     expect(answer).toHaveLength(1_500);

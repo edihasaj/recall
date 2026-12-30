@@ -304,7 +304,7 @@ A model judges what lasts. The patterns of path B only decide who is asked:
 
    | Model | Reads |
    |---|---|
-   | Your own (`own`) | Every message with at least 8 characters outside code fences, except one that a [program](reliability.md#agent-authored-prompts) wrote, in any language, also one that asks something. A fact often stands beside a question. A shorter one when it answers something that the agent has asked ("yes", "2"). Of any other short one it is only asked whether it holds a secret. |
+   | Your own (`own`) | Every message with at least 8 characters outside code fences, except one that a [program](reliability.md#agent-authored-prompts) wrote, in any language, also one that asks something. A fact often stands beside a question. A shorter one when the agent had asked something ("yes"), or when it is a mere number or letter that picks one of its ways ("2"). Of any other short one it is only asked whether it holds a secret. |
    | Anthropic, Azure OpenAI, OpenAI | A message in which the patterns of path B find a rule, because each call costs. |
 
    What an agent reports with `capture_correction` goes to either of them. So a fact in
@@ -316,8 +316,9 @@ A model judges what lasts. The patterns of path B only decide who is asked:
    or proposes is not your word, also when you say ok to it: a line is saved only when your message holds the words that
    it is based on. One thing is different: when the agent asks plainly whether something shall hold from now on or in
    every case, your "yes", "no" or "2" decides that, and Recall saves what you decided. After "shall I push it?" your yes
-   says nothing that lasts. A paid model does not get this text. Of 60 invented answers with something lasting, all came onto the
-   list with it, and 34 without it.
+   says nothing that lasts. A mere "no" is not read either when the agent went on working after its question or when you
+   stopped it, because it may be about that. A paid model does not get this text. Of 60 invented answers with something
+   lasting, all came onto the list with it, and 34 without it.
    The text waits in Recall's database together with your message, and leaves it when your model has answered or when
    Recall gives up on the message. A [daily backup](reliability.md#backup-guarantees) that is made in between holds it too, until a
    newer one takes its place.

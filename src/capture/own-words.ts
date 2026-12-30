@@ -1,4 +1,5 @@
 import type { MemoryItem } from "../types.js";
+import { REDACTED } from "../security/redaction.js";
 import { isEligibleForOwnCapture } from "./correction-detect.js";
 import { EXPLICIT_CONFIRM_CONTEXT, isUserWritten } from "./provenance.js";
 
@@ -40,7 +41,7 @@ export function ownWordsBehind(line: string, message: string, quotes: readonly s
 
 /** Whether the user has typed the words on which a model bases a line, in this order, and not the agent before him. */
 export function isTypedIn(message: string, quote: string): boolean {
-  const [typed, words] = [message, quote].map((text) => wordsOf(text.normalize("NFD").replace(/\p{M}/gu, ""))) as [string[], string[]];
+  const [typed, words] = [message, quote].map((text) => wordsOf(text.replaceAll(REDACTED, " ").normalize("NFD").replace(/\p{M}/gu, ""))) as [string[], string[]];
   if (words.length === 0) return false;
   // "e-mail" is also "email", and some languages write no spaces.
   return typed.join("").includes(words.join("")) || inOrder(words, typed) >= words.length * MOST_OF_A_QUOTE;
