@@ -199,6 +199,9 @@ describe("a message in which the model also finds something alone", () => {
     ["The gym opens at 9, not at 8."],
     ["The gym opens at 9 instead of 8."],
     ["The gym opens at 9 rather than at 8."],
+    ["The gym opens at 9, not at 8 anymore."],
+    ["The gym opens at 9 instead of 8 like before."],
+    ["The gym never opens at 8 again, it opens at 9."],
   ])("sees in other words too that something is over: %s", async (now) => {
     line("The gym opens at 8.");
     finds(["The opening is at 9.", "the gym opens at 9 now"]);

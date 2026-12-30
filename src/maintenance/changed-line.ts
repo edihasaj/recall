@@ -186,22 +186,22 @@ export function withAboutLines(task: MaintenanceTask, found: readonly ExtractedR
 
 /**
  * "And start a CHANGELOG.md" was read as a new version of an outdated line about release notes, and gave it a new date.
- * What only adds something is no new version, when the message alone says it as well. "At 9, not at 8" is one when the
- * older line said "at 8", but not "never on Friday, and not on Monday" after "never on Friday".
+ * What only adds something is no new version, when the message alone says it as well. "At 9, not at 8 any more" is one
+ * when the older line said "at 8", but not "never on Friday, and not on Monday" after "never on Friday".
  */
 function namesWhatIsOver({ older, rule }: ChangedLine): boolean {
   if (/\b(?:no longer|except)\b/i.test(rule.text)) return true;
-  const [before, held] = [partsDenied(older.text), new Set(stemsOf(older.text))];
-  return partsDenied(rule.text).some((part) => part && !before.includes(part) && part.split(" ").every((stem) => held.has(stem)));
+  const [before, held] = [partsDenied(older.text), stemsOf(older.text)];
+  return partsDenied(rule.text).some((part) => !before.includes(part) && part.split(" ").some((stem) => held.includes(stem)));
 }
 
-/** What stands behind each "not", up to the next stop. */
+/** What stands behind each "not", up to the next stop. "Not only on Mondays" denies nothing. */
 const partsDenied = (text: string): string[] =>
-  [...text.matchAll(/\b(?:not|never|instead of|rather than)\b([^,.;:]*)/gi)].map(([, part]) => stemsOf(part!).join(" "));
+  [...text.matchAll(/\b(?:not(?! only| just)|never|instead of|rather than)\b([^,.;:]*)/gi)].map(([, part]) => stemsOf(part!).join(" "));
 
-/** Numbers whole, and of a word the beginning, because an ending changes with the sentence. */
+/** Numbers whole, and of a word that tells something the beginning, because an ending changes with the sentence. */
 const stemsOf = (text: string): string[] =>
-  (text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).map((word) => (/\p{N}/u.test(word) ? word : word.slice(0, 5)));
+  (text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter((word) => !isFunctionWord(word)).map((word) => (/\p{N}/u.test(word) ? word : word.slice(0, 5)));
 
 const quoteOf = ({ durability_evidence }: ExtractedRule): string => String(durability_evidence ?? "");
 
