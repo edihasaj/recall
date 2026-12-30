@@ -451,6 +451,8 @@ describe("the question whether he has decided it", () => {
     expect(texts()).toEqual(["Invoices are printed."]);
     const [system, user] = stub.aboutDecisions[0]!.body.messages as Array<{ content: string }>;
     expect(system!.content).toContain("What the agent thinks, proposes, has done or will do beside that question is no decision of his");
+    // As a changed line reads.
+    expect(system!.content).toContain("A note that ends with 'now, no longer …' says what holds from now on");
     expect(user!.content).toContain(`WHAT THE AGENT WROTE:\n${JSON.stringify(AT_WORK)}\n\nHIS ANSWER:\n"yes"\n\nTHE NEW NOTES:\n1. The order number is on top.\n2. Invoices are printed.\n\nReturn JSON`);
   });
 
