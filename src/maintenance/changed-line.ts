@@ -198,7 +198,7 @@ function namesWhatIsOver({ older, rule }: ChangedLine): boolean {
 const DENIED = /(?:\b(?:never|instead of|rather than)|(?:\b(?:can)?not|n['’]t)(?! only| just))\b[^,.;:]*/gi;
 
 /** Numbers whole, and of a word that tells something the beginning, because an ending changes with the sentence. */
-const stemsOf = (text: string): string[] =>
+export const stemsOf = (text: string): string[] =>
   (text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter((word) => !isFunctionWord(word)).map((word) => (/\p{N}/u.test(word) ? word : word.slice(0, 5)));
 
 const quoteOf = ({ durability_evidence }: ExtractedRule): string => String(durability_evidence ?? "");

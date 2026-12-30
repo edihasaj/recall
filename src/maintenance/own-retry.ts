@@ -14,10 +14,11 @@ import {
 // not use this file.
 
 /**
- * A message takes up to seven questions: the secrets in what the agent wrote before it, those in the message, what lasts,
- * what it changes, a second look, what a short one says by itself, and whether he decided it. Each may take the whole limit.
+ * A message takes up to nine questions: the secrets in what the agent wrote before it, those in the message, what lasts,
+ * what it changes, a second look, whether he decided it by a short one, and what that says by itself, with a change and a
+ * second look again. Each may take the whole limit.
  */
-export const OWN_LEASE_SECONDS = Math.ceil((7 * OWN_CALL_TIMEOUT_MS) / 1000) + 60;
+export const OWN_LEASE_SECONDS = Math.ceil((9 * OWN_CALL_TIMEOUT_MS) / 1000) + 60;
 
 const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
