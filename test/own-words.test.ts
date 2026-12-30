@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ownWordsBehind, ownWordsOf } from "../src/capture/own-words.js";
+import { isTypedIn, ownWordsBehind, ownWordsOf } from "../src/capture/own-words.js";
 import { closeDb, type RecallDb } from "../src/db/client.js";
 import { compileContext, compileContextHybrid } from "../src/compiler/context.js";
 import { renderOwnWords } from "../src/compiler/context-render.js";
@@ -16,6 +16,27 @@ import { clearOwnEnv, freshOwnStore, startOwnStub, useOwnEnv, type OwnStub } fro
 const MESSAGE = "schau kurz warum der test rot ist. die lieferung bei birne kostet jetzt 2,50 statt 3";
 const LINE = "The delivery at the pear costs 2.50 now instead of 3.";
 const QUOTE = "die lieferung bei birne kostet jetzt 2,50 statt 3";
+
+describe("whether the user has typed a quote", () => {
+  it.each([
+    ["as it stands there", "kostet jetzt 2,50", true],
+    ["with other signs and spaces", "Kostet  jetzt 2,50!", true],
+    ["without its accents", "andere keinen", true],
+    ["with one word of four in another way", "lieferung bei birne costs", true],
+    ["with two words of four in another way", "delivery bei birne costs", false],
+    ["of somebody else", "der server ash ist neu", false],
+    ["with a word written in two", "die Liefer-ung bei Birne kostet", true],
+    ["with words that stand elsewhere in it", "jetzt kostet die lieferung rot", false],
+    ["that is empty", "", false],
+    ["that has no word", "…", false],
+  ])("%s", (_, quote, expected) => {
+    expect(isTypedIn(`${MESSAGE}. ändere keinen ohne ihn`, quote)).toBe(expected);
+  });
+
+  it("works for a language that writes no spaces", () => {
+    expect([isTypedIn("请以后都用中文回答，谢谢", "以后都用中文"), isTypedIn("别用elm，保持干净", "别用 elm"), isTypedIn("请以后都用中文回答", "部署到新服务器")]).toEqual([true, true, false]);
+  });
+});
 
 describe("which words of the user stay with a line", () => {
   it("is his sentence with the quote, and not the order beside it", () => {

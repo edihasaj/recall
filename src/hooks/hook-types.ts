@@ -28,6 +28,8 @@ export interface PromptHookInput {
   prev_assistant_turn?: string;
   recent_tool_calls?: readonly RecentToolCall[];
   agent?: string;
+  /** The file in which the agent keeps this session. */
+  transcript_path?: string | null;
   /**
    * The prompt was written by another agent or a script (Codex `exec`,
    * subagent or MCP-server threads, `claude -p`), not typed by the user. Memory

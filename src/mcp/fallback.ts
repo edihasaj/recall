@@ -17,6 +17,8 @@ export interface CaptureCorrectionInput {
   session_id?: string;
   agent?: string;
   prev_assistant_turn?: string;
+  /** Only the prompt hook reads it from the agent's file, for the own model. */
+  agent_said?: string;
   recent_tool_calls?: readonly RecentToolCall[];
   /** What the correction affects, written by the capturing agent; stored as memories.note. */
   affects?: string;
@@ -86,6 +88,7 @@ export async function captureCorrectionFallback(
     path: input.path,
     agent: input.agent,
     prev_assistant_turn: input.prev_assistant_turn,
+    agent_said: input.agent_said,
     recent_tool_calls: input.recent_tool_calls,
     force_semantic_capture: true,
     affects: input.affects,

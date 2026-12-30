@@ -5,6 +5,7 @@ import { hasNonDurableProvenance, hasUsersYes, isConfirmedByUser, isUsersOwn, la
 import { isHighRiskRule } from "../capture/correction.js";
 import { changesAmong, lastChangeOf } from "../capture/outdated.js";
 import { memoryRepoAliases } from "../repo/aliases.js";
+import { escaped } from "../security/named-secrets.js";
 import { CONFIDENCE_EPSILON } from "./context-query.js";
 import { dedupeById, filterSessionScoped } from "./context-rank.js";
 import { canonicalInjectionText, OWN_WORDS_NOTE, renderMemoryText, renderOwnWords, renderSaidAt } from "./context-render.js";
@@ -234,8 +235,19 @@ function newestFirst(entries: ListedMemory[]): ListedMemory[] {
 function toListedMemory(memory: MemoryItem, group: Group): ListedMemory {
   const text = cut(renderMemoryText(memory), SESSION_LIST_LINE_MAX_CHARS);
   const own = renderOwnWords(memory);
-  const line = `${text}${memory.path_scope ? ` (only for ${renderPath(memory.path_scope)})` : ""}${own}`;
+  const line = `${text}${limitOf(memory.path_scope, text)}${own}`;
   return { id: memory.id, group, said_at: lastSaidAt(memory), said_last: memory, line, is_translated: own !== "" };
+}
+
+/** A line that names the file is mostly about it and not limited to it: "The test data is in seeds/demo.sql." */
+function limitOf(path: string | null, text: string): string {
+  return path && !isWritten(path.replace(/[*/\\]+$/, "") || path, text) ? ` (only for ${renderPath(path)})` : "";
+}
+
+/** Whether the whole path stands there. "test" is also a word, so without a dot or a slash it needs one behind it: "test/". */
+function isWritten(path: string, text: string): boolean {
+  const end = /[./\\]/.test(path) ? String.raw`(?![\p{L}\p{N}_-]|[./\\][\p{L}\p{N}])` : String.raw`[/\\]`;
+  return new RegExp(String.raw`(?<![\p{L}\p{N}_./\\-])${escaped(path)}${end}`, "u").test(text);
 }
 
 /** Only a path is printed. Anything else there would read like one more sentence of the user. */

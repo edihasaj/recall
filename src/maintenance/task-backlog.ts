@@ -6,6 +6,11 @@ import type { EnqueueConfig } from "./task-queue.js";
 
 // Pending work that waits: expiry, the backlog caps and the wait after a failed call.
 
+/** A task that is over. What the agent wrote before a message was only for the question about it, so it goes now. */
+export const over = (status: "completed" | "abandoned", completed_at = new Date().toISOString()) => ({
+  status, completed_at, payload: sql`json_remove(${memoryMaintenanceTasks.payload}, '$.agent_said')`,
+});
+
 /** Tasks queued for the own model wait 14 days at most, whatever the summary window says. */
 export const USER_WORDS_MAX_AGE_DAYS = 14;
 
@@ -23,11 +28,7 @@ export function expireStalePendingTasks(
   now: Date = new Date(),
 ): number {
   const expire = (kindFilter: SQL | undefined, days: number) => db.update(memoryMaintenanceTasks)
-    .set({
-      status: "abandoned",
-      failure_reason: "expired_no_dispatcher",
-      completed_at: now.toISOString(),
-    })
+    .set({ ...over("abandoned", now.toISOString()), failure_reason: "expired_no_dispatcher" })
     .where(and(
       eq(memoryMaintenanceTasks.status, "pending"),
       lt(memoryMaintenanceTasks.created_at, isoDaysBefore(now, days)),

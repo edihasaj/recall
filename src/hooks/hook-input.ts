@@ -85,6 +85,7 @@ async function readPromptInputFromStdin(agent: "claude-code" | "codex"): Promise
     repo_path: payload.cwd,
     session_id: payload.session_id,
     text: requireNonEmpty(payload.prompt ?? "", "prompt"),
+    transcript_path: payload.transcript_path,
     ...writtenBy(agent === "codex" ? codexPromptWriter(payload.transcript_path) : claudePromptWriter(process.env)),
   };
 }

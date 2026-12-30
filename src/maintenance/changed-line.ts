@@ -20,6 +20,8 @@ const LEAST_LIKENESS = 0.6;
 const LEAST_WORDS = 0.3;
 /** What is longer is no remark in passing, and it is slow to compare. */
 const LONGEST_MESSAGE = 2_000;
+/** What the agent asks stands at the end of what it wrote. */
+const MOST_OF_THE_QUESTION = 400;
 /** As many as one answer may bring. */
 const MOST_RULES = 10;
 /** Of 1,067 changed lines none got more than 93 characters longer. */
@@ -37,20 +39,28 @@ const SYSTEM = [
   "Respond with a single JSON object matching the required schema, no prose, no markdown fences.",
 ].join(" ");
 
+const AFTER_THE_AGENT =
+  "Before the message stands the end of what the agent wrote. Use it only to understand what he means: after a question about the gym '9, not 8' changes the note about the gym. What only the agent says or proposes changes nothing.";
+
 const flat = (text: string): string => text.replace(/\s+/g, " ").trim().toLowerCase();
 
 /** What stands on the list of a session and has to do with the message, the nearest first. */
 export async function linesAbout(db: RecallDb, task: MaintenanceTask): Promise<MemoryItem[]> {
-  const { raw_prompt: message, repo } = task.payload;
+  const { raw_prompt: message, repo, agent_said } = task.payload;
   if (typeof message !== "string" || message.length > LONGEST_MESSAGE) return [];
   const onList = memoriesOnList(db, { repo: typeof repo === "string" ? repo : null });
   const changes = changesAmong(onList);
   const lines = onList.filter((line) => !lastChangeOf(line, changes));
   if (lines.length === 0) return [];
   const config = loadEmbeddingConfigFromEnv();
-  // Without the local model, or while it cannot be loaded, the words have to do.
-  const vector = config ? await generateEmbedding(message, config, "query").catch(() => null) : null;
-  return nearestLines(message, lines, vector, config && vector ? loadStoredVectors(db, lines, config) : new Map());
+  const nearest = async (text: string): Promise<MemoryItem[]> => {
+    // Without the local model, or while it cannot be loaded, the words have to do.
+    const vector = config ? await generateEmbedding(text, config, "query").catch(() => null) : null;
+    return nearestLines(text, lines, vector, config && vector ? loadStoredVectors(db, lines, config) : new Map());
+  };
+  const about = await nearest(message);
+  // "9, not 8" has nothing in common with the line about the gym. What the agent asked before it has.
+  return typeof agent_said === "string" ? [...new Set([...about, ...await nearest(`${agent_said.slice(-MOST_OF_THE_QUESTION)}\n${message}`)])] : about;
 }
 
 /** The nearest by meaning, by the words that he typed for the line then, and by the words of the line. */
@@ -95,16 +105,18 @@ function nearest(lines: readonly MemoryItem[], least: number, likeness: (line: M
 }
 
 export function changeQuestion(task: MaintenanceTask, lines: readonly MemoryItem[]): Prompt {
+  const { agent_said } = task.payload;
   const user = [
     "NOTEBOOK:",
     ...lines.map((line, at) => `${at + 1}. ${renderMemoryText(line)}${renderOwnWords(line)}`),
     "",
+    ...(agent_said ? ["WHAT THE AGENT WROTE BEFORE THE MESSAGE:", JSON.stringify(agent_said), ""] : []),
     "NEW MESSAGE:",
     JSON.stringify(task.payload.raw_prompt),
     "",
     'Return JSON: {"changed": [{"note": number, "words": string, "now": string}], "faults": [{"note": number, "words": string}]}. Return {"changed": [], "faults": []} when nothing in the notebook is different from now on and no fault is reported.',
   ].join("\n");
-  return { system: SYSTEM, user, max_output_tokens: 800 };
+  return { system: agent_said ? `${SYSTEM} ${AFTER_THE_AGENT}` : SYSTEM, user, max_output_tokens: 800 };
 }
 
 export interface ChangedLine {
@@ -162,7 +174,8 @@ const listed = (value: unknown): Array<{ note?: unknown; words?: unknown; now?: 
 export function withAboutLines(task: MaintenanceTask, found: readonly ExtractedRule[], { changed, faults }: AboutLines): ExtractedRule[] {
   const message = flat(String(task.payload.raw_prompt));
   const twin = ({ rule }: ChangedLine): ExtractedRule | undefined => found.find((one) => isSamePlace(message, quoteOf(one), quoteOf(rule)));
-  const kept = changed.filter((one) => !twin(one) || isAboutOlder(message, one));
+  const asked = String(task.payload.agent_said ?? "");
+  const kept = changed.filter((one) => !twin(one) || (namesWhatIsOver(one) && isAboutOlder(message, asked, one)));
   const replaced = new Set(kept.map(twin));
   const isFault = (one: ExtractedRule): boolean => faults.some((words) => isSamePlace(message, quoteOf(one), words));
   return [
@@ -170,6 +183,24 @@ export function withAboutLines(task: MaintenanceTask, found: readonly ExtractedR
     ...found.filter((one) => !replaced.has(one) && !isFault(one)),
   ].slice(0, MOST_RULES);
 }
+
+/**
+ * "And start a CHANGELOG.md" was read as a new version of an outdated line about release notes, and gave it a new date.
+ * What only adds something is no new version, when the message alone says it as well. "At 9, not at 8 any more" is one
+ * when the older line said "at 8", because now only the "not" speaks of it. "Never at night" beside it is none.
+ */
+function namesWhatIsOver({ older, rule }: ChangedLine): boolean {
+  if (/\b(?:no longer|except)\b/i.test(rule.text)) return true;
+  const [before, now] = [stemsOf(older.text.replace(DENIED, " ")), stemsOf(rule.text.replace(DENIED, " "))];
+  return stemsOf((rule.text.match(DENIED) ?? []).join(" ")).some((stem) => before.includes(stem) && !now.includes(stem));
+}
+
+/** A "not" and what stands behind it, up to the next stop. "Not only on Mondays" denies nothing. */
+const DENIED = /\b(?:not(?! only| just)|never|instead of|rather than)\b[^,.;:]*/gi;
+
+/** Numbers whole, and of a word that tells something the beginning, because an ending changes with the sentence. */
+const stemsOf = (text: string): string[] =>
+  (text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter((word) => !isFunctionWord(word)).map((word) => (/\p{N}/u.test(word) ? word : word.slice(0, 5)));
 
 const quoteOf = ({ durability_evidence }: ExtractedRule): string => String(durability_evidence ?? "");
 
@@ -192,14 +223,17 @@ function isSamePlace(message: string, one: string, other: string): boolean {
 
 /**
  * Whether the message names something of the older line that still stands in the new one, or that he wrote there
- * himself. When only the day or the tool that is gone is the same in both, it is about another thing.
+ * himself, or whether the agent had asked about it. When only the day or the tool that is gone is the same in both, it
+ * is about another thing.
  */
-function isAboutOlder(message: string, { older, rule }: ChangedLine): boolean {
+function isAboutOlder(message: string, asked: string, { older, rule }: ChangedLine): boolean {
   const typed = tellingWords(message);
+  const written = tellingWords(asked);
   const stays = tellingWords(rule.text.replace(/,\s*(?:and\s+)?no longer\b.*$/is, ""));
   const inBoth = [...tellingWords(older.text)].filter((word) => typed.has(word) && stays.has(word));
   const inHisOwn = [...tellingWords(ownWordsOf(older) ?? "")].filter((word) => typed.has(word));
-  return inBoth.length >= 1 || inHisOwn.length >= 2;
+  const inTheQuestion = [...tellingWords(older.text)].filter((word) => written.has(word) && stays.has(word));
+  return inBoth.length >= 1 || inHisOwn.length >= 2 || inTheQuestion.length >= 2;
 }
 
 /** The beginnings of the words, because an ending changes with the sentence. */

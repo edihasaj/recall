@@ -5,7 +5,7 @@ import { clearKeychainReadCache } from "../src/credentials/keychain.js";
 import { closeDb, type RecallDb } from "../src/db/client.js";
 import { handleAssistantCompletionHook, handlePromptHook, handleSessionStartHook, handleToolHook } from "../src/cli/hook.js";
 import { dispatchPendingTasks } from "../src/maintenance/dispatcher.js";
-import { blankNamedSecrets, secretQuestion } from "../src/maintenance/secret-check.js";
+import { blankSecrets } from "../src/maintenance/secret-check.js";
 import { enqueueExtractRulesFromPrompt, listTasks } from "../src/maintenance/tasks.js";
 import { memoryMaintenanceTasks } from "../src/db/schema.js";
 import { createHistorySnippet } from "../src/history/snippets.js";
@@ -169,6 +169,9 @@ describe("a secret that only the sentence gives away", () => {
     expect(tablesWith("140592")).toEqual([]);
 
     await handleAssistantCompletionHook({ session_id: "s1", repo, text: "Again: 140592, on a sunny day.", agent: "claude-code" }, { db });
+    // A date or a range of the same digits is mostly something else.
+    await handleAssistantCompletionHook({ session_id: "s1", repo, text: "It was done on 14-05-92.", agent: "claude-code" }, { db });
+    expect(tablesWith("14-05-92")).toEqual(["activity_events"]);
     await handleToolHook({ session_id: "s1", repo, name: "Bash", input_summary: "unlock 140592", error: "140592 was refused", exit_code: 1, agent: "claude-code" }, { db });
     await handlePromptHook({
       session_id: "s1", repo, text: "I typed 140592 and it is on now", agent: "claude-code", prev_assistant_turn: "Did 140592 work?",
@@ -326,24 +329,32 @@ describe("the question about secrets", () => {
 });
 
 describe("what is blanked", () => {
-  const blanked = (raw_prompt: string, ...secrets: string[]): string | undefined => {
+  const blanked = async (raw_prompt: string, ...secrets: string[]): Promise<string | undefined> => {
     enqueueExtractRulesFromPrompt(db, { prompt_id: raw_prompt, raw_prompt, repo, path: null, agent: null, session_id: "1234" });
     const task = listTasks(db, {}).find(({ payload }) => payload.raw_prompt === raw_prompt)!;
-    const after = blankNamedSecrets(db, task, { secrets });
+    const after = await blankSecrets(db, task, async () => ({ secrets }));
     expect(after?.payload.session_id ?? "1234").toBe("1234");
     return after?.payload.raw_prompt as string | undefined;
   };
 
   it.each([
     ["the safe opens with 73\u201118\u201142", ["73-18-42"], "the safe opens with [REDACTED]"],
-    ["it is “nata  e bardhë”", ["\"nata e bardhë\""], "it is [REDACTED]"],
+    ["it opens with “nata  e bardhë”", ["\"nata e bardhë\""], "it opens with [REDACTED]"],
     ["tek garazhi thuj Mirësevini2030", ["miresevini2030"], "tek garazhi thuj [REDACTED]"],
     ["1234 opens the door, order 512345 does not, and 1234 again", ["1234"], "[REDACTED] opens the door, order 512345 does not, and [REDACTED] again"],
-    ["sunny and sunny-meadow", ["sunny", "sunny-meadow"], "[REDACTED] and [REDACTED]"],
+    ["it opens with sunny and sunny-meadow", ["sunny", "sunny-meadow"], "it opens with [REDACTED] and [REDACTED]"],
     ["a (b) [c] costs $5.00 *", ["(b) [c]", "$5.00 *"], "a [REDACTED] costs [REDACTED]"],
     ["the password is [REDACTED] here", ["[REDACTED]", " "], "the password is [REDACTED] here"],
     ["take bus 47, the gate opens with 140592", ["47", "140592"], "take bus 47, the gate opens with [REDACTED]"],
     ["the door of a house opens with 47 11", ["the", "a", "of", " with ", "47 11"], "the door of a house opens with [REDACTED]"],
+    // In another form than it was typed.
+    ["the ipad unlocks with 1405 92 now", ["140592"], "the ipad unlocks with [REDACTED] now"],
+    ["the ipad unlocks with 140592 now", ["14-05-92"], "the ipad unlocks with [REDACTED] now"],
+    ["copper lantern 77 opens the gate", ["Copper-Lantern-77"], "[REDACTED] opens the gate"],
+    ["k 140592", ["1 4 0 5 9 2"], "k [REDACTED]"],
+    ["the ipad unlocks with 14.05.92 or 14/05/92 now", ["140592"], "the ipad unlocks with [REDACTED] or [REDACTED] now"],
+    ["the gate - the old one - opens with ---", ["---"], "the gate - the old one - opens with ---"],
+    ["x marks it, it opens with x - y", ["x -"], "x marks it, it opens with [REDACTED] y"],
     // Only a part of it was copied.
     ["the ipad unlocks with 140592, order 4059 is on its way", ["1405"], "the ipad unlocks with [REDACTED], order 4059 is on its way"],
     ...["Beach-2030", "Beach\u20112030", "beach-2030", "2030", "Sunny", "-2030"].map((part) =>
@@ -354,31 +365,38 @@ describe("what is blanked", () => {
     ["the ipad unlocks with 140592 and Tr0ub4dor9 opens the rest", ["4059", "ub4dor"], "the ipad unlocks with [REDACTED] and [REDACTED] opens the rest"],
     // A part of an ordinary word is no secret.
     ["the deployment opens the gate", ["deploy"], "the deployment opens the gate"],
-  ])("in %j", (message, named, expected) => {
-    expect(blanked(message, ...named)).toBe(expected);
+  ])("in %j", async (message, named, expected) => {
+    expect(await blanked(message, ...named)).toBe(expected);
   });
 
-  it("a key of any length, when the model has copied only its beginning", () => {
+  it("a key of any length, when the model has copied only its beginning", async () => {
     const long = `${"aB3dE5-fG7hJ9_".repeat(8_000)}z`;
-    expect(blanked(`it opens with ${long} today`, long.slice(0, 40))).toBe("it opens with [REDACTED] today");
+    expect(await blanked(`it opens with ${long} today`, long.slice(0, 40))).toBe("it opens with [REDACTED] today");
   });
 
-  it("nothing, when the model names a value that is not there", () => {
-    expect(blanked("the safe opens with 73-18-42", "73-18-43")).toBeUndefined();
-    expect(blanked("the safe opens with 73-18-41", "7".repeat(100_000))).toBeUndefined();
+  it("a long key only as it is", async () => {
+    for (const [times, isFound] of [[33, true], [34, false]] as const) {
+      expect(await blanked(`it opens with ${"a1 ".repeat(times)}today`, "a1-".repeat(times)), `${times}`).toBe(isFound ? "it opens with [REDACTED] today" : undefined);
+    }
+  });
+
+  it("nothing, when the model names a value that is not there", async () => {
+    expect(await blanked("the safe opens with 73-18-42", "73-18-43")).toBeUndefined();
+    expect(await blanked("the safe opens with 73-18-41", "7".repeat(100_000))).toBeUndefined();
   });
 
   it("nothing in other messages of the session, when the model has named an ordinary word", async () => {
     server.named = { secrets: [] };
     for (const text of ["Never deploy on Friday, the staging box is fragile", "The deployment pipeline lives in deployments/ and order 512345 waits"]) await type(text, "1234");
     await work();
-    expect(blanked("run the migrations before you deploy, 1234 opens the box", "deploy", "1234")).toBe("run the migrations before you [REDACTED], [REDACTED] opens the box");
+    expect(await blanked("run the migrations before you deploy, 1234 opens the box", "deploy", "1234")).toBe("run the migrations before you [REDACTED], [REDACTED] opens the box");
     expect(tablesWith("Never deploy on Friday, the staging box is fragile")).toHaveLength(2);
     expect(tablesWith("The deployment pipeline lives in deployments/ and order 512345 waits")).toHaveLength(2);
   });
 
-  it("asks about no other kind of task", () => {
-    expect(secretQuestion({ kind: "verify_capture", payload: { text: IPAD, raw_prompt: IPAD } } as never)).toBeNull();
+  it("asks about no other kind of task", async () => {
+    const task = { kind: "verify_capture", payload: { text: IPAD, raw_prompt: IPAD } } as never;
+    expect(await blankSecrets(db, task, () => Promise.reject(new Error("asked")))).toBe(task);
   });
 });
 

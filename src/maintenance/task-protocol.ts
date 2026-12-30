@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { RecallDb } from "../db/client.js";
 import { memoryMaintenanceTasks } from "../db/schema.js";
 import { ApplyError, applyTaskResult } from "./appliers.js";
+import { over } from "./task-backlog.js";
 import type { MaintenanceTask, MaintenanceTaskKind } from "../types.js";
 import {
   DEFAULT_LEASE_SECONDS,
@@ -246,16 +247,14 @@ export function submitTask(
   if (!parsed.success) {
     const attempts = existing.attempts + 1;
     const abandoned = attempts >= existing.max_attempts;
-    const now = new Date().toISOString();
     db.update(memoryMaintenanceTasks)
       .set({
-        status: abandoned ? "abandoned" : "pending",
+        ...(abandoned ? over("abandoned") : { status: "pending" as const, completed_at: null }),
         claimed_by: null,
         claimed_at: null,
         claim_expires_at: null,
         attempts,
         failure_reason: parsed.error.issues.map((i) => `${i.path.join(".")}:${i.message}`).join("; ").slice(0, 500),
-        completed_at: abandoned ? now : null,
       })
       .where(eq(memoryMaintenanceTasks.id, taskId))
       .run();
@@ -281,16 +280,14 @@ export function submitTask(
       || code === "invalid-state"
       || code === "unsupported-kind"
       || attempts >= existing.max_attempts;
-    const now = new Date().toISOString();
     db.update(memoryMaintenanceTasks)
       .set({
-        status: abandoned ? "abandoned" : "pending",
+        ...(abandoned ? over("abandoned") : { status: "pending" as const, completed_at: null }),
         claimed_by: null,
         claimed_at: null,
         claim_expires_at: null,
         attempts,
         failure_reason: `apply-failed: ${message}`.slice(0, 500),
-        completed_at: abandoned ? now : null,
       })
       .where(eq(memoryMaintenanceTasks.id, taskId))
       .run();
@@ -304,12 +301,13 @@ export function submitTask(
   }
 
   const now = new Date().toISOString();
+  // What the model set aside, and why, can repeat what the agent wrote before the message. That goes with the task.
+  const answer = "agent_said" in existing.payload ? {} : parsed.data as object;
   db.update(memoryMaintenanceTasks)
     .set({
-      status: "completed",
-      result: { ...(parsed.data as object), ...(applyOutcome.memory_ids ? { memory_ids: applyOutcome.memory_ids } : {}) } as any,
+      ...over("completed", now),
+      result: { ...answer, ...(applyOutcome.memory_ids ? { memory_ids: applyOutcome.memory_ids } : {}) } as any,
       submitted_at: now,
-      completed_at: now,
       failure_reason: null,
     })
     .where(eq(memoryMaintenanceTasks.id, taskId))
@@ -339,15 +337,13 @@ export function abandonClaimedTask(
   if (!existing || existing.status !== "claimed" || existing.claimed_by !== agent) {
     return false;
   }
-  const now = new Date().toISOString();
   const result = db.update(memoryMaintenanceTasks)
     .set({
-      status: "abandoned",
+      ...over("abandoned"),
       claimed_by: null,
       claimed_at: null,
       claim_expires_at: null,
       failure_reason: reason.slice(0, 500),
-      completed_at: now,
     })
     .where(eq(memoryMaintenanceTasks.id, taskId))
     .run();
