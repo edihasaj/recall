@@ -20,7 +20,7 @@ const LOOK_AGAIN =
 // these 110. Before it was told what "now, no longer" means, it refused 5 of 195 right ones, and none since. Measure again
 // after a change.
 const HIS_DECISION = [
-  "You check the notebook of a user who works with coding agents. An agent had written something, and the user answered it with a few words. Each new note claims to say what he decided by that for good.",
+  "You check the notebook of a user who works with coding agents. An agent had written something, and the user answered it with a few words or with one of the ways that it offered. Each new note claims to say what he decided by that for good.",
   "First copy, word for word, the question that he answers: the last one that the agent asks, or the ways that it offers at the end. Then decide for each note, in their order, whether his answer to this very question says what the note says, for good and not only for now.",
   "A yes takes what is asked, a no refuses it, and a number or a letter picks one of the ways. A note that ends with 'now, no longer …' says what holds from now on and what is over by that: decide it by what holds from now on. What the agent thinks, proposes, has done or will do beside that question is no decision of his, also when he says yes: after 'Backups should always be encrypted, I think. Shall I start one now?' his yes only starts one now.",
   "Respond with a single JSON object matching the required schema, no prose, no markdown fences.",
@@ -58,8 +58,10 @@ export async function lookCloser(
  * rules of two or three words 22 were found that way, and nothing in 50 mere answers like "yes restart" and "the first".
  */
 async function saysItAlone(task: MaintenanceTask, ask: (question: Prompt, kind: string) => Promise<unknown>): Promise<boolean> {
-  const { agent_said: _, ...payload } = task.payload;
-  const alone = isEligibleForOwnCapture(String(payload.raw_prompt)) ? buildPrompt({ ...task, payload }) : null;
+  const { agent_said, ...payload } = task.payload;
+  const message = String(payload.raw_prompt);
+  // A way that he picks is a sentence of the agent, whatever it says by itself.
+  const alone = isEligibleForOwnCapture(message) && !onlyRepeats(message, String(agent_said)) ? buildPrompt({ ...task, payload }) : null;
   return alone !== null && rulesOf(await ask(alone, "read_alone")).some(isLasting);
 }
 
