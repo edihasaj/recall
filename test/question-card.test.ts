@@ -138,6 +138,21 @@ describe("an answer on a card", () => {
     expect(ownWords()).toContain("die hängen im laden birne");
   });
 
+  it("has to be what he decides, also when the way that he picks is long", async () => {
+    await type("please write the release notes");
+    await dispatchPendingTasks(db, { provider: "own" });
+    stub.decided = { decided: [false] };
+    finds({ text: "Notes belong next to the code.", durability_evidence: "One file next to the code" });
+    const card = { questions: [{ ...NOTES, options: [{ label: "One file next to the code" }] }] };
+    await answer({}, { tool_response: { ...card, answers: { [NOTES.question]: "One file next to the code" } } });
+    await dispatchPendingTasks(db, { provider: "own" });
+    expect([stub.aboutDecisions.length, queryMemories(db, { repo })]).toEqual([1, []]);
+    // What he writes himself speaks for itself.
+    await answer({}, { tool_response: { ...card, answers: { [NOTES.question]: "one file next to the code, for every shop" } } });
+    await dispatchPendingTasks(db, { provider: "own" });
+    expect([stub.aboutDecisions.length, queryMemories(db, { repo }).length]).toEqual([1, 1]);
+  });
+
   it("comes in through the service too", async () => {
     await type("please write the release notes");
     const body = payload({ [NOTES.question]: "Wiki" });
@@ -151,6 +166,9 @@ describe("an answer on a card", () => {
     await handlePromptHook({ text: "please write the release notes", repo, session_id, agent: "claude-code", automated: true }, { db });
     await answer({ [NOTES.question]: "Wiki" });
     expect(waiting()).toEqual([]);
+    await handlePromptHook({ text: "please count the boxes", repo, session_id: `${session_id}-other`, agent: "claude-code", typed: true }, { db });
+    await answer({ [NOTES.question]: "Wiki" });
+    expect(waiting()).toMatchObject([{ raw_prompt: "please count the boxes" }]);
     await type("please write the release notes");
     await answer({ [NOTES.question]: "Wiki" });
     expect(waiting()).toContainEqual({ raw_prompt: "Wiki", agent_said: ASKED, typed: true });
@@ -188,11 +206,26 @@ describe("an answer on a card", () => {
     expect(everythingKept()).not.toContain("140592");
   });
 
+  it("is none when it is nothing but a secret", async () => {
+    const question = "What opens the gate?";
+    const says = (text: string) => answer({}, { tool_response: { questions: [{ question, options: [] }], answers: { [question]: text } } });
+    stub.named = (asked: string) => ({ secrets: asked.includes("shed") ? ["copper lantern"] : [] });
+    await type("the shed opens with copper lantern");
+    await dispatchPendingTasks(db, { provider: "own" });
+    for (const secret of ["copper lantern", "140592"]) await says(secret);
+    expect(waiting()).toEqual([]);
+    expect(everythingKept()).not.toMatch(/copper lantern|140592/);
+    await says("the blue key");
+    expect(waiting()).toMatchObject([{ raw_prompt: "the blue key" }]);
+  });
+
   it("is not looked for in another tool or another agent", async () => {
     await type("please write the release notes");
     await answer({ [NOTES.question]: "Wiki" }, { tool_name: "Bash", tool_input: { command: "ls" } });
     expect(events().sort()).toEqual(["prompt_submitted", "tool_invoked"]);
     vi.spyOn(process, "stdin", "get").mockReturnValue(Readable.from([JSON.stringify(payload({ [NOTES.question]: "Wiki" }))]) as never);
     expect(await readCodexToolInputFromStdin()).not.toHaveProperty("answers");
+    await handleAgentHttpHook(db, "codex", "PostToolUse", payload({ [NOTES.question]: "Wiki" }), { "x-claude-code-entrypoint": "cli" });
+    expect(waiting()).toMatchObject([{ raw_prompt: "please write the release notes" }]);
   });
 });

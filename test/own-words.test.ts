@@ -68,7 +68,7 @@ describe("which words of the user stay with a line", () => {
     expect([cut.length, cut.endsWith("…")]).toEqual([240, true]);
   });
 
-  it.each([["no quote", []], ["an empty one", [""]], ["words that are not in the message", ["die lieferung kostet nichts"]]])("is nothing with %s", (_, quotes) => {
+  it.each([["no quote", []], ["an empty one", [""]], ["words that are not in the message", ["die lieferung kostet nichts"]], ["such words, also when those of another line are there", ["die lieferung kostet nichts", QUOTE]]])("is nothing with %s", (_, quotes) => {
     expect(ownWordsBehind(LINE, MESSAGE, quotes)).toBeNull();
   });
 
@@ -80,9 +80,9 @@ describe("which words of the user stay with a line", () => {
 
   it("is nothing when the line holds his words already, numbers aside", () => {
     const line = "Bookings of the gym are kept for a day; then remind twice and cancel after 3 days.";
-    expect(ownWordsBehind(line, "remind twice, then cancel after 3 days", ["remind twice"])).toBeNull();
+    for (const same of ["remind twice, then cancel after 3 days", "remind twice, then cancel it after 3 days please"]) expect(ownWordsBehind(line, same, ["remind twice"])).toBeNull();
     expect(ownWordsBehind(line, "remind twice, then cancel, that is what vesa wants after 3 days", ["remind twice"])).toBe("remind twice, then cancel, that is what vesa wants after 3 days");
-    expect(ownWordsBehind("At the pear it costs 2.50 instead of 3 now, for 2 of them.", "birne 2,50 statt 3 für 2", ["birne 2,50"])).toBe("birne 2,50 statt 3 für 2");
+    expect(ownWordsBehind("At the pear it costs 2.50 instead of 3.20 now.", "birne 2,50 statt 3,20", ["birne 2,50"])).toBe("birne 2,50 statt 3,20");
   });
 
   it("is nothing when the agent had written the same before", () => {
