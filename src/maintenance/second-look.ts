@@ -15,11 +15,12 @@ const LOOK_AGAIN =
 // think. Shall I print them now?" the yes became a rule about the top. Asked about each line whether he decides it by his
 // answer, the model refused all 64 lines that invented answers about the work of the day could be misread as, and 46 of 46
 // that misread a lasting one. Of the 46 right ones it kept 45. Asked for the numbers of the right lines it also kept 70 of
-// these 110. Measure again after a change.
+// these 110. Before it was told what "now, no longer" means, it refused 5 of 195 right ones, and none since. Measure again
+// after a change.
 const HIS_DECISION = [
   "You check the notebook of a user who works with coding agents. An agent had written something, and the user answered it with a few words. Each new note claims to say what he decided by that for good.",
   "First copy, word for word, the question that he answers: the last one that the agent asks, or the ways that it offers at the end. Then decide for each note, in their order, whether his answer to this very question says what the note says, for good and not only for now.",
-  "A yes takes what is asked, a no refuses it, and a number or a letter picks one of the ways. What the agent thinks, proposes, has done or will do beside that question is no decision of his, also when he says yes: after 'Backups should always be encrypted, I think. Shall I start one now?' his yes only starts one now.",
+  "A yes takes what is asked, a no refuses it, and a number or a letter picks one of the ways. A note that ends with 'now, no longer …' says what holds from now on and what is over by that: decide it by what holds from now on. What the agent thinks, proposes, has done or will do beside that question is no decision of his, also when he says yes: after 'Backups should always be encrypted, I think. Shall I start one now?' his yes only starts one now.",
   "Respond with a single JSON object matching the required schema, no prose, no markdown fences.",
 ].join(" ");
 
