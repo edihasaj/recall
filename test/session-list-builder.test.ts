@@ -126,6 +126,7 @@ describe("buildSessionList selection", () => {
     ["everything in src/api uses zod", "src/api/**", false],
     ["src/api/users.ts is generated", "src/api/**", true],
     ["Nobody edits `docs/api.md`.", "docs/api.md", false],
+    ["the logs are in /srv/logs", "**", true],
   ])("goes by the whole path: %s, of %s", (text, path_scope, isLimited) => {
     const db = freshDb();
     addActive(db, text, { scope: "path", path_scope });
