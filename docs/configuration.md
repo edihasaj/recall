@@ -317,7 +317,9 @@ A model judges what lasts. The patterns of path B only decide who is asked:
    it is based on. One thing is different: when the agent asks plainly whether something shall hold from now on or in
    every case, your "yes", "no" or "2" decides that, and Recall saves what you decided. After "shall I push it?" your yes
    says nothing that lasts. A mere "no" is not read either when the agent went on working after its question or when you
-   stopped it, because it may be about that. A paid model does not get this text. Of 60 invented answers with something
+   stopped it, because it may be about that. What you pick or write on a card of questions in Claude Code counts like a
+   typed answer to that question, in a session in which you have typed as well: an agent that hands work to another one can
+   answer its cards. The hook for it comes with `recall setup`. A paid model does not get any of this text. Of 60 invented answers with something
    lasting, all came onto the list with it, and 34 without it.
    The text waits in Recall's database together with your message, and leaves it when your model has answered or when
    Recall gives up on the message. A [daily backup](reliability.md#backup-guarantees) that is made in between holds it too, until a
