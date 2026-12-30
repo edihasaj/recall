@@ -1,9 +1,10 @@
+import { isEligibleForOwnCapture } from "../capture/correction-detect.js";
 import { hasFewWords } from "../capture/own-capture.js";
 import { onlyRepeats } from "../capture/own-words.js";
 import type { RecallDb } from "../db/client.js";
 import type { MaintenanceTask } from "../types.js";
 import { changeQuestion, linesAbout, readAboutLines, withAboutLines } from "./changed-line.js";
-import type { Prompt } from "./dispatcher-prompts.js";
+import { buildPrompt, type Prompt } from "./dispatcher-prompts.js";
 import type { ExtractedRule } from "./tasks.js";
 
 // A small model now and then overlooks a plain fact, most of all a short one. Of 230 invented messages with something
@@ -46,9 +47,20 @@ export async function lookCloser(
   const found = again ? together((await ask(again, "look_again")) ?? answer) : first;
   const lines = rulesOf(found).filter(isLasting);
   const asked = lines.length > 0 ? decisionQuestion(task, lines) : null;
-  if (!asked) return found;
+  if (!asked || await saysItAlone(task, ask)) return found;
   const { decided } = Object(await ask(asked, "his_decision")) as { decided?: unknown };
   return { rules: lines.filter((_, place) => Array.isArray(decided) && decided[place] === true) };
+}
+
+/**
+ * "never force-push" after "Shall I open the pull request now?" is a rule of his own, and the question whether he decides
+ * it by his answer to that refused 53 of 90 such lines. Read without the agent's text the message tells: of 30 invented
+ * rules of two or three words 22 were found that way, and nothing in 50 mere answers like "yes restart" and "the first".
+ */
+async function saysItAlone(task: MaintenanceTask, ask: (question: Prompt, kind: string) => Promise<unknown>): Promise<boolean> {
+  const { agent_said: _, ...payload } = task.payload;
+  const alone = isEligibleForOwnCapture(String(payload.raw_prompt)) ? buildPrompt({ ...task, payload }) : null;
+  return alone !== null && rulesOf(await ask(alone, "read_alone")).some(isLasting);
 }
 
 /** Whether these lines are what he decided. Null when his message speaks for itself. */

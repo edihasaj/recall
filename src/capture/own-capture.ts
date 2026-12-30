@@ -9,8 +9,8 @@ export const askedIn = (agent_said: string): string => agent_said.slice(-400);
 /** "2", "b" and "(1)" pick one of the ways that the agent offers, also when it writes them down without a question. */
 const PICKS_ONE = /^[^\p{L}\p{N}]*(?:\p{Nd}{1,2}|\p{L})[^\p{L}\p{N}]*$/u;
 
-/** "…/order?id=4" asks nothing. */
-const ASKS = /\?(?![\w=&/%-])|[？؟]/;
+/** "…/order?id=4" asks nothing. "_Shall I?_" does. */
+const ASKS = /\?(?![A-Za-z0-9=&/%-]|_+[A-Za-z0-9])|[？؟]/;
 
 /** "yes" and "2" say nothing by themselves. After a question they can decide something that lasts. */
 export function isAnswer(message: string, agent_said: string | null | undefined): boolean {

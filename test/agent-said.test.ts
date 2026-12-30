@@ -467,6 +467,35 @@ describe("the question whether he has decided it", () => {
     expect(texts()).toEqual([]);
   });
 
+  it("does not come when a short message is a rule by itself, whatever was asked", async () => {
+    const asked = session("It is rebased. Shall I open the pull request now?");
+    const alone: string[] = [];
+    let line = { text: "Never force-push.", durability_evidence: "never force-push" };
+    let saysItAlone = true;
+    stub.respond(({ body }) => {
+      const question = (body.messages as Array<{ content: string }>)[1]!.content;
+      const withAgent = question.includes("Shall I open");
+      if (!withAgent) alone.push(question);
+      const rules = [{ type: "decision", scope: "repo", confidence: 0.9, durability: withAgent || saysItAlone ? "durable" : "ephemeral", ...line }];
+      return { status: 200, json: { choices: [{ message: { content: JSON.stringify({ rules }) } }] } };
+    });
+    stub.decided = { decided: [false] };
+    await type("never force-push!", asked);
+    await dispatch();
+    expect([texts(), stub.aboutDecisions.length, alone.length]).toEqual([["Never force-push."], 0, 1]);
+    expect(alone[0]).toContain("never force-push!");
+    // What says nothing by itself is an answer.
+    [line, saysItAlone] = [{ text: "Pull requests are opened at once.", durability_evidence: "open it" }, false];
+    await type("yes open it", asked);
+    await dispatch();
+    expect([texts(), stub.aboutDecisions.length, alone.length]).toEqual([["Never force-push."], 1, 2]);
+    // A mere yes is not even read alone.
+    line.durability_evidence = "yes";
+    await type("yes", asked);
+    await dispatch();
+    expect([texts(), stub.aboutDecisions.length, alone.length]).toEqual([["Never force-push."], 2, 2]);
+  });
+
   it("holds for a line that changes as well", async () => {
     createMemory(db, {
       type: "decision", text: "The gym opens at 8.", scope: "repo", repo, source: "user_correction", confidence: 0.5, dedupe: false,
@@ -491,5 +520,7 @@ describe("the question whether he has decided it", () => {
     await dispatch();
     expect(stub.aboutDecisions).toEqual([]);
     expect(texts().sort()).toEqual(["The exporter does not run on elm.", "Use pnpm."]);
+    // Nor is the message read once more for that: one question for each of the three, and a second look at the first.
+    expect([stub.requests.length, stub.secondLooks.length]).toEqual([3, 1]);
   });
 });
