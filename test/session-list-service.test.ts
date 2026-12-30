@@ -75,4 +75,9 @@ describe("the parts of the session list through the service", () => {
     // There is no fourth part, and then nothing is printed.
     expect(run("4")).toMatchObject({ status: 0, stdout: "" });
   }, 60_000);
+
+  it("gives all of it to another program as data", async () => {
+    const response = await fetch(`${url}/told?repo=owner/widget`);
+    expect([response.status, (await response.json() as { lines: unknown[] }).lines.length]).toEqual([200, 120]);
+  });
 });

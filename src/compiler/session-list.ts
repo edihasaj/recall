@@ -62,8 +62,20 @@ interface ListedMemory {
   said_at: number;
   /** Of several with the same words the one that he said last. */
   said_last: MemoryItem;
-  line: string;
+  text: string;
   is_translated: boolean;
+}
+
+/** One line of the list as data, for a program on this computer that shows it itself. */
+export interface ToldLine {
+  memory_id: string;
+  text: string;
+  /** When the user last said it. */
+  said_at: string;
+  /** False for what he said once so far. */
+  confirmed: boolean;
+  /** It holds in all of his projects and not only in this one. */
+  everywhere: boolean;
 }
 
 export type SessionListGroup = "confirmed" | "waiting";
@@ -87,6 +99,18 @@ export function buildSessionList(
   const here = memoriesHere(db, req);
   const of = (group: Group): ListedMemory[] => here.filter((entry) => entry.group === group);
   return { repo: req.repo, ...packSessionList(req.repo, of("confirmed"), of("waiting")) };
+}
+
+/** The same lines, oldest first, and also the ones that have no room on the list of a session. */
+export function toldLines(db: RecallDb, req: { repo: string; mode: SessionListMode }): ToldLine[] {
+  if (req.mode === "off") return [];
+  return memoriesHere(db, req).map(({ id, text, said_at, group, said_last }) => ({
+    memory_id: id,
+    text,
+    said_at: new Date(said_at).toISOString(),
+    confirmed: group === "confirmed",
+    everywhere: said_last.scope === "global",
+  }));
 }
 
 /**
@@ -153,7 +177,7 @@ function memoriesHere(db: RecallDb, req: ListRequest): ListedMemory[] {
     // be the only place where a name stands. These stay, and say where to look.
     if (instead && !entry.is_translated && (entry.group === "waiting" || instead.group === "confirmed")) return [];
     const over = instead ? ` (no longer holds, see the line of ${renderSaidAt(instead.said_at)})` : "";
-    return [{ ...entry, line: `${renderSaidAt(entry.said_at)} ${entry.line}${over}` }];
+    return [{ ...entry, text: `${entry.text}${over}` }];
   });
 }
 
@@ -209,7 +233,11 @@ function addToParts(header: Header, packed: PackedPart[], group: Group, entry: L
 
 /** The line with its line break, and the heading when it is the first of its group. */
 function charsOf(part: PackedPart, group: Group, entry: ListedMemory): number {
-  return entry.line.length + 1 + (part[group].length > 0 ? 0 : HEADINGS[group].length + 2);
+  return lineOf(entry).length + 1 + (part[group].length > 0 ? 0 : HEADINGS[group].length + 2);
+}
+
+function lineOf({ said_at, text }: ListedMemory): string {
+  return `${renderSaidAt(said_at)} ${text}`;
 }
 
 function headerFor(repo: string | null, isTranslated: boolean): Header {
@@ -220,7 +248,7 @@ function headerFor(repo: string | null, isTranslated: boolean): Header {
 function renderPart(header: Header, part: PackedPart, partNumber: number, totalParts: number): string {
   const groups = (["confirmed", "waiting"] as const)
     .filter((group) => part[group].length > 0)
-    .map((group) => [HEADINGS[group], ...part[group].map(({ line }) => line)].join("\n"));
+    .map((group) => [HEADINGS[group], ...part[group].map(lineOf)].join("\n"));
   return [header(partNumber, totalParts), ...groups].join("\n\n");
 }
 
@@ -233,10 +261,10 @@ function newestFirst(entries: ListedMemory[]): ListedMemory[] {
 }
 
 function toListedMemory(memory: MemoryItem, group: Group): ListedMemory {
-  const text = cut(renderMemoryText(memory), SESSION_LIST_LINE_MAX_CHARS);
+  const words = cut(renderMemoryText(memory), SESSION_LIST_LINE_MAX_CHARS);
   const own = renderOwnWords(memory);
-  const line = `${text}${limitOf(memory.path_scope, text)}${own}`;
-  return { id: memory.id, group, said_at: lastSaidAt(memory), said_last: memory, line, is_translated: own !== "" };
+  const text = `${words}${limitOf(memory.path_scope, words)}${own}`;
+  return { id: memory.id, group, said_at: lastSaidAt(memory), said_last: memory, text, is_translated: own !== "" };
 }
 
 /** A line that names the file is mostly about it and not limited to it: "The test data is in seeds/demo.sql." */

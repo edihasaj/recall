@@ -454,6 +454,7 @@ Useful endpoints:
 curl -s http://localhost:7890/doctor
 curl -s http://localhost:7890/update
 curl -s 'http://localhost:7890/quality?repo=owner/repo'
+curl -s 'http://localhost:7890/told?repo=owner/repo'
 curl -s -X POST http://localhost:7890/compile \
   -H 'Content-Type: application/json' \
   -d '{"repo":"owner/repo"}'
@@ -466,6 +467,12 @@ curl -s -X POST http://localhost:7890/correct \
 `GET /doctor` returns the installed version, data path, detected agent setup,
 and upgrade signal as JSON. The Windows tray uses this local status report;
 `recall doctor` performs the full audit.
+`GET /told` is for a program on this computer that shows itself what you told agents
+about a project, for example a page about it. It holds the lines of the list that an agent
+gets at `SessionStart`, oldest first and without a limit. Each one says when you last said
+it (`said_at`), whether it is `confirmed`, and whether it holds `everywhere` or only in this
+project. One that is not confirmed is no permission for anything. `RECALL_SESSION_LIST`
+counts here too.
 `GET /update` compares the installed runtime with GitHub's latest complete
 release. It offers an update only after the package, macOS app, both Windows
 tray binaries, and the checksummed updater have finished uploading.
