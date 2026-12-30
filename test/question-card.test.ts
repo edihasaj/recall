@@ -177,17 +177,18 @@ describe("an answer on a card", () => {
     await type("please write the release notes");
     await dispatchPendingTasks(db, { provider: "own" });
     stub.decided = { decided: [false] };
-    const card = { questions: [{ ...DAYS, options: [{ label: "Rebase it now" }, { label: "Never touch the config", description: "Everybody goes on as today. ".repeat(20) }] }] };
-    const says = async (text: string) => {
+    const says = async (text: string, description = "") => {
+      const card = { questions: [{ ...DAYS, options: [{ label: "Rebase it now" }, { label: "Never touch the config", description }] }] };
       finds({ text: "Never rebase.", durability_evidence: text });
       await answer({}, { tool_response: { ...card, answers: { [DAYS.question]: text } } });
       await dispatchPendingTasks(db, { provider: "own" });
       return queryMemories(db, { repo }).length;
     };
-    // The card is long, so the way that he picks stands far from its question.
     expect(await says("Rebase it now")).toBe(0);
+    // On a long card the way that he picks stands far from its question.
+    expect(await says("Rebase it now", "Everybody goes on as today. ".repeat(20))).toBe(0);
     expect(await says("never rebase")).toBe(1);
-    expect(stub.aboutDecisions).toHaveLength(2);
+    expect(stub.aboutDecisions).toHaveLength(3);
   });
 
   it("comes in through the service too", async () => {
