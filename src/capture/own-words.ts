@@ -51,8 +51,9 @@ export function isTypedIn(message: string, quote: string): boolean {
   return typed.join("").includes(words.join("")) || inOrder(words, typed) >= words.length * MOST_OF_A_QUOTE;
 }
 
-/** What he picks on a card is written by the agent, and so is what he takes over from its text. */
-export const onlyRepeats = (message: string, agent_said: string): boolean => isTypedIn(agent_said, message);
+/** What he picks on a card is written by the agent, and so is what he takes over from its text. Several picks stand in any order: "Monday, Friday". */
+export const onlyRepeats = (message: string, agent_said: string): boolean =>
+  isTypedIn(agent_said, message) || message.split(",").filter((part) => wordsOf(part).length > 0).every((part) => isTypedIn(agent_said, part));
 
 /** How many of these words stand in the other text in the same order, whatever stands between them. */
 function inOrder(words: readonly string[], others: readonly string[]): number {

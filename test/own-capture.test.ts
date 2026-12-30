@@ -61,7 +61,7 @@ describe("what the user's own model gets to read of a typed message", () => {
 
   it("tells a question from a link", () => {
     for (const asked of ["Every time?", "Every time?! I can do that.", "**Every time?** It is quick.", "_Every time?_", "__Every time?__ It is quick.", "以后都这样吗？好的话我就改", "以后都这样吗?好的话我就改", "كل مرة؟"]) expect(forOwnModel("yes", () => asked), asked).not.toBeNull();
-    for (const said of ["It is on https://example.com/order?id=4 now.", "It is on example.com/list?=all&x=1.", "See /find?%20a.", "See /find?_page=2."]) expect(forOwnModel("yes", () => said), said).toBeNull();
+    for (const said of ["It is on https://example.com/order?id=4 now.", "It is on example.com/list?=all&x=1.", "See /find?%20a.", "See /find?_page=2.", "It loads /app.js?_=1712 now."]) expect(forOwnModel("yes", () => said), said).toBeNull();
   });
 
   it("is nothing of a message that was only a PIN", () => {

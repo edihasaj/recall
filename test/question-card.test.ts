@@ -153,6 +153,17 @@ describe("an answer on a card", () => {
     expect([stub.aboutDecisions.length, queryMemories(db, { repo }).length]).toEqual([1, 1]);
   });
 
+  it("is asked about after several picks as well, in whatever order they come", async () => {
+    await type("please write the release notes");
+    await dispatchPendingTasks(db, { provider: "own" });
+    stub.decided = { decided: [false] };
+    finds({ text: "Branches are never rebased.", durability_evidence: "Never rebase a branch" });
+    const card = { questions: [{ ...DAYS, options: [{ label: "Always squash the commits" }, { label: "Never rebase a branch" }] }] };
+    await answer({}, { tool_response: { ...card, answers: { [DAYS.question]: "Never rebase a branch, Always squash the commits" } } });
+    await dispatchPendingTasks(db, { provider: "own" });
+    expect([stub.aboutDecisions.length, queryMemories(db, { repo })]).toEqual([1, []]);
+  });
+
   it("comes in through the service too", async () => {
     await type("please write the release notes");
     const body = payload({ [NOTES.question]: "Wiki" });
