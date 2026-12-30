@@ -2,7 +2,6 @@ import { processCorrection } from "../capture/correction.js";
 import { forOwnModel } from "../capture/own-capture.js";
 import { initDb, type RecallDb } from "../db/client.js";
 import { createActivityEvent } from "../models/activity.js";
-import { withoutNamed } from "../security/named-secrets.js";
 import { redactTypedMessage } from "../security/redaction.js";
 import { resolveHookSource, resolveRepo } from "./hook-shared.js";
 import type { CardAnswer, HookResult, HookRuntimeOptions, ToolHookInput } from "./hook-types.js";
@@ -34,8 +33,7 @@ export async function handleCard(given: ToolHookInput, opts: HookRuntimeOptions 
   const sessionId = given.session_id?.trim() || "hook";
   const repo = resolveRepo(given.repo, given.repo_path);
   const answers = given.automated !== true && hasPersonWritten(db, sessionId) ? given.answers ?? [] : [];
-  for (const answer of answers) {
-    const { asked, text } = withoutNamed(sessionId, answer, "asked", "text");
+  for (const { asked, text } of answers) {
     const forModel = forOwnModel(redactTypedMessage(text), () => asked);
     if (!forModel) continue;
     const { pendingTaskId, reason_code } = await processCorrection(db, forModel.text, {
