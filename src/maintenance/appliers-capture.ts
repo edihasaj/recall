@@ -219,7 +219,8 @@ export function applyExtractRulesFromPrompt(
       id,
       "created",
       `maintenance:${task.claimed_by ?? "llm"}`,
-      `extract_rules_from_prompt:${task.id}${rule.rationale ? `:${rule.rationale.slice(0, 200)}` : ""}`,
+      // Why the model took it can repeat what the agent wrote before the message, and that is not kept.
+      `extract_rules_from_prompt:${task.id}${rule.rationale && !payload.agent_said ? `:${rule.rationale.slice(0, 200)}` : ""}`,
       null,
       after ?? null,
     );

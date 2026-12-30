@@ -186,13 +186,22 @@ export function withAboutLines(task: MaintenanceTask, found: readonly ExtractedR
 
 /**
  * "And start a CHANGELOG.md" was read as a new version of an outdated line about release notes, and gave it a new date.
- * What only adds something is no new version, when the message alone says it as well. "At 9, not at 8" is one, but a
- * "not" that the older line has too says nothing about it.
+ * What only adds something is no new version, when the message alone says it as well. "At 9, not at 8" is one when the
+ * older line said "at 8", but not "never on Friday, and not on Monday" after "never on Friday".
  */
 function namesWhatIsOver({ older, rule }: ChangedLine): boolean {
-  const count = (text: string): number => text.match(/\b(?:not|never|instead of|rather than)\b/gi)?.length ?? 0;
-  return /\b(?:no longer|except)\b/i.test(rule.text) || count(rule.text) > count(older.text);
+  if (/\b(?:no longer|except)\b/i.test(rule.text)) return true;
+  const [before, held] = [partsDenied(older.text), new Set(stemsOf(older.text))];
+  return partsDenied(rule.text).some((part) => part && !before.includes(part) && part.split(" ").every((stem) => held.has(stem)));
 }
+
+/** What stands behind each "not", up to the next stop. */
+const partsDenied = (text: string): string[] =>
+  [...text.matchAll(/\b(?:not|never|instead of|rather than)\b([^,.;:]*)/gi)].map(([, part]) => stemsOf(part!).join(" "));
+
+/** Numbers whole, and of a word the beginning, because an ending changes with the sentence. */
+const stemsOf = (text: string): string[] =>
+  (text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).map((word) => (/\p{N}/u.test(word) ? word : word.slice(0, 5)));
 
 const quoteOf = ({ durability_evidence }: ExtractedRule): string => String(durability_evidence ?? "");
 

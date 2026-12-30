@@ -76,7 +76,7 @@ describe("what the agent wrote last", () => {
     const pipe = join(dir, "pipe.jsonl");
     execFileSync("mkfifo", [pipe]);
     // Whoever waits is set free after three seconds, so that this test fails and does not hang.
-    const writer = spawn("sh", ["-c", 'sleep 3; echo "{}" > "$0"; echo "{}" > "$0"', pipe], { stdio: "ignore", detached: true });
+    const writer = spawn("sh", ["-c", 'trap "" PIPE; sleep 3; while :; do echo "{}" > "$0"; done', pipe], { stdio: "ignore", detached: true });
     try {
       const began = Date.now();
       expect([lastAnswerIn(pipe), readCodexThreadSource(pipe)]).toEqual([null, null]);
