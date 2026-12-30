@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## 2.3.2 - 2026-12-30
+
+- Set `RECALL_SESSION_LIST_COMPACT=true` for a shorter list at the start of each
+  session. Recall shows up to 60 entries in 12,000 characters across all parts.
+  Confirmed memories take priority, and the newest entries in each group get
+  space first. Omitted memories stay eligible for search and prompt suggestions.
+  Thanks to Edi for requesting a display limit that preserves memory eligibility.
+
 ## 2.3.1 - 2026-12-30
 
 - An update on macOS no longer opens the dashboard. Recall installs it, restarts and stays in the
