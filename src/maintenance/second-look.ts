@@ -72,16 +72,18 @@ async function saidAlone(db: RecallDb, task: MaintenanceTask, ask: (question: Pr
 }
 
 /** They only take what the agent has named. */
-const TAKING = new Set(["yes", "ok", "okay", "use", "take", "keep"]);
+const TAKING = stemsOf("yes yep yeah ok okay sure fine thanks thx pls use take keep go one");
+/** They say by themselves that it is for good. No pick for the moment has them. */
+const FOR_GOOD = /\bnever\b|\bfrom now\b/i;
 
 /**
- * Whether he says something that the agent did not name in its question. "english notes" after "Shall I write these notes
- * in English or in German?" picks one of the two for now, and is a rule only for somebody who has not read the question.
- * Of 52 invented rules and changes of two or three words 51 say something more, and of 24 such picks 6.
+ * Whether he says something that the agent did not name at the end of its text. "english notes" after "Shall I write
+ * these notes in English or in German?" picks one of the two for now, and is a rule only for somebody who has not read
+ * the question. Of 52 invented rules and changes of two or three words 51 say something more, and of 24 such picks 4.
  */
-function saysMore({ payload: { raw_prompt: message, agent_said } }: MaintenanceTask): boolean {
-  const named = stemsOf(askedIn(String(agent_said)));
-  return stemsOf(String(message)).some((word) => !named.includes(word) && !TAKING.has(word));
+function saysMore({ payload: { raw_prompt, agent_said } }: MaintenanceTask): boolean {
+  const [message, named] = [String(raw_prompt), stemsOf(askedIn(String(agent_said)))];
+  return FOR_GOOD.test(message) || stemsOf(message).some((word) => !named.includes(word) && !TAKING.includes(word));
 }
 
 /** How much of what he says by himself a line has to hold to be about the same. */

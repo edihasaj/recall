@@ -175,11 +175,18 @@ describe("a line that he did not decide by his short answer", () => {
       await dispatch();
     }
     expect([texts(), readAlone()]).toEqual([["The gym opens at 8."], []]);
+    // "Never" and "from now on" are no part of a pick, whatever the agent has named.
+    for (const [message, rule] of [["Never use staging", "Never use staging."], ["production from now", "Use production."]] as const) {
+      reads(message, [`${rule.slice(0, -1)} for the tests.`], [rule]);
+      await type(message, session("Shall I run this one test on staging or on production?"));
+      await dispatch();
+    }
+    expect(texts().sort()).toEqual(["Never use staging.", "The gym opens at 8.", "Use production."]);
     // What it wrote long before its question does not count.
-    reads("never rebase", ["Never rebase the gallery branch."], ["Never rebase."]);
-    await type("never rebase", session(`I rebase the gallery branch. ${"The invoices have a new head now. ".repeat(15)}Shall I open the pull request?`));
+    reads("squash the merges", ["Squash the merges of the gallery."], ["Squash the merges."]);
+    await type("squash the merges", session(`I squash the merges. ${"The invoices have a new head now. ".repeat(15)}Shall I open the pull request?`));
     await dispatch();
-    expect(texts()).toContain("Never rebase.");
+    expect(texts()).toContain("Squash the merges.");
   });
 
   it("brings in no sentence of the agent, whatever his message says by itself", async () => {
