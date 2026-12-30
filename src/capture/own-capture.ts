@@ -18,6 +18,12 @@ export function isAnswer(message: string, agent_said: string | null | undefined)
   return PICKS_ONE.test(message) || ASKS.test(askedIn(agent_said));
 }
 
+/** Also in a language that writes no spaces between its words. */
+const segmenter = new Intl.Segmenter(undefined, { granularity: "word" });
+
+/** "po", "yes sure" and "the first one" say nothing to anybody who has not read the question. */
+export const hasFewWords = (message: string): boolean => [...segmenter.segment(message)].filter(({ isWordLike }) => isWordLike).length < 4;
+
 /** "ok 4711" says nothing that lasts, but what is stored of it may hold a secret, and only the own model can tell. */
 export function isForSecretsOnly(message: string, agent_said?: string): boolean {
   return !isEligibleForOwnCapture(message) && !isAnswer(message, agent_said) && mayHoldSecret(message);

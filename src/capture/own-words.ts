@@ -1,6 +1,6 @@
 import type { MemoryItem } from "../types.js";
 import { REDACTED } from "../security/redaction.js";
-import { isEligibleForOwnCapture } from "./correction-detect.js";
+import { hasFewWords } from "./own-capture.js";
 import { EXPLICIT_CONFIRM_CONTEXT, isUserWritten } from "./provenance.js";
 
 /**
@@ -20,12 +20,11 @@ const wordsOf = (text: string): string[] => text.toLowerCase().match(/[\p{L}\p{N
 
 /**
  * The sentences of the message that hold a quote, when the line is a translation of them. `quotes` are the exact words
- * on which the model bases the lines of this message, its own first. Null when the line is in the user's language, or
- * when the message does not hold the quote.
+ * on which the model bases the lines of this message, its own first. Null when the line is in the user's language, when
+ * the message does not hold the quote, or when it is too short to tell anybody anything.
  */
 export function ownWordsBehind(line: string, message: string, quotes: readonly string[]): string | null {
-  // "po" and "2" were an answer, and tell nobody anything without the question.
-  if (!isEligibleForOwnCapture(message)) return null;
+  if (hasFewWords(message)) return null;
   const inMessage = new Set(wordsOf(message));
   const words = wordsOf(line);
   if (words.filter((word) => inMessage.has(word)).length >= words.length * SAME_LANGUAGE) return null;

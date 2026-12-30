@@ -72,6 +72,12 @@ describe("which words of the user stay with a line", () => {
     expect(ownWordsBehind(LINE, MESSAGE, quotes)).toBeNull();
   });
 
+  it("is nothing when he says only a few words, which mean nothing without the question", () => {
+    for (const few of ["die lieferung jetzt", "ja klar, so"]) expect(ownWordsBehind(LINE, few, [few])).toBeNull();
+    expect(ownWordsBehind(LINE, "die lieferung kostet jetzt", ["die lieferung kostet jetzt"])).toBe("die lieferung kostet jetzt");
+    expect([ownWordsBehind("Answer in Chinese.", "用中文", ["用中文"]), ownWordsBehind("Always answer in Chinese.", "以后都用中文回答", ["以后都用中文回答"])]).toEqual([null, "以后都用中文回答"]);
+  });
+
   it("works without spaces between the words", () => {
     const message = "请看一下测试。梨子店的运费现在是2.50。谢谢！";
     expect(ownWordsBehind("The delivery at the pear shop costs 2.50 now.", message, ["梨子店的运费现在是2.50"])).toBe("梨子店的运费现在是2.50。");
