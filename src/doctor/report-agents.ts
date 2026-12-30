@@ -5,6 +5,7 @@ import { resolveCodexHomes } from "../agents/codex.js";
 import { isHooklessAgent, listAgentNames, resolveAdapter } from "../agents/index.js";
 import type { AgentName, RulesStatus } from "../agents/types.js";
 import { hasCommand, resolveUserHomeDir } from "../agents/utils.js";
+import { QUESTION_CARD } from "../hooks/hook-types.js";
 import type { CodexTrustReport } from "./codex-trust.js";
 import { missingCodexTrustKeys, type HookActivity } from "./hook-activity.js";
 
@@ -102,6 +103,8 @@ function inspectClaudeCodeInstall(home: string): AgentDoctorEntry {
       if (!hooks) notes.push("No Recall-managed hooks found in settings.json");
       else if (!JSON.stringify(parsed?.hooks ?? {}).includes("session-list")) {
         notes.push("Recall hooks predate the session list — run `recall setup` again to add the rest of the session list parts");
+      } else if (!JSON.stringify(parsed?.hooks ?? {}).includes(QUESTION_CARD)) {
+        notes.push("Recall hooks do not see what you answer on cards of questions — run `recall setup` again");
       }
     } catch (err) {
       notes.push(`Could not parse ${configPath}: ${(err as Error).message}`);

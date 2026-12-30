@@ -41,6 +41,8 @@ import {
   recordInjectionEmission,
   sessionListEnabled,
 } from "./session-hooks.js";
+import { lastAnswerIn } from "./last-answer.js";
+import { handleCard } from "./question-card.js";
 import { SESSION_LIST_REMINDER } from "../compiler/session-list.js";
 import { sessionListParts } from "../models/session-list-delivery.js";
 import {
@@ -107,10 +109,11 @@ export async function handlePromptHook(
       ),
       recent_tool_calls: recentToolCalls,
     };
-    const forModel = userAuthored && wholeMessage ? forOwnModel(wholeMessage) : null;
+    // Only one's own model reads what the agent said, and Recall keeps it nowhere but in the question that waits for that model.
+    const { text: forModel = null, agent_said } = (userAuthored && wholeMessage && forOwnModel(wholeMessage, (asTheEnd) => lastAnswerIn(input.transcript_path, asTheEnd))) || {};
     // A message without a match is no correction, so this event says what became of it.
     const handedOver = forModel && correctionMatches.length === 0
-      ? await processCorrection(db, forModel, { sessionId, ...surroundings })
+      ? await processCorrection(db, forModel, { sessionId, ...surroundings, agent_said })
       : null;
     // A prompt with a match is passed on, and its correction event says how that ended.
     const captureSkipped: CaptureReason | null = correctionMatches.length > 0 || handedOver?.pendingTaskId
@@ -165,7 +168,7 @@ export async function handlePromptHook(
       });
       await captureCorrectionFallback(
         db,
-        { text: forModel ?? safeCaptureText, session_id: sessionId, ...surroundings },
+        { text: forModel ?? safeCaptureText, session_id: sessionId, ...surroundings, agent_said },
         source,
       );
     }
@@ -226,6 +229,8 @@ export async function handleToolHook(
   given: ToolHookInput,
   opts: HookRuntimeOptions = {},
 ): Promise<HookResult> {
+  // What a card asks and what he answers is no work of a tool.
+  if (given.answers) return handleCard(given, opts);
   const db = opts.db ?? initDb();
   const telemetrySessionId = given.session_id?.trim() || "hook";
   const input = withoutNamed(telemetrySessionId, given, "input_summary", "error");

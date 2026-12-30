@@ -12,6 +12,8 @@ import { writeRepoContextArtifact } from "../../artifacts/context.js";
 import { createActivityEvent } from "../../models/activity.js";
 import { emit as emitEvent } from "../events.js";
 import { recordSignal, getSignalStats } from "../../feedback/implicit.js";
+import { givenListMode, toldLines } from "../../compiler/session-list.js";
+import { canonicalizeRepoSlug } from "../../repo/aliases.js";
 
 export async function handleMemoriesRoutes(ctx: RouteContext): Promise<boolean> {
   const { req, res, url, path, method, db } = ctx;
@@ -87,6 +89,14 @@ export async function handleMemoriesRoutes(ctx: RouteContext): Promise<boolean> 
       limit,
       has_more: items.length === limit,
     });
+  }
+
+  // What the user told agents about a project, for a program that shows it itself
+  if (path === "/told" && method === "GET") {
+    const repo = canonicalizeRepoSlug(db, url.searchParams.get("repo"));
+    if (!repo) return send(res, 400, { error: "repo required" });
+    const mode = givenListMode();
+    return send(res, 200, { repo, mode, lines: toldLines(db, { repo, mode }) });
   }
 
   // Get single memory

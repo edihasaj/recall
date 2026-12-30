@@ -23,6 +23,7 @@ import { isHighRiskRule } from "../capture/correction.js";
 import { isEphemeralTaskConstraint, isMachinePrompt } from "../capture/context.js";
 import { isFixedReplyInstruction } from "../capture/fixed-reply.js";
 import { decideCaptureScope } from "../capture/scope.js";
+import { isTypedIn, ownWordsBehind } from "../capture/own-words.js";
 import { isUmpSourceRecord, whoSaidIt } from "../capture/provenance.js";
 import { getRepoQualityProfile, seedCandidateConfidence } from "../repo/quality.js";
 import { withoutSecret } from "../security/redaction.js";
@@ -56,6 +57,8 @@ export function applyExtractRulesFromPrompt(
     agent?: string | null;
     session_id?: string;
     raw_prompt?: string;
+    agent_said?: string;
+    picked?: boolean;
     prev_assistant_turn?: string | null;
     recent_tool_calls?: RecentToolCall[] | null;
     affects?: string | null;
@@ -93,6 +96,8 @@ export function applyExtractRulesFromPrompt(
   const reinforcedIds: string[] = [];
   const sessionId = payload.session_id ?? "unknown";
   for (const found of result.rules) {
+    // A line stands on the user's list as his word. What only the agent wrote before his message is not.
+    if (payload.agent_said && !isTypedIn(payload.raw_prompt ?? "", found.durability_evidence ?? "")) continue;
     // Recall keeps no password, and a sentence that is about nothing else helps nobody without it.
     const text = withoutSecret(found.text);
     if (text === null) continue;
@@ -113,6 +118,7 @@ export function applyExtractRulesFromPrompt(
       continue;
     }
 
+    const own_words = payload.picked ? null : ownWordsBehind(rule.text, payload.raw_prompt ?? "", [rule, ...result.rules].map((one) => one.durability_evidence ?? ""));
     const evidence: EvidenceEntry = {
       type: "session_correction",
       session: sessionId,
@@ -120,6 +126,7 @@ export function applyExtractRulesFromPrompt(
       timestamp: task.created_at,
       context: payload.raw_prompt ?? "",
       ...whoSaidIt({ ...payload, reported_by_agent: byAgent || payload.reported_by_agent }),
+      ...(own_words ? { own_words } : {}),
     };
 
     const note = withoutSecret(rule.affects ?? payload.affects ?? "") || null;
@@ -213,7 +220,8 @@ export function applyExtractRulesFromPrompt(
       id,
       "created",
       `maintenance:${task.claimed_by ?? "llm"}`,
-      `extract_rules_from_prompt:${task.id}${rule.rationale ? `:${rule.rationale.slice(0, 200)}` : ""}`,
+      // Why the model took it can repeat what the agent wrote before the message, and that is not kept.
+      `extract_rules_from_prompt:${task.id}${rule.rationale && !payload.agent_said ? `:${rule.rationale.slice(0, 200)}` : ""}`,
       null,
       after ?? null,
     );

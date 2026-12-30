@@ -12,6 +12,8 @@ import {
 import { toolOutcomeFromPayload } from "../feedback/tool-outcomes.js";
 import { extractCodexSessionId, resolveCodexSessionEndSessionId } from "../cli/hook-codex-payload.js";
 import { claudePromptWriter, codexPromptWriter, writtenBy } from "./prompt-writer.js";
+import { QUESTION_CARD } from "./hook-types.js";
+import { answersOnCard } from "./question-card.js";
 
 export const HTTP_HOOK_EVENTS = [
   "SessionStart", "UserPromptSubmit", "PostToolUse", "PostToolUseFailure", "Stop", "SessionEnd",
@@ -55,13 +57,18 @@ export async function handleAgentHttpHook(
       const prompt = text(payload, "prompt") ?? text(payload, "user_prompt");
       if (!prompt) throw new Error("prompt required");
       const writer = agent === "codex" ? codexPromptWriter(payload.transcript_path) : claudePromptWriter(claudeStart(headers));
-      result = await handlePromptHook({ ...common, text: prompt, ...writtenBy(writer) }, { db, source: "daemon" });
+      result = await handlePromptHook({ ...common, text: prompt, transcript_path: text(payload, "transcript_path"), ...writtenBy(writer) }, { db, source: "daemon" });
       break;
     }
     case "PostToolUse":
     case "PostToolUseFailure": {
       const name = text(payload, "tool_name");
       if (!name) throw new Error("tool_name required");
+      if (agent === "claude-code" && name === QUESTION_CARD) {
+        const writer = writtenBy(claudePromptWriter(claudeStart(headers)));
+        result = await handleToolHook({ ...common, name, exit_code: 0, answers: answersOnCard(payload.tool_response), ...writer }, { db, source: "daemon" });
+        break;
+      }
       const outcome = toolOutcomeFromPayload({ ...payload, hook_event_name: event });
       const input = payload.tool_input;
       const path = input && typeof input === "object" && !Array.isArray(input)

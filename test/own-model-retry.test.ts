@@ -185,8 +185,8 @@ describe("own model retry: an answer that is not usable", () => {
 });
 
 describe("own model retry: lease and expiry", () => {
-  it("has a lease longer than two full calls, so a slow server cannot lose a message", async () => {
-    expect(OWN_LEASE_SECONDS).toBeGreaterThan(3 * 120);
+  it("has a lease longer than four full calls, so a slow server cannot lose a message", async () => {
+    expect(OWN_LEASE_SECONDS).toBeGreaterThan(4 * 120);
     const db = freshOwnStore();
     enqueue(db, "m-1", "we use tool one");
     let leaseSeconds = 0;

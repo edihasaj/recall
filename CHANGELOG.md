@@ -1,5 +1,49 @@
 # Changelog
 
+## Unreleased
+
+## 2.3.0 - 2026-12-30
+
+After the update run `recall setup` again: the cards of questions have a hook of their own, and
+`recall doctor` says when it is missing.
+
+### With a model of your own
+
+- When you change something in passing ("the gym: friday now"), the model sees which line of the
+  list you mean. It writes a new one that keeps all else and names what is over. When all of it is
+  over, the older line leaves the list. One that you had confirmed stays until the new one is
+  confirmed too, and says that it no longer holds.
+- A short answer is now read together with what the agent wrote before it. "Not on elm, keep
+  that one clean" says nothing without the question. Only a model of your own gets the end of
+  the agent's text, and what the agent says never counts as your word.
+- "yes", "no" and "2" count as well when the agent had asked whether something shall hold from
+  now on. After "shall I push it?" your yes still says nothing that lasts.
+- What you pick on a card of questions in Claude Code is read like a typed answer. Recall never
+  heard of it before.
+- A password that you type as a short answer ("copper lantern 7") is recognised by the question
+  before it.
+- A fault that you report ("the total shows no tax, fix that") is no longer saved as a fact, and
+  the older line about it still holds.
+
+### What stands on the list
+
+- What you said once no longer leaves the list after 60 days while an older, confirmed line
+  about the same thing stays. Before, the older one held again without a word.
+- What you confirmed on one computer now stays on the list of the others that share its
+  memories. It arrived there as unconfirmed, and left the list after 60 days or never stood on it.
+- When you write in another language than English, your own sentence now stands behind the
+  English line. A model translates names as well, so a shop called "Molla" became "the
+  apple", and an agent did not find the rule about it. It is left out where the line holds the
+  same words already, and where the line came from an answer of fewer than four words.
+- A line that names a file with its whole path no longer says "(only for docs/api.md)" behind
+  it. Most of them are about the file and hold everywhere.
+
+### Else
+
+- Another program on your computer can show what you told agents about a project:
+  `GET /told?repo=owner/repo` gives the lines with their time, and whether you confirmed them.
+- What Recall blanks or deletes is now overwritten in its database file too.
+
 ## 2.2.1 - 2026-12-29
 
 2.2.0 was tagged but never published. 2.2.1 is the same version with one newer package: `adm-zip` 0.6.3,

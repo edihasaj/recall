@@ -13,6 +13,9 @@ jobs:
     name: Typecheck, test, build
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    env:
+      # Recall runs on the CPU. The files for graphics cards come from another server, and when it was slow the install failed.
+      ONNXRUNTIME_NODE_INSTALL: skip
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

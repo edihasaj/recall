@@ -28,6 +28,8 @@ export interface PromptHookInput {
   prev_assistant_turn?: string;
   recent_tool_calls?: readonly RecentToolCall[];
   agent?: string;
+  /** The file in which the agent keeps this session. */
+  transcript_path?: string | null;
   /**
    * The prompt was written by another agent or a script (Codex `exec`,
    * subagent or MCP-server threads, `claude -p`), not typed by the user. Memory
@@ -37,6 +39,9 @@ export interface PromptHookInput {
   /** The agent runs in a terminal or an app in which a person types. Then a long text is his word too. */
   typed?: boolean;
 }
+
+/** With this tool Claude Code shows a card of questions. The user picks an answer on it or writes one, and sends no message. */
+export const QUESTION_CARD = "AskUserQuestion";
 
 export interface ToolHookInput {
   name: string;
@@ -49,6 +54,19 @@ export interface ToolHookInput {
   path?: string;
   input_summary?: string;
   agent?: string;
+  /** The tool was a card of questions, and this is what the user answered. */
+  answers?: readonly CardAnswer[];
+  /** Who sits at the session, as for a prompt. */
+  automated?: boolean;
+  typed?: boolean;
+}
+
+export interface CardAnswer {
+  /** The ways that the card offers, and behind them its question. */
+  asked: string;
+  text: string;
+  /** He picked it and wrote nothing himself, so these are words of the agent. */
+  picked: boolean;
 }
 
 export interface AssistantCompletionHookInput {

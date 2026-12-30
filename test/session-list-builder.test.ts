@@ -107,6 +107,32 @@ describe("buildSessionList selection", () => {
     expect(text).toContain("only here (only for src/api)");
   });
 
+  it("says nothing of a path that the line names itself, because the line is about it", () => {
+    const db = freshDb();
+    addActive(db, "the test data is in seeds/demo.sql", { scope: "path", path_scope: "seeds/demo.sql" });
+    addActive(db, "kofi writes what is in web/", { scope: "path", path_scope: "web/**" });
+    addActive(db, "nobody formats this", { scope: "path", path_scope: "**" });
+    expect(buildSessionList(db, { repo: "owner/widget" }).parts[0]!.text).not.toContain("only for seeds");
+    expect(buildSessionList(db, { repo: "owner/widget" }).parts[0]!.text).not.toContain("only for web");
+    expect(buildSessionList(db, { repo: "owner/widget" }).parts[0]!.text).toContain("nobody formats this (only for **)");
+  });
+
+  it.each([
+    ["run vitest before a push", "test/**", true],
+    ["put every test in test/unit", "test/**", false],
+    ["a test needs a name", "a/**", true],
+    ["what is in docs/api.md.bak is old", "docs/api.md", true],
+    ["never format my-docs/api.md", "docs/api.md", true],
+    ["everything in src/api uses zod", "src/api/**", false],
+    ["src/api/users.ts is generated", "src/api/**", true],
+    ["Nobody edits `docs/api.md`.", "docs/api.md", false],
+    ["the logs are in /srv/logs", "**", true],
+  ])("goes by the whole path: %s, of %s", (text, path_scope, isLimited) => {
+    const db = freshDb();
+    addActive(db, text, { scope: "path", path_scope });
+    expect(buildSessionList(db, { repo: "owner/widget" }).parts[0]!.text.endsWith(isLimited ? ` (only for ${path_scope})` : text)).toBe(true);
+  });
+
   it("keeps every memory on one line, so that none can pretend to be another one or a heading", () => {
     const db = freshDb();
     addActive(db, "a confirmed rule");

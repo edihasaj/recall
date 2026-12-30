@@ -5,6 +5,7 @@ import { redactSensitiveText } from "../security/redaction.js";
 import { resolveCodexSessionIdOrExit } from "../cli/hook-codex-payload.js";
 import {
   MAX_TOOL_INPUT_SUMMARY_LENGTH,
+  QUESTION_CARD,
   type ClaudeCodeHookPayload,
   type CodexNotifyPayload,
   type HookExecutionOptions,
@@ -27,6 +28,7 @@ import {
   executeToolHook,
 } from "./hook-client.js";
 import { claudePromptWriter, codexPromptWriter, writtenBy } from "./prompt-writer.js";
+import { answersOnCard } from "./question-card.js";
 
 export function parseRecentToolCallsOption(value?: string): RecentToolCall[] | undefined {
   if (!value) return undefined;
@@ -85,12 +87,17 @@ async function readPromptInputFromStdin(agent: "claude-code" | "codex"): Promise
     repo_path: payload.cwd,
     session_id: payload.session_id,
     text: requireNonEmpty(payload.prompt ?? "", "prompt"),
+    transcript_path: payload.transcript_path,
     ...writtenBy(agent === "codex" ? codexPromptWriter(payload.transcript_path) : claudePromptWriter(process.env)),
   };
 }
 
 async function readToolInputFromStdin(agent: "claude-code" | "codex"): Promise<ToolHookInput> {
   const payload = await readClaudeCodeHookPayloadFromStdin();
+  if (agent === "claude-code" && payload.tool_name === QUESTION_CARD) {
+    const { cwd: repo_path, session_id, tool_response } = payload;
+    return { agent, name: QUESTION_CARD, exit_code: 0, answers: answersOnCard(tool_response), repo_path, session_id, ...writtenBy(claudePromptWriter(process.env)) };
+  }
   // Hardcoding 0 here recorded every failed command as a success.
   const outcome = toolOutcomeFromPayload(payload);
   return {

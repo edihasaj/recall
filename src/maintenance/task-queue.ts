@@ -2,7 +2,7 @@ import { and, desc, eq, inArray, isNull, lt, lte, or, sql } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import type { RecallDb } from "../db/client.js";
 import { memories, memoryMaintenanceTasks } from "../db/schema.js";
-import { NOT_QUEUED_FOR_OWN } from "./task-backlog.js";
+import { NOT_QUEUED_FOR_OWN, over } from "./task-backlog.js";
 import { isMachinePrompt, isNonUserCaptureContext } from "../capture/context.js";
 import { redactSensitiveValue } from "../security/redaction.js";
 import type {
@@ -292,13 +292,8 @@ export function sweepExpiredLeases(db: RecallDb, now: Date = new Date()): number
 }
 
 export function abandonOverAttemptTasks(db: RecallDb): number {
-  const nowIso = new Date().toISOString();
   const result = db.update(memoryMaintenanceTasks)
-    .set({
-      status: "abandoned",
-      failure_reason: "max_attempts_exceeded",
-      completed_at: nowIso,
-    })
+    .set({ ...over("abandoned"), failure_reason: "max_attempts_exceeded" })
     .where(and(
       inArray(memoryMaintenanceTasks.status, ["pending", "claimed"] as MaintenanceTaskStatus[]),
       sql`${memoryMaintenanceTasks.attempts} >= ${memoryMaintenanceTasks.max_attempts}`,
@@ -402,12 +397,11 @@ export function abandonInvalidOpenTasks(db: RecallDb, now: Date = new Date()): n
 
     const result = db.update(memoryMaintenanceTasks)
       .set({
-        status: "abandoned",
+        ...over("abandoned", nowIso),
         failure_reason: `invalid_task:${[...new Set(reasons)].join(",")}`.slice(0, 500),
         claimed_by: null,
         claimed_at: null,
         claim_expires_at: null,
-        completed_at: nowIso,
       })
       .where(and(
         eq(memoryMaintenanceTasks.id, row.id),

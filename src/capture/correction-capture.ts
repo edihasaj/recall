@@ -20,7 +20,7 @@ import { isMachinePrompt, isNonUserCaptureContext } from "./context.js";
 import { decideCaptureScope, inferScope } from "./scope.js";
 import { detectCorrections, ensureSentence, isEligibleForOwnCapture, isHighRiskRule, isPromptWorthLLM, truncateOwnCaptureText } from "./correction-detect.js";
 import { findDuplicateMemory, isSimilarToRejectedFragmentSemantic } from "./correction-rejected.js";
-import { isForSecretsOnly } from "./own-capture.js";
+import { isAnswer, isForSecretsOnly } from "./own-capture.js";
 import { skipReason, type CaptureReason } from "./outcome.js";
 
 // --- Process correction into memory ---
@@ -31,6 +31,10 @@ export interface CorrectionContext {
   path?: string;
   agent?: string;
   prev_assistant_turn?: string;
+  /** The end of what the agent wrote before the message. Only the own model reads it, and it is not kept with a line. */
+  agent_said?: string;
+  /** He picked his answer on a card, so its words are the agent's. */
+  picked?: boolean;
   recent_tool_calls?: readonly RecentToolCall[];
   /** The calling agent already judged this as a possible durable rule from
    * meaning/context, so bypass the cheap keyword screen and invoke the
@@ -73,7 +77,8 @@ export async function processCorrection(
   // Redaction can garble the title that identifies an agent's report, so
   // recognize agent prompts before it as well as after.
   if (isAgentAuthoredPrompt(text)) return { ids: [], reason_code: "agent_authored" };
-  ({ text } = toKeep(ctx.sessionId, { text }));
+  let agent_said: string | undefined;
+  ({ text, agent_said } = toKeep(ctx.sessionId, { text, agent_said: ctx.agent_said }));
 
   // Quarantine machine-written / adversarial turns before ANY capture path runs.
   // This covers the LLM-primary path (which bypasses detectCorrections) and the
@@ -91,19 +96,21 @@ export async function processCorrection(
   // Capture switched off: do not even ask the Keychain for a provider.
   const llmCaptureOn = process.env.RECALL_LLM_CAPTURE_DISABLED !== "true";
   const selectedProvider = llmCaptureOn ? resolveLlmProvider() : null;
-  const onlySecrets = selectedProvider === "own" && isForSecretsOnly(text);
+  const onlySecrets = selectedProvider === "own" && isForSecretsOnly(text, agent_said);
   // A lasting fact can stand beside a question. Only the own model is asked to look for it.
   if (selectedProvider !== "own" && isNonUserCaptureContext(text)) return { ids: [], reason_code: skipReason(text) };
   if (
     llmCaptureOn &&
     selectedProvider &&
-    ((selectedProvider === "own" && isEligibleForOwnCapture(text)) ||
+    ((selectedProvider === "own" && (isEligibleForOwnCapture(text) || isAnswer(text, agent_said))) ||
       onlySecrets ||
       ctx.force_semantic_capture ||
       isPromptWorthLLM(text))
   ) {
     const captureText = selectedProvider === "own" ? truncateOwnCaptureText(text) : text;
-    const promptId = stablePromptId(ctx.sessionId, ctx.repo, captureText);
+    // "The second one" says something else after another question.
+    const said = selectedProvider === "own" ? agent_said : undefined;
+    const promptId = stablePromptId(ctx.sessionId, ctx.repo, said ? `${captureText}\u001f${said}` : captureText);
     const taskId = enqueueExtractRulesFromPrompt(db, {
       prompt_id: promptId,
       raw_prompt: captureText,
@@ -112,6 +119,7 @@ export async function processCorrection(
       agent: ctx.agent ?? null,
       session_id: ctx.sessionId,
       prev_assistant_turn: ctx.prev_assistant_turn ?? null,
+      ...(said ? { agent_said: said, ...(ctx.picked ? { picked: true as const } : {}) } : {}),
       recent_tool_calls: ctx.recent_tool_calls ?? null,
       affects: ctx.affects ?? null,
       reported_by_agent: ctx.reported_by_agent === true,

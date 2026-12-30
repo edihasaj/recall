@@ -1,11 +1,116 @@
+import { isEligibleForOwnCapture } from "../capture/correction-detect.js";
+import { askedIn, hasFewWords } from "../capture/own-capture.js";
+import type { RecallDb } from "../db/client.js";
 import type { MaintenanceTask } from "../types.js";
-import type { Prompt } from "./dispatcher-prompts.js";
+import { changeQuestion, linesAbout, readAboutLines, stemsOf, withAboutLines } from "./changed-line.js";
+import { buildPrompt, type Prompt } from "./dispatcher-prompts.js";
+import type { ExtractedRule } from "./tasks.js";
 
-// A small model now and then overlooks a plain fact, most of all a short one. Of 230 invented messages with
-// something lasting it found 226 at first and 229 with this question behind the first one, and still nothing in
-// the 170 others. Measure again after a change.
+// A small model now and then overlooks a plain fact, most of all a short one. Of 230 invented messages with something
+// lasting it found 226 at first and 229 with a second question. But among 494 messages of ordinary work that question
+// also brought 29 lines about faults and details of the day. With these words it brings 9. Measure again after a change.
 const LOOK_AGAIN =
-  "A first reader found nothing in this prompt. Read it once more for a plain statement about how the product, the business or the team works, who does what, what is used, or when something happens. When the user states one, return it. A question, a task for now, a guess and how things are at this moment are none: then return {\"rules\": []}.";
+  "A first reader found nothing in this prompt. Read it once more for a plain statement about how the product, the business or the team works, who does what, what is used, or when something happens. When the user states one that will still hold in a month, return it. A question, a task for now, a guess and how things are at this moment are none. Nothing about a fault is one either: what goes wrong, since when, what he found out about it, and what a program, a page, a file or a setting does or says now and has to be repaired. Nor is a detail of the job in hand: then return {\"rules\": []}.";
+
+// When he only says "yes" or "the second one", all that a line says comes from the agent. After "it should always be on top, I
+// think. Shall I print them now?" the yes became a rule about the top. Asked about each line whether he decides it by his
+// answer, the model refused all 64 lines that invented answers about the work of the day could be misread as, and 46 of 46
+// that misread a lasting one. Of the 46 right ones it kept 45. Asked for the numbers of the right lines it also kept 70 of
+// these 110. Before it was told what "now, no longer" means, it refused 5 of 195 right ones, and none since. Measure again
+// after a change.
+const HIS_DECISION = [
+  "You check the notebook of a user who works with coding agents. An agent had written something, and the user answered it with a few words or with one of the ways that it offered. Each new note claims to say what he decided by that for good.",
+  "First copy, word for word, the question that he answers: the last one that the agent asks, or the ways that it offers at the end. Then decide for each note, in their order, whether his answer to this very question says what the note says, for good and not only for now.",
+  "A yes takes what is asked, a no refuses it, and a number or a letter picks one of the ways. A note that ends with 'now, no longer …' says what holds from now on and what is over by that: decide it by what holds from now on. What the agent thinks, proposes, has done or will do beside that question is no decision of his, also when he says yes: after 'Backups should always be encrypted, I think. Shall I start one now?' his yes only starts one now.",
+  "Respond with a single JSON object matching the required schema, no prose, no markdown fences.",
+].join(" ");
+
+/**
+ * What a model of one's own is asked beyond the first question, because it costs nothing: what the message changes of
+ * that which the user said before, when nothing is found at all whether it has overlooked something, and after an
+ * answer of a few words whether he has decided what was found.
+ */
+export async function lookCloser(
+  db: RecallDb,
+  task: MaintenanceTask,
+  question: Prompt,
+  answer: unknown,
+  ask: (question: Prompt, kind: string) => Promise<unknown>,
+): Promise<unknown> {
+  const older = await linesAbout(db, task);
+  const about = readAboutLines(task, older, older.length > 0 ? await ask(changeQuestion(task, older), "what_changed") : null);
+  const together = (found: unknown): unknown =>
+    about.changed.length + about.faults.length > 0 ? { rules: withAboutLines(task, rulesOf(found), about) } : found;
+  const first = together(answer);
+  const again = secondLook(task, question, first);
+  const found = again ? together((await ask(again, "look_again")) ?? answer) : first;
+  const lines = rulesOf(found).filter(isLasting);
+  if (lines.length === 0 || !canBeTheAgents(task)) return found;
+  const { decided } = Object(await ask(decisionQuestion(task, lines), "his_decision")) as { decided?: unknown };
+  const kept = lines.filter((_, place) => Array.isArray(decided) && decided[place] === true);
+  const refused = lines.filter((line) => !kept.includes(line));
+  const his = refused.length > 0 ? await saidAlone(db, task, ask) : [];
+  return { rules: [...kept, ...his.filter((one) => refused.some((line) => holds(line, one)) && !kept.some((line) => holds(line, one)))] };
+}
+
+/** Whether a line can come from the agent alone: after a few words, and after a way that he picked on a card. Another message speaks for itself. */
+function canBeTheAgents({ payload: { raw_prompt: message, agent_said, picked } }: MaintenanceTask): boolean {
+  return typeof message === "string" && typeof agent_said === "string" && (picked === true || hasFewWords(message));
+}
+
+/**
+ * What the message says when the agent has written nothing. "never force-push" after "Shall I open the pull request now?"
+ * is a rule of his own, and the question whether he decides it by his answer to that refuses most of such lines. The
+ * line that was refused speaks of the branch in hand, too. So what he says by himself takes its place, and no sentence
+ * that only the agent wrote comes in with it. A line that was refused has to be about the same.
+ */
+async function saidAlone(db: RecallDb, task: MaintenanceTask, ask: (question: Prompt, kind: string) => Promise<unknown>): Promise<ExtractedRule[]> {
+  const { agent_said: _, ...payload } = task.payload;
+  const alone = { ...task, payload };
+  // A way that he picked is a sentence of the agent, whatever it says by itself.
+  const question = payload.picked !== true && isEligibleForOwnCapture(String(payload.raw_prompt)) && saysMore(task) ? buildPrompt(alone) : null;
+  return question ? rulesOf(await lookCloser(db, alone, question, await ask(question, "read_alone"), ask)) : [];
+}
+
+/** They only take what the agent has named. */
+const TAKING = stemsOf("yes yep yeah ok okay sure fine thanks thx pls use take keep go one");
+/** They say by themselves that it is for good. No pick for the moment has them. */
+const FOR_GOOD = /\bnever\b|\bfrom now\b/i;
+
+/**
+ * Whether he says something that the agent did not name at the end of its text. "english notes" after "Shall I write
+ * these notes in English or in German?" picks one of the two for now, and is a rule only for somebody who has not read
+ * the question. Of 52 invented rules and changes of two or three words 51 say something more, and of 24 such picks 4.
+ */
+function saysMore({ payload: { raw_prompt, agent_said } }: MaintenanceTask): boolean {
+  const [message, named] = [String(raw_prompt), stemsOf(askedIn(String(agent_said)))];
+  return FOR_GOOD.test(message) || stemsOf(message).some((word) => !named.includes(word) && !TAKING.includes(word));
+}
+
+/** How much of what he says by himself a line has to hold to be about the same. */
+const HOLDS_IT = 0.6;
+
+function holds(line: ExtractedRule, one: ExtractedRule): boolean {
+  const [words, his] = [stemsOf(String(line.text)), stemsOf(String(one.text))];
+  return his.length > 0 && his.filter((word) => words.includes(word)).length >= his.length * HOLDS_IT;
+}
+
+/** Whether these lines are what he decided. */
+function decisionQuestion({ payload: { raw_prompt: message, agent_said } }: MaintenanceTask, lines: readonly ExtractedRule[]): Prompt {
+  const user = [
+    "WHAT THE AGENT WROTE:",
+    JSON.stringify(agent_said),
+    "",
+    "HIS ANSWER:",
+    JSON.stringify(message),
+    "",
+    "THE NEW NOTES:",
+    ...lines.map(({ text }, place) => `${place + 1}. ${text}`),
+    "",
+    'Return JSON with one true or false for each note: {"question": string, "decided": boolean[]}',
+  ].join("\n");
+  return { system: HIS_DECISION, user, max_output_tokens: 500 };
+}
 
 /** The same question once more, when the first answer holds nothing that lasts. Null when there is no need. */
 export function secondLook(task: MaintenanceTask, question: Prompt, answer: unknown): Prompt | null {
@@ -13,6 +118,11 @@ export function secondLook(task: MaintenanceTask, question: Prompt, answer: unkn
   const { rules } = answer as { rules?: unknown };
   if (!Array.isArray(rules) || rules.some(isLasting)) return null;
   return { ...question, user: `${question.user}\n${LOOK_AGAIN}` };
+}
+
+function rulesOf(answer: unknown): ExtractedRule[] {
+  const rules = (answer as { rules?: unknown } | null)?.rules;
+  return Array.isArray(rules) ? rules.filter((rule) => rule && typeof rule === "object") : [];
 }
 
 /** What the model itself calls short-lived is put aside later, so it is nothing. */

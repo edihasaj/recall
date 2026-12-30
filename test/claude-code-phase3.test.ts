@@ -60,7 +60,7 @@ describe("phase 3 Claude Code adapter", () => {
     expect(promptHook[0]!.command).toContain("recall:managed:claude-code:prompt");
 
     const managedPostToolGroup = settings.hooks.PostToolUse.find(
-      (group) => group.matcher === "Edit|Write|Bash",
+      (group) => group.matcher === "Edit|Write|Bash|AskUserQuestion",
     );
     expect(managedPostToolGroup).toBeTruthy();
 

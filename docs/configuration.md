@@ -26,7 +26,7 @@ run would add files to `Recall.app` and invalidate its code signature.
 
 Once `recall setup --yes` has installed hooks for supported detected runtimes, an agent gets three things:
 
-1. **At `SessionStart`, the whole list** of what you told agents about this project and about working with you: one memory per line, each with the time at which you last said it, the oldest first. What you said more than once or confirmed comes first. What you said only once follows under its own heading, which tells the agent to follow it too, but that it alone is no reason to delete, publish, send or pay for something you did not ask for. When two lines contradict each other, you changed your mind: the later one holds, also when you said it only once. Some agents cut the text of one hook at 10,000 characters, so the list comes in up to four parts of at most 9,000 characters, each from its own hook. That is about 9,000 tokens at most. When more memories fit the project, those you said once and longest ago are left out first, then the oldest of the others, and the last line says how many. Other notices of Recall come behind the first part, and only when they fit whole. A session outside of any project gets what holds everywhere.
+1. **At `SessionStart`, the whole list** of what you told agents about this project and about working with you: one memory per line, each with the time at which you last said it, the oldest first. What you said more than once or confirmed comes first. What you said only once follows under its own heading, which tells the agent to follow it too, but that it alone is no reason to delete, publish, send or pay for something you did not ask for. When two lines contradict each other, you changed your mind: the later one holds, also when you said it only once. A line that a later one [takes back](#when-you-change-your-mind) does not stay beside it. Some agents cut the text of one hook at 10,000 characters, so the list comes in up to four parts of at most 9,000 characters, each from its own hook. That is about 9,000 tokens at most. When more memories fit the project, those you said once and longest ago are left out first, then the oldest of the others, and the last line says how many. Other notices of Recall come behind the first part, and only when they fit whole. A session outside of any project gets what holds everywhere.
 2. **With each `UserPromptSubmit`, one reminder** to go through that list and to follow the later of two lines (about 45 tokens). A note at the start of a session is soon forgotten after other work. The reminder needs no search and comes only when the session really got a list.
 3. **With each `UserPromptSubmit`, new matches** for that message. Hybrid retrieval scores the prompt against repo memory and gives only what is above the relevance floor and was not given in this session before. Your own words carry their time here as well, and what you said later about the same thing comes with an older line, because the older one often matches a request better. The MCP tool `query` answers the same way when it gets a `query_text`. For attachment-heavy prompts, Recall distills the short leading request into content-bearing terms, excluding issue IDs and URLs, instead of allowing an appended PR body, issue description, or transcript to dilute retrieval.
 
@@ -39,7 +39,8 @@ Only your own words do:
 | What Recall saved | On the list |
 | --- | --- |
 | You said it in two sessions, or confirmed it | Under `Said more than once, or confirmed:`, also when no message matched it for 90 days |
-| You said it once | Under the second heading, for 60 days. One that became active because it helped or because an agent reported it too stays until it was not used for 90 days. A repeat or a confirmation by you moves it up |
+| You confirmed it on another computer that shares its memories with this one | Under the second heading, until you reject it. It arrives here as unconfirmed, because this computer cannot tell who confirmed it there |
+| You said it once | Under the second heading, for 60 days, or for as long as a confirmed line about the same thing that you said before it. One that became active because it helped or because an agent reported it too stays until it was not used for 90 days. A repeat or a confirmation by you moves it up |
 | You said it once, but it is risky or its scope is unclear | Only once you confirm it. Risky is a sentence that asks to delete, remove or reset files, settings, branches and the like, that asks for a forced push, for `rm -rf` or for acting without asking, or that is written as "when the user says X, do Y". A sentence that plainly forbids it, such as "never delete the .env file", is not |
 | An agent or another program reported it: over MCP, the memory protocol or the local route `/correct`, or with `recall correct` outside a terminal | Only once you say it in a message or confirm it |
 | It stood in a text of 2,000 characters or more, and [nobody knows](reliability.md#agent-authored-prompts) whether a person typed it | The same |
@@ -66,6 +67,42 @@ mark once it is active. In the Mac App
 Store edition, what you type into the app counts as confirmed. All this tells your words
 from an agent's report. It is no lock: a program that pretends to be you on your own
 computer could change the store as well.
+
+### When you change your mind
+
+"The gym opens on Friday now, no longer on Monday" holds every word of "The gym opens on
+Monday" and says what of it is over. Then the older line leaves the list:
+
+| The older line | What happens to it |
+| --- | --- |
+| You said it once, or the later one is confirmed too | It is gone from the list. When you reject the later one, it is back |
+| It is confirmed, and you said the later one only once | It stays and says that it no longer holds, and at which time the line stands that holds instead. So nothing that you confirmed disappears because of a single message |
+| It was [translated](#when-you-do-not-write-in-english) | The same, because a name may stand only there |
+| It says something that the later one does not mention | Both stay as they are, each with its time |
+| Only a part of it is over, or the later one says more than what took its place: "In summer, the gym no longer opens on Monday", or "Ship orders with UPS abroad now, no longer with DHL" | Both stay, because the older one can hold in the other cases |
+| You said it for some files or for one project, and the later one for more than that | Both stay, because the older one can be an exception |
+
+This goes by the words. When Recall cannot tell from them that the whole older line is over,
+both stay, and the list says that the later one holds.
+
+With `RECALL_SESSION_LIST=confirmed` a change counts once it is confirmed, because until then its
+line is not on the list. Nothing is deleted. `recall list` still shows both, and the answer to a query gives both
+with their times.
+
+A fault is no change of mind. When you report that the gym's website says Sunday, the line
+about Monday stays, because it says how it has to be.
+
+### When you do not write in English
+
+Recall keeps each line in English, and a model translates names as well: a fruit shop
+called "Molla" becomes "the apple". So when you wrote in another language, your own
+sentence stands behind the line, with at most 240 characters:
+`The fruit shop takes orders only by SMS. (own words: "te molla porosite veq me sms")`.
+One sentence above the list says that your own words hold where the two differ, above all
+for names. Of 48 invented sentences in Albanian, half of them with a name that is also an ordinary
+word, 18 had lost it in English. A real agent (Claude Haiku 5.5) that was asked for one
+job about each of them did 38 as you had said with the English lines alone, and 46 with
+your own words behind them. A line in your own language looks as before.
 
 Recall distinguishes live-task constraints from durable rules. Phrases such as
 `do not commit/push` normally apply to the current task, while habitual
@@ -267,15 +304,33 @@ A model judges what lasts. The patterns of path B only decide who is asked:
 
    | Model | Reads |
    |---|---|
-   | Your own (`own`) | Every message with at least 8 characters outside code fences, except one that a [program](reliability.md#agent-authored-prompts) wrote, in any language, also one that asks something. A fact often stands beside a question. Of a shorter one it is only asked whether it holds a secret. |
+   | Your own (`own`) | Every message with at least 8 characters outside code fences, except one that a [program](reliability.md#agent-authored-prompts) wrote, in any language, also one that asks something. A fact often stands beside a question. A shorter one when the agent had asked something ("yes"), or when it is a mere number or letter that picks one of its ways ("2"). Of any other short one it is only asked whether it holds a secret. |
    | Anthropic, Azure OpenAI, OpenAI | A message in which the patterns of path B find a rule, because each call costs. |
 
    What an agent reports with `capture_correction` goes to either of them. So a fact in
    plain words ("Drita owns the support queue now") is kept with your own model, or when
    an agent reports it.
+   Much of what you type is an answer: "not on elm, keep that one clean" says nothing without the question before it.
+   So your own model also gets the end of what the agent wrote before your message, at most 1,500 characters, from the
+   file in which Claude Code or Codex keeps the session. It is only told to understand you with it. What the agent says
+   or proposes is not your word, also when you say ok to it: a line is saved only when your message holds the words that
+   it is based on. One thing is different: when the agent asks plainly whether something shall hold from now on or in
+   every case, your "yes", "no" or "2" decides that, and Recall saves what you decided. After "shall I push it?" your yes
+   says nothing that lasts. A mere "no" is not read either when the agent went on working after its question or when you
+   stopped it, because it may be about that. What you pick or write on a card of questions in Claude Code counts like a
+   typed answer to that question, in a session that you have begun or in which you typed last: an agent that hands work to
+   another one can answer its cards. The hook for it comes with `recall setup`. A paid model does not get any of this text. Of 60 invented answers with something
+   lasting, all came onto the list with it, and 34 without it.
+   The text waits in Recall's database together with your message, and leaves it when your model has answered or when
+   Recall gives up on the message. A [daily backup](reliability.md#backup-guarantees) that is made in between holds it too, until a
+   newer one takes its place.
 3. The message becomes an `extract_rules_from_prompt` task (priority 14, top of queue), and the hook calls `POST /dispatch/wake` on the local daemon (debounced 3 s) so the dispatcher fires within seconds instead of waiting for its scheduled tick.
 4. Your own model is first asked which words of the message are passwords, PINs, keys or tokens, when the message may hold one. They are blanked before anything else happens with it. See [Passwords, PINs and keys](#passwords-pins-and-keys).
-5. The LLM extracts zero or more durable rules and lasting facts from the prompt, in any language, and returns one canonical English sentence for each with confidence and scope. How things are at this moment, guesses and plans that are not decided are left out. Empty list is a valid answer ("nothing worth saving here"). A small model overlooks a plain fact now and then, so your own one is asked a second time when it found nothing. A paid one is not, because each call costs.
+5. The LLM extracts zero or more durable rules and lasting facts from the prompt, in any language, and returns one canonical English sentence for each with confidence and scope. How things are at this moment, guesses and plans that are not decided are left out. Empty list is a valid answer ("nothing worth saving here"). A paid one is asked only this. Your own one is asked more, because it costs nothing:
+   - Whether the message changes one of the lines on the list that are nearest to it. People often do that in passing, beside an order or a question ("the gym: friday now"), and alone such a message holds nothing that lasts. The new line keeps all else that the older one says, and names what is over. Of 100 invented changes it found 98, and it took none of 60 messages for one that only looked like it: a question, an idea, an exception for today, what somebody else wants.
+   - Whether the message reports a fault of what a line says ("the door sign says 9, repair that"). Then the line stays as it is, and what the message says about the fault is not saved as a fact. Of 40 invented reports 4 still counted as a change.
+   - To look once more, when nothing changed and it found nothing. A small model overlooks a plain fact now and then.
+   - After an answer of fewer than four words ("yes", "the second one") and after a way that you pick on a card, whether you have decided each line by it. All that such a line says comes from the agent, and "it should always be on top, I think. Shall I print them now?" is no question about the top. Of 110 invented lines that misread such an answer it refused all, and of 46 right ones it kept 45. In place of a line that it refuses, Recall saves what your message says by itself about the same thing, read without the agent's text: after "The gallery branch is rebased. Shall I open the pull request now?" your "never force-push" becomes "Never force-push.", and not a line about that branch. It does so only when you say "never" or "from now on", or something else that the agent did not name at the end of its text or on the card, and never for a way that you pick, because the agent has written it. "english notes" after "Shall I write these notes in English or in German?" picks one of the two for now.
 6. The applier creates one candidate memory per rule, unless a similar one of the same repo already says the same. It counts as said again only when it has the same words. Another name, number, day, place or tool, "may" instead of "must", "need not" instead of "do not", "they" instead of "we", a condition that is gone, or a direction turned round ("A depends on B", "B depends on A") makes a memory of its own. Only a whole part ("before pushing, run the tests") or an adverb such as "directly" may stand at another place. So a sentence that only looks alike never disappears. When two memories say the same after all, a [merge](#merging-near-duplicates) can join them later. If the new rule contradicts the similar one, for example because it endorses a host, account, path or tool that the other one excludes, the contradiction is recorded for `recall contradictions` review. Duplicate hook deliveries for the same prompt share one extraction task, and a high-risk rule that is said again is recognised even when the LLM varies the rule type. Promotion still flows through repetition or explicit confirm — the LLM judges, never auto-activates.
 7. History snippets can supplement prompt-time memory only when they have a lexical match or clear vector relevance. Weak semantic matches are dropped so stale summaries do not steer unrelated turns.
 8. Strong normalized lexical matches remain eligible when embeddings are
@@ -310,6 +365,14 @@ Recall keeps none of them. A message is stored with `[REDACTED]` in their place:
    what lasts in the message. When the agent repeats one later in that session, it is blanked
    as well, until the daemon starts anew. When the answer names something that does not stand
    in the message, nothing is saved, and the message is tried again later.
+   The [text of the agent before a message](#path-a--llm-primary-default-when-a-provider-is-configured) is asked about in the
+   same way, on its own. Without a usable answer the message is read without it. A short message
+   is shown together with it: "copper lantern 7" is a password only for somebody who has read
+   the question. Of 280 invented secrets in what an agent wrote the model named all, of 280 in
+   messages all but one, and of 290 harmless texts it took one number for a secret.
+
+What is blanked or deleted is also overwritten in the database file (`secure_delete` of SQLite). Its
+write-ahead log, and space that an older version has set free, hold the old bytes until they are used again.
 
 A sentence that is about a password is not kept as a memory. What stands beside it is, and so
 is a command, a header, a setting or an address, with `[REDACTED]` in it: it still tells how to
@@ -481,7 +544,7 @@ recall maintenance credentials set own --url http://127.0.0.1:11434/v1 --model m
 # only if the server wants a key, add --key-file <path> (preferred) or --key <key>
 ```
 
-Recall records a cost of 0 for an own model, because it does not know what your server costs. Every typed message goes to the address you set. A server on your own computer or network keeps them there. With an `https` address elsewhere, every typed message goes to that service, so choose one you trust with that.
+Recall records a cost of 0 for an own model, because it does not know what your server costs. Every typed message goes to the address you set, together with the end of what the agent wrote before it. A server on your own computer or network keeps them there. With an `https` address elsewhere, all of this goes to that service, so choose one you trust with that.
 
 On macOS, `recall maintenance credentials set own` keeps the setting in the Keychain. A stored entry wins over the variables completely: while it exists, no `RECALL_OWN_LLM_*` variable is read. Elsewhere, set `RECALL_OWN_LLM_URL`, `RECALL_OWN_LLM_MODEL`, and, only if the server wants a key, `RECALL_OWN_LLM_KEY_FILE` or `RECALL_OWN_LLM_KEY`. Prefer `--key-file` and `RECALL_OWN_LLM_KEY_FILE`: a key typed on the command line stays in your shell history. With a key file, the key is not stored in any setting or service definition, and a new key counts at once. Without a key, no `Authorization` header is sent.
 

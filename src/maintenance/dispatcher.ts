@@ -21,8 +21,8 @@ import {
 import { resolveLlmProvider } from "../credentials/keychain.js";
 import { MaintenanceTaskKind as MaintenanceTaskKindSchema } from "../types/maintenance.js";
 import { buildPrompt, type Prompt } from "./dispatcher-prompts.js";
-import { secondLook } from "./second-look.js";
-import { blankNamedSecrets, secretQuestion } from "./secret-check.js";
+import { lookCloser } from "./second-look.js";
+import { blankSecrets } from "./secret-check.js";
 
 export { buildPrompt } from "./dispatcher-prompts.js";
 export type { Prompt } from "./dispatcher-prompts.js";
@@ -220,12 +220,11 @@ async function runSingle(
   };
 
   try {
-    // Before the own model looks for what lasts, it names the passwords in the message.
-    const aboutSecrets = provider === "own" ? secretQuestion(claimed) : null;
-    if (aboutSecrets) {
-      const answer = await ask(aboutSecrets, "name_secrets");
-      const blanked = blankNamedSecrets(db, claimed, parseJson(answer.text));
-      if (!blanked) return unusable(answer, "the model did not say which words are secrets");
+    // Before the own model looks for what lasts, it names the passwords in the message and in what the agent wrote.
+    if (provider === "own") {
+      let answer: LlmCallResult | undefined;
+      const blanked = await blankSecrets(db, claimed, async (question) => parseJson((answer = await ask(question, "name_secrets")).text));
+      if (!blanked) return unusable(answer!, "the model did not say which words are secrets");
       claimed = blanked;
       prompt = buildPrompt(claimed) ?? prompt;
     }
@@ -237,9 +236,10 @@ async function runSingle(
     const llmResult = await ask(prompt, claimed.kind);
     let parsed = parseJson(llmResult.text);
     if (!parsed) return unusable(llmResult, "llm did not return valid JSON");
-    // Each call to a paid model costs. The own one is asked again.
-    const again = provider === "own" ? secondLook(claimed, prompt, parsed) : null;
-    if (again) parsed = parseJson((await ask(again, "look_again")).text) ?? parsed;
+    // Each call to a paid model costs. The own one is asked more.
+    if (provider === "own") {
+      parsed = await lookCloser(db, claimed, prompt, parsed, async (question, kind) => parseJson((await ask(question, kind)).text));
+    }
 
     const submit = submitTask(db, claimed.id, DISPATCH_AGENT, parsed);
     if (submit.status !== "applied") waitAfterBadAnswer(db, provider, claimed.id);

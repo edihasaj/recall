@@ -52,6 +52,7 @@ jobs:
       # short-lived publish credential, so no long-lived NPM_TOKEN is needed.
       id-token: write
     env:
+      ONNXRUNTIME_NODE_INSTALL: skip
       RELEASE_TAG: ${{ needs.validate-production.outputs.tag }}
     steps:
       - name: Check out
