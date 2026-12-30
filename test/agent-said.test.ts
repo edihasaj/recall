@@ -8,7 +8,7 @@ import { captureStories } from "../src/capture/explain.js";
 import { clearKeychainReadCache } from "../src/credentials/keychain.js";
 import { closeDb, type RecallDb } from "../src/db/client.js";
 import { memoryMaintenanceTasks } from "../src/db/schema.js";
-import { handlePromptHook } from "../src/hooks/hook-handlers.js";
+import { handleAssistantCompletionHook, handlePromptHook } from "../src/hooks/hook-handlers.js";
 import { readClaudeCodePromptInputFromStdin, readCodexPromptInputFromStdin } from "../src/hooks/hook-input.js";
 import { handleAgentHttpHook } from "../src/hooks/http-agent.js";
 import { buildPrompt } from "../src/maintenance/dispatcher-prompts.js";
@@ -257,6 +257,23 @@ describe("what the agent wrote", () => {
     expect(everythingKept()).not.toMatch(/1405|14\.05/);
   });
 
+  it("takes no date out of the message that has the same digits as a PIN in it", async () => {
+    stub.named = (asked: string) => ({ secrets: asked.includes("unlocks") ? ["1230"] : [] });
+    await type("ship the release before 2026-12-30, and keep the exporter off elm", session("The ipad unlocks with 1230 now. Shall the exporter run on elm?"));
+    await dispatchPendingTasks(db, { provider: "own" });
+    expect(JSON.stringify(stub.requests)).toContain("before 2026-12-30, and");
+    expect(JSON.stringify(stub.requests)).toContain("unlocks with [REDACTED] now");
+  });
+
+  it("leaves the session as well when only the user has given it away", async () => {
+    stub.named = (asked: string) => ({ secrets: asked.includes("MESSAGE:\n\"the gate") ? ["copper lantern 77"] : [] });
+    await handleAssistantCompletionHook({ session_id, repo, text: "I found Copper-Lantern-77 on the note.", agent: "claude-code" }, { db });
+    await type("the gate opens with copper lantern 77, and keep the exporter off elm", session("I found Copper-Lantern-77 on the note."));
+    await dispatchPendingTasks(db, { provider: "own" });
+    expect(everythingKept()).toContain("I found [REDACTED] on the note.");
+    expect(everythingKept()).not.toMatch(/lantern/i);
+  });
+
   it("holds no message back when a PIN in it is only seen beside the message", async () => {
     stub.named = (asked: string) => ({ secrets: asked.includes("WHAT THE AGENT WROTE") ? ["140592"] : [] });
     await type(ANSWER, session("The ipad unlocks with 140592 now. Shall the exporter run on elm?"));
@@ -348,9 +365,13 @@ describe("the question after a message of the agent", () => {
     expect(ask({ agent_said: ASKED }).system).toContain("never return what only the agent says, proposes or has done");
   });
 
+  it("asks at its end for the name of the thing, which often only the agent has named", () => {
+    expect(ask({ agent_said: ASKED }).user).toMatch(/USER PROMPT:\n.*\n\nEach text is read later by somebody who sees neither this prompt nor what the agent wrote\..*\nReturn JSON:/);
+  });
+
   it("is the same as before when there is none", () => {
     expect(ask({}).system).not.toContain("what the agent wrote");
-    expect(ask({}).user).not.toContain("WHAT THE AGENT WROTE");
+    expect(ask({}).user).not.toMatch(/what the agent wrote/i);
   });
 });
 

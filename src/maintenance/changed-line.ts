@@ -195,7 +195,7 @@ function namesWhatIsOver({ older, rule }: ChangedLine): boolean {
 }
 
 /** A "not" and what stands behind it, up to the next stop. "Not only on Mondays" denies nothing. */
-const DENIED = /\b(?:not(?! only| just)|never|instead of|rather than)\b[^,.;:]*/gi;
+const DENIED = /(?:\b(?:not(?! only| just)|never|instead of|rather than)|n['’]t)\b[^,.;:]*/gi;
 
 /** Numbers whole, and of a word that tells something the beginning, because an ending changes with the sentence. */
 const stemsOf = (text: string): string[] =>
