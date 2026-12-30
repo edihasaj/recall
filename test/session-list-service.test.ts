@@ -1,10 +1,12 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { promisify } from "node:util";
 import { initStandaloneDb } from "../src/db/client.js";
+import { flushEmbeddingJobs } from "../src/embeddings/embeddings.js";
 import { createMemory } from "../src/models/memory.js";
 
 const tsx = resolve(process.cwd(), "node_modules/tsx/dist/cli.mjs");
@@ -38,6 +40,7 @@ beforeAll(async () => {
     type: "rule", text: `rule ${i} ${"word ".repeat(30)}`, scope: "repo", repo: "owner/widget",
     source: "user_correction", confidence: 0.9, evidence: [{ type: "session_correction", session: "s0", timestamp: "2026-01-01T00:00:00.000Z", context: "x" }], dedupe: false,
   });
+  await flushEmbeddingJobs();
   db.$client.close();
   env.RECALL_PORT = String(await freePort());
   url = `http://127.0.0.1:${env.RECALL_PORT}`;
@@ -63,17 +66,20 @@ describe("the parts of the session list through the service", () => {
     expect((await ask({ session_id: "s1", repo: "owner/widget" })).status).toBe(400);
   });
 
-  it("prints it the way the agent reads it", () => {
-    const run = (part: string) => spawnSync(process.execPath, [
-      tsx, resolve(process.cwd(), "src/cli.ts"), "hook", "session-list", "--part", part, "--claude-code-stdin",
-    ], { env, cwd: home, encoding: "utf8", input: JSON.stringify({ session_id: "s2", cwd: home, hook_event_name: "SessionStart", source: "startup" }) });
-    const second = run("2");
-    expect(second.status).toBe(0);
-    expect(JSON.parse(second.stdout)).toEqual({
+  it("prints it the way the agent reads it", async () => {
+    // Let fetch process the daemon's idle socket closure while the two CLI runs finish.
+    const run = async (part: string): Promise<string> => {
+      const result = promisify(execFile)(process.execPath, [
+        tsx, resolve(process.cwd(), "src/cli.ts"), "hook", "session-list", "--part", part, "--claude-code-stdin",
+      ], { env, cwd: home, encoding: "utf8", timeout: 25_000 });
+      result.child.stdin?.end(JSON.stringify({ session_id: "s2", cwd: home, hook_event_name: "SessionStart", source: "startup" }));
+      return (await result).stdout;
+    };
+    expect(JSON.parse(await run("2"))).toEqual({
       hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: expect.stringContaining("part 2 of") },
     });
     // There is no fourth part, and then nothing is printed.
-    expect(run("4")).toMatchObject({ status: 0, stdout: "" });
+    expect(await run("4")).toBe("");
   }, 60_000);
 
   it("gives all of it to another program as data", async () => {
