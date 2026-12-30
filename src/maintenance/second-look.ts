@@ -1,5 +1,5 @@
 import { isEligibleForOwnCapture } from "../capture/correction-detect.js";
-import { hasFewWords } from "../capture/own-capture.js";
+import { askedIn, hasFewWords } from "../capture/own-capture.js";
 import type { RecallDb } from "../db/client.js";
 import type { MaintenanceTask } from "../types.js";
 import { changeQuestion, linesAbout, readAboutLines, stemsOf, withAboutLines } from "./changed-line.js";
@@ -62,15 +62,27 @@ function canBeTheAgents({ payload: { raw_prompt: message, agent_said, picked } }
  * What the message says when the agent has written nothing. "never force-push" after "Shall I open the pull request now?"
  * is a rule of his own, and the question whether he decides it by his answer to that refuses most of such lines. The
  * line that was refused speaks of the branch in hand, too. So what he says by himself takes its place, and no sentence
- * that only the agent wrote comes in with it. A line that was refused has to hold it: "use staging" is a rule only for
- * somebody who has not read that the agent asked where to run this one test.
+ * that only the agent wrote comes in with it. A line that was refused has to be about the same.
  */
 async function saidAlone(db: RecallDb, task: MaintenanceTask, ask: (question: Prompt, kind: string) => Promise<unknown>): Promise<ExtractedRule[]> {
   const { agent_said: _, ...payload } = task.payload;
   const alone = { ...task, payload };
   // A way that he picked is a sentence of the agent, whatever it says by itself.
-  const question = payload.picked !== true && isEligibleForOwnCapture(String(payload.raw_prompt)) ? buildPrompt(alone) : null;
+  const question = payload.picked !== true && isEligibleForOwnCapture(String(payload.raw_prompt)) && saysMore(task) ? buildPrompt(alone) : null;
   return question ? rulesOf(await lookCloser(db, alone, question, await ask(question, "read_alone"), ask)) : [];
+}
+
+/** They only take what the agent has named. */
+const TAKING = new Set(["yes", "ok", "okay", "use", "take", "keep"]);
+
+/**
+ * Whether he says something that the agent did not name in its question. "english notes" after "Shall I write these notes
+ * in English or in German?" picks one of the two for now, and is a rule only for somebody who has not read the question.
+ * Of 52 invented rules and changes of two or three words 51 say something more, and of 24 such picks 6.
+ */
+function saysMore({ payload: { raw_prompt: message, agent_said } }: MaintenanceTask): boolean {
+  const named = stemsOf(askedIn(String(agent_said)));
+  return stemsOf(String(message)).some((word) => !named.includes(word) && !TAKING.has(word));
 }
 
 /** How much of what he says by himself a line has to hold to be about the same. */

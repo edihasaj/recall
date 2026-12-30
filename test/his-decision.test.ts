@@ -145,18 +145,41 @@ describe("a line that he did not decide by his short answer", () => {
 
   it("is only left out when his message says nothing by itself that lasts", async () => {
     const asked = session("It is rebased. Shall I open the pull request now?");
-    reads("open it", ["Pull requests are opened at once."], []);
-    await type("yes open it", asked);
+    reads("after lunch", ["Pull requests are opened after lunch."], []);
+    await type("yes, after lunch", asked);
     await dispatch();
-    reads("open", ["Pull requests are opened at once."], ["Pull requests are opened."], "ephemeral");
-    await type("yes, open that", asked);
-    await dispatch();
-    expect([texts(), readAlone().length]).toEqual([[], 2]);
-    // A mere yes is not even read alone.
-    reads("yes", ["Pull requests are opened at once."], ["Pull requests are opened."]);
-    await type("yes", asked);
+    reads("before lunch", ["Pull requests are opened before lunch."], ["Lunch comes before that."], "ephemeral");
+    await type("ok, before lunch", asked);
     await dispatch();
     expect([texts(), readAlone().length]).toEqual([[], 2]);
+    // A mere yes is not even read alone, nor is anything else that short.
+    for (const message of ["yes", "go slow"]) {
+      reads(message, ["Pull requests go slow."], ["Go slow."]);
+      await type(message, asked);
+      await dispatch();
+    }
+    expect([texts(), readAlone().length]).toEqual([[], 2]);
+  });
+
+  it("is only left out, too, when he picks what the agent has named", async () => {
+    older("The gym opens at 8.");
+    const picks = [
+      ["Shall I write these release notes in English or in German?", "english release notes", "Release notes are in English."],
+      ["Shall I run this one test on staging or on production?", "yes, use staging", "Use staging."],
+      ["Shall I book the gym at 9 today?", "gym 9 now", "The gym is at 9."],
+    ] as const;
+    stub.changed = { changed: [{ note: 1, words: "gym 9 now", now: "The gym opens at 9 now, no longer at 8." }] };
+    for (const [question, message, rule] of picks) {
+      reads(message, [rule], [rule]);
+      await type(message, session(question));
+      await dispatch();
+    }
+    expect([texts(), readAlone()]).toEqual([["The gym opens at 8."], []]);
+    // What it wrote long before its question does not count.
+    reads("never rebase", ["Never rebase the gallery branch."], ["Never rebase."]);
+    await type("never rebase", session(`I rebase the gallery branch. ${"The invoices have a new head now. ".repeat(15)}Shall I open the pull request?`));
+    await dispatch();
+    expect(texts()).toContain("Never rebase.");
   });
 
   it("brings in no sentence of the agent, whatever his message says by itself", async () => {
@@ -165,7 +188,7 @@ describe("a line that he did not decide by his short answer", () => {
     await dispatch();
     expect(texts()).toEqual(["The gym is at 9."]);
     // Read alone it is a rule. Next to the question it is none, and no line speaks of it.
-    for (const [message, alone] of [["use staging", "Use staging."], ["staging reports", "Reports are on staging."], ["no, never!", "Never."]] as const) {
+    for (const [message, alone] of [["use staging", "Use staging."], ["staging reports", "Reports are on staging."], ["no tables, ever", "Never do it."]] as const) {
       reads(message, ["Reports are always sent as PDF."], [alone]);
       await type(message, session("Reports should always go out as PDF, I think. Where shall I run this one test?"));
       await dispatch();
