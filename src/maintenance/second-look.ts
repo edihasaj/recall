@@ -19,7 +19,7 @@ const LOOK_AGAIN =
 // these 110. Before it was told what "now, no longer" means, it refused 5 of 195 right ones, and none since. Measure again
 // after a change.
 const HIS_DECISION = [
-  "You check the notebook of a user who works with coding agents. An agent had written something, and the user answered it with a few words. Each new note claims to say what he decided by that for good.",
+  "You check the notebook of a user who works with coding agents. An agent had written something, and the user answered it with a few words or with one of the ways that it offered. Each new note claims to say what he decided by that for good.",
   "First copy, word for word, the question that he answers: the last one that the agent asks, or the ways that it offers at the end. Then decide for each note, in their order, whether his answer to this very question says what the note says, for good and not only for now.",
   "A yes takes what is asked, a no refuses it, and a number or a letter picks one of the ways. A note that ends with 'now, no longer …' says what holds from now on and what is over by that: decide it by what holds from now on. What the agent thinks, proposes, has done or will do beside that question is no decision of his, also when he says yes: after 'Backups should always be encrypted, I think. Shall I start one now?' his yes only starts one now.",
   "Respond with a single JSON object matching the required schema, no prose, no markdown fences.",
@@ -45,7 +45,7 @@ export async function lookCloser(
   const again = secondLook(task, question, first);
   const found = again ? together((await ask(again, "look_again")) ?? answer) : first;
   const lines = rulesOf(found).filter(isLasting);
-  if (lines.length === 0 || !isShortAnswer(task)) return found;
+  if (lines.length === 0 || !canBeTheAgents(task)) return found;
   const { decided } = Object(await ask(decisionQuestion(task, lines), "his_decision")) as { decided?: unknown };
   const kept = lines.filter((_, place) => Array.isArray(decided) && decided[place] === true);
   const refused = lines.filter((line) => !kept.includes(line));
@@ -53,9 +53,9 @@ export async function lookCloser(
   return { rules: [...kept, ...his.filter((one) => refused.some((line) => holds(line, one)) && !kept.some((line) => holds(line, one)))] };
 }
 
-/** Whether a line can come from the agent alone. A longer message speaks for itself. */
-function isShortAnswer({ payload: { raw_prompt: message, agent_said } }: MaintenanceTask): boolean {
-  return typeof message === "string" && typeof agent_said === "string" && hasFewWords(message);
+/** Whether a line can come from the agent alone: after a few words, and after a way that he picked on a card. Another message speaks for itself. */
+function canBeTheAgents({ payload: { raw_prompt: message, agent_said, picked } }: MaintenanceTask): boolean {
+  return typeof message === "string" && typeof agent_said === "string" && (picked === true || hasFewWords(message));
 }
 
 /**
@@ -67,7 +67,8 @@ function isShortAnswer({ payload: { raw_prompt: message, agent_said } }: Mainten
 async function saidAlone(db: RecallDb, task: MaintenanceTask, ask: (question: Prompt, kind: string) => Promise<unknown>): Promise<ExtractedRule[]> {
   const { agent_said: _, ...payload } = task.payload;
   const alone = { ...task, payload };
-  const question = isEligibleForOwnCapture(String(payload.raw_prompt)) && saysMore(task) ? buildPrompt(alone) : null;
+  // A way that he picked is a sentence of the agent, whatever it says by itself.
+  const question = payload.picked !== true && isEligibleForOwnCapture(String(payload.raw_prompt)) && saysMore(task) ? buildPrompt(alone) : null;
   return question ? rulesOf(await lookCloser(db, alone, question, await ask(question, "read_alone"), ask)) : [];
 }
 

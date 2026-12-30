@@ -40,6 +40,9 @@ export interface PromptHookInput {
   typed?: boolean;
 }
 
+/** With this tool Claude Code shows a card of questions. The user picks an answer on it or writes one, and sends no message. */
+export const QUESTION_CARD = "AskUserQuestion";
+
 export interface ToolHookInput {
   name: string;
   exit_code: number;
@@ -51,6 +54,19 @@ export interface ToolHookInput {
   path?: string;
   input_summary?: string;
   agent?: string;
+  /** The tool was a card of questions, and this is what the user answered. */
+  answers?: readonly CardAnswer[];
+  /** Who sits at the session, as for a prompt. */
+  automated?: boolean;
+  typed?: boolean;
+}
+
+export interface CardAnswer {
+  /** The ways that the card offers, and behind them its question. */
+  asked: string;
+  text: string;
+  /** He picked it and wrote nothing himself, so these are words of the agent. */
+  picked: boolean;
 }
 
 export interface AssistantCompletionHookInput {

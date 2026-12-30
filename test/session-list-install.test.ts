@@ -89,6 +89,17 @@ describe("session list hook installation", () => {
     expect(sessionListNotes[0]).toContain("recall setup");
   });
 
+  it("doctor says one line about older hooks that do not see cards of questions, and nothing about new ones", () => {
+    const home = tempHome();
+    const configPath = join(home, ".claude", "settings.json");
+    const notes = () => inspectAgentInstalls(home).find((e) => e.agent === "claude-code")!.notes.filter((n) => n.includes("cards of questions"));
+    installClaudeCodeHooks({ ...claudeOptions, configPath });
+    expect(notes()).toEqual([]);
+    writeFileSync(configPath, readFileSync(configPath, "utf-8").replaceAll("|AskUserQuestion", ""));
+    expect(notes()).toHaveLength(1);
+    expect(notes()[0]).toContain("recall setup");
+  });
+
   it("doctor says the same about older hooks of Codex, and nothing about new ones", () => {
     const home = tempHome();
     const codexHome = join(home, ".codex");

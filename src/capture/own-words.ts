@@ -10,6 +10,8 @@ import { EXPLICIT_CONFIRM_CONTEXT, isUserWritten } from "./provenance.js";
 
 /** When fewer of the line's words stand in the message, it is no longer in the user's language. Of 172 English lines the lowest had 0.4, of 136 translated ones the highest 0.56. */
 const SAME_LANGUAGE = 0.5;
+/** When so many of his words are in the line, they tell nothing new. Of 788 invented English ones 108 had that many, of 1,120 behind a translation none. */
+const IN_THE_LINE = 0.6;
 const MOST_CHARS = 240;
 
 /** A model copies a word now and then in another way. */
@@ -35,6 +37,9 @@ export function ownWordsBehind(line: string, message: string, quotes: readonly s
   // What he said beside it often holds the name: "Valon only delivers the prices of the Pear. Never change one without him."
   const all = joined(sentences, new Set([...own, ...others.flatMap((found) => [...found])]));
   const said = all.length <= MOST_CHARS ? all : joined(sentences, own);
+  // A number is the same in each language.
+  const his = wordsOf(said).filter((word) => !/^\p{N}+$/u.test(word));
+  if (his.filter((word) => words.includes(word)).length >= his.length * IN_THE_LINE) return null;
   return said.length <= MOST_CHARS ? said : `${said.slice(0, MOST_CHARS - 1)}…`;
 }
 

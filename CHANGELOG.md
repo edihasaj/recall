@@ -11,6 +11,11 @@
   the agent's text, and what the agent says never counts as your word.
 - "yes", "no" and "2" count as well when the agent had asked whether something shall hold from
   now on. After "shall I push it?" your yes still says nothing that lasts.
+- What you pick on a card of questions in Claude Code is now read like a typed answer, with a
+  model of your own. Recall never heard of it before. Run `recall setup` once more, so that
+  its hook sees these cards.
+- Your own sentence no longer stands behind a line that holds the same words already, nor behind
+  one that came from an answer of fewer than four words.
 - A password that you type as a short answer ("copper lantern 7") is now recognised by the
   question before it, with a model of your own.
 - What Recall blanks or deletes is now overwritten in its database file too.
