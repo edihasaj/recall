@@ -52,7 +52,11 @@ function buildNoteMemoryPrompt(task: MaintenanceTask): Prompt {
 // "not on that one, put it on the other" is a lasting fact only for somebody who knows the question. But what an agent
 // writes is full of names, numbers and proposals, and none of them is the user's word.
 const READ_AS_ANSWER =
-  "Before the USER PROMPT stands the end of what the agent wrote. Use it for one thing only: to understand what the user means. After a question about two servers 'not on box-1, keep that one clean' is the lasting fact 'The exporter does not go on box-1, which is kept clean.' Then write the name of the thing or the person he speaks about, although only the agent has named it, and not 'she', 'it' or 'that one'. Name the product, customer, shop or place it is about as well when the agent has named it, also in an earlier sentence: 'Faces are always blurred in public photos of the Elmwood club.', not 'Faces are always blurred in public photos.' When he picks one of the ways that the agent offers for something that will stay so, also by a mere number or letter, return what he picked, and not only his reason for it. When the agent asks plainly whether something shall hold from now on or in every case, his yes or no decides that: return in one whole sentence what holds from now on, and after a no what does not. All else that the agent wrote is not the user's word: never return what only the agent says, proposes or has done, also when the user says ok, yes or thanks to it, or answers something else. When he only answers what is to be done now, as after 'shall I deploy it?', or how to go on with this one task, return nothing.";
+  "Before the USER PROMPT stands the end of what the agent wrote. Use it for one thing only: to understand what the user means. After a question about two servers 'not on box-1, keep that one clean' is the lasting fact 'The exporter does not go on box-1, which is kept clean.' Then write the name of the thing or the person he speaks about, although only the agent has named it, and not 'she', 'it' or 'that one'. When he picks one of the ways that the agent offers for something that will stay so, also by a mere number or letter, return what he picked, and not only his reason for it. When the agent asks plainly whether something shall hold from now on or in every case, his yes or no decides that: return in one whole sentence what holds from now on, and after a no what does not. All else that the agent wrote is not the user's word: never return what only the agent says, proposes or has done, also when the user says ok, yes or thanks to it, or answers something else. When he only answers what is to be done now, as after 'shall I deploy it?', or how to go on with this one task, return nothing.";
+
+// In 10 of 43 lines the name was missing: it stood in an earlier sentence of the agent than its question.
+const NAME_WHAT_IT_IS_ABOUT =
+  "Each text is read later by somebody who sees neither this prompt nor what the agent wrote. So it names the product, app, shop, customer or project that it is about, also when only the agent has named it, in a sentence before its question: 'Always blur faces in public photos of the Elmwood club.', not 'Always blur faces in public photos.'";
 
 function buildExtractRulesFromPromptPrompt(task: MaintenanceTask): Prompt {
   const payload = task.payload as {
@@ -111,6 +115,7 @@ function buildExtractRulesFromPromptPrompt(task: MaintenanceTask): Prompt {
     `USER PROMPT:`,
     JSON.stringify(payload.raw_prompt ?? ""),
     "",
+    ...(payload.agent_said ? [NAME_WHAT_IT_IS_ABOUT] : []),
     'Return JSON: {"rules": [{"text": string, "type": "rule"|"decision"|"review_pattern"|"command"|"gotcha", "scope": "session"|"path"|"repo"|"team"|"global", "path_scope": string|null, "confidence": number, "durability": "durable"|"ephemeral"|"ambiguous", "durability_evidence": string|null, "is_destructive_risky": boolean, "rationale": string, "affects": string}], "dropped_reason": string?}',
     'When the prompt contains neither a durable rule nor a lasting fact, return {"rules": []} with a brief dropped_reason.',
   ].join("\n");
