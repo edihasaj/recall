@@ -191,6 +191,13 @@ describe("a short answer", () => {
     expect(saved!.evidence[0]).not.toHaveProperty("own_words");
   });
 
+  it("is read also when it is a mere number, which might as well be a PIN", async () => {
+    finds({ text: "Old drafts are deleted after 120 days.", durability_evidence: "120" });
+    await type("120", session("The cleanup runs. After how many days shall it delete old drafts from now on?"));
+    await dispatchPendingTasks(db, { provider: "own" });
+    expect(texts()).toEqual(["Old drafts are deleted after 120 days."]);
+  });
+
   it("comes without the passwords in what the agent wrote", async () => {
     await type(ANSWER, session(`The key is sk-ant-api03-${"a".repeat(80)}. Shall it run on elm?`));
     expect(waiting()[0]!.agent_said).toBe("The key is [REDACTED]. Shall it run on elm?");
@@ -340,6 +347,15 @@ describe("the question about changes after a message of the agent", () => {
     await dispatchPendingTasks(db, { provider: "own" });
     expect(question()).toContain('1. The gym opens at 8.\n\nWHAT THE AGENT WROTE BEFORE THE MESSAGE:\n"The sign is done. Does the gym still open at 8?"\n\nNEW MESSAGE:\n"nine, not eight"');
     expect((stub.aboutChanges.at(-1)!.body.messages as Array<{ content: string }>)[0]!.content).toContain("What only the agent says or proposes changes nothing.");
+  });
+
+  it("takes a yes for the new state that the agent has asked for", async () => {
+    line("The gym opens at 8.");
+    stub.changed = { changed: [{ note: 1, words: "yes", now: "The gym opens at 9 now, no longer at 8." }] };
+    await type("yes", session("The sign is done. Shall the gym open at 9 from now on?"));
+    await dispatchPendingTasks(db, { provider: "own" });
+    expect(texts()).toContain("The gym opens at 9 now, no longer at 8.");
+    expect((stub.aboutChanges.at(-1)!.body.messages as Array<{ content: string }>)[0]!.content).toContain("his yes decides that");
   });
 
   it("shows a line once that both of them speak of", async () => {

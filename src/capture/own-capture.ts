@@ -3,14 +3,15 @@ import { mayHoldSecret } from "../security/secret-phrases.js";
 import { isEligibleForOwnCapture, truncateOwnCaptureText } from "./correction-detect.js";
 
 /** What the agent asks stands at the end of what it wrote. */
-const MOST_OF_THE_QUESTION = 400;
+export const askedIn = (agent_said: string): string => agent_said.slice(-400);
+
 /** "2", "b" and "(1)" pick one of the ways that the agent offers, also when it writes them down without a question. */
-const PICKS_ONE = /^\W*(?:\d{1,2}|\p{L})\W*$/u;
+const PICKS_ONE = /^[^\p{L}\p{N}]*(?:\d{1,2}|\p{L})[^\p{L}\p{N}]*$/u;
 
 /** "yes" and "2" say nothing by themselves. After a question they can decide something that lasts. */
 export function isAnswer(message: string, agent_said: string | null | undefined): boolean {
   if (!agent_said || message.trim() === "") return false;
-  return PICKS_ONE.test(message) || /[?？؟]/.test(agent_said.slice(-MOST_OF_THE_QUESTION));
+  return PICKS_ONE.test(message) || /[?？؟]/.test(askedIn(agent_said));
 }
 
 /** "ok 4711" says nothing that lasts, but what is stored of it may hold a secret, and only the own model can tell. */

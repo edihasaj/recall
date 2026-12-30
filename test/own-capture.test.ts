@@ -49,11 +49,11 @@ describe("what the user's own model gets to read of a typed message", () => {
   });
 
   it("is next to nothing too when the agent had asked something", () => {
-    for (const short of ["yes", "2", "po"]) expect(forOwnModel(short, () => ASKED)).toEqual({ text: short, agent_said: ASKED });
+    for (const short of ["yes", "2", "po", "да"]) expect(forOwnModel(short, () => ASKED)).toEqual({ text: short, agent_said: ASKED });
     expect(forOwnModel(" ", () => ASKED)).toBeNull();
     // Ways to go are often written down without a question.
     for (const short of ["2", "b", "(1)", "2."]) expect(forOwnModel(short, () => "The size of all photos: (1) small, (2) large.")).toMatchObject({ text: short });
-    for (const short of ["yes", "2 3"]) expect(forOwnModel(short, () => "The size of all photos: (1) small, (2) large.")).toBeNull();
+    for (const short of ["yes", "2 3", "да"]) expect(forOwnModel(short, () => "The size of all photos: (1) small, (2) large.")).toBeNull();
     expect(forOwnModel("2", none)).toBeNull();
     expect(forOwnModel("yes", () => `${ASKED} ${"It is pushed. ".repeat(40)}`)).toBeNull();
   });

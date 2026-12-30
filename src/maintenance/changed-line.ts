@@ -1,6 +1,7 @@
 import type { RecallDb } from "../db/client.js";
 import { repeatConflict } from "../capture/merge-guard.js";
 import { changesAmong, lastChangeOf, saysTheSame } from "../capture/outdated.js";
+import { askedIn } from "../capture/own-capture.js";
 import { messageBehind, ownWordsOf } from "../capture/own-words.js";
 import { renderMemoryText, renderOwnWords } from "../compiler/context-render.js";
 import { memoriesOnList } from "../compiler/session-list.js";
@@ -20,8 +21,6 @@ const LEAST_LIKENESS = 0.6;
 const LEAST_WORDS = 0.3;
 /** What is longer is no remark in passing, and it is slow to compare. */
 const LONGEST_MESSAGE = 2_000;
-/** What the agent asks stands at the end of what it wrote. */
-const MOST_OF_THE_QUESTION = 400;
 /** As many as one answer may bring. */
 const MOST_RULES = 10;
 /** Of 1,067 changed lines none got more than 93 characters longer. */
@@ -60,7 +59,7 @@ export async function linesAbout(db: RecallDb, task: MaintenanceTask): Promise<M
   };
   const about = await nearest(message);
   // "9, not 8" has nothing in common with the line about the gym. What the agent asked before it has.
-  return typeof agent_said === "string" ? [...new Set([...about, ...await nearest(`${agent_said.slice(-MOST_OF_THE_QUESTION)}\n${message}`)])] : about;
+  return typeof agent_said === "string" ? [...new Set([...about, ...await nearest(`${askedIn(agent_said)}\n${message}`)])] : about;
 }
 
 /** The nearest by meaning, by the words that he typed for the line then, and by the words of the line. */
