@@ -2,7 +2,7 @@ import { and, eq, gte, ne, sql } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import type { RecallDb } from "../db/client.js";
 import { activityEvents, historySnippets, hookCalls, memoryMaintenanceTasks, memoryValueEvents } from "../db/schema.js";
-import { blankFields, inAnyForm, rememberNamed } from "../security/named-secrets.js";
+import { blankFields, escaped, rememberNamed } from "../security/named-secrets.js";
 import { REDACTED } from "../security/redaction.js";
 import { isTelling, mayHoldSecret } from "../security/secret-phrases.js";
 import { isFunctionWord } from "../security/secret-values.js";
@@ -67,13 +67,13 @@ export async function blankSecrets(db: RecallDb, task: MaintenanceTask, ask: (qu
   // What the agent has given away, and he repeats, is as secret in his message. But it was no word of his: a commit id
   // that was taken for a key stays readable in what he types later.
   const byAgent = [...inAgents ?? [], ...besideIt];
-  const repeated = byAgent.map((value) => asTyped(value, message)).flatMap((one) => (one?.isWhole ? one.typed : []));
-  const values = longestFirst([...byUser, ...repeated]);
+  const repeated = (named: readonly string[], text: string): string[] => named.flatMap((value) => asTyped(value, text) ?? []);
+  const values = longestFirst([...byUser, ...repeated(byAgent, message)]);
   // Everything else first. When it stops in between, the question comes again.
   if (values.length > 0) blankInSession(db, task, message, values, byUser);
 
   const texts = { ...others, raw_prompt: message, ...(before ? { agent_said: before } : {}) };
-  const payload = { ...blankFields(texts, longestFirst([...values, ...byAgent])), secrets_checked: true };
+  const payload = { ...blankFields(texts, longestFirst([...values, ...byAgent, ...repeated(byUser, before)])), secrets_checked: true };
   const isSame = before === agentSaid && values.length + byAgent.length === 0;
   const next = { ...task, payload, ...(isSame ? {} : withNewId(payload)) };
   db.update(memoryMaintenanceTasks).set({ payload: next.payload, target_key: next.target_key }).where(eq(memoryMaintenanceTasks.id, task.id)).run();
@@ -98,13 +98,11 @@ function namedIn(texts: readonly string[], answer: unknown): string[][] | null {
   for (const one of named) {
     if (typeof one !== "string") return null;
     const value = one.trim();
-    // One or two signs and "the" are no secret.
-    if (value.length < 3 || isFunctionWord(value) || REDACTED.includes(value)) continue;
-    const places = texts.map((text) => asTyped(value, text));
-    if (places.every((one) => one === null)) return null;
-    // "4821" in one of them is no part of "48210" in the other.
-    const isWhole = places.some((one) => one?.isWhole);
-    for (const [at, one] of places.entries()) found[at]!.push(...(one?.isWhole === isWhole ? one.typed : []));
+    // One or two signs, "---" and "the" are no secret.
+    if (value.length < 3 || !/[\p{L}\p{N}]/u.test(value) || isFunctionWord(value) || REDACTED.includes(value)) continue;
+    const typed = texts.map((text) => asTyped(value, text));
+    if (typed.every((places) => places === null)) return null;
+    for (const [at, places] of typed.entries()) found[at]!.push(...places ?? []);
   }
   return found.map(longestFirst);
 }
@@ -120,18 +118,28 @@ function withNewId(payload: MaintenanceTask["payload"]): Pick<MaintenanceTask, "
  * space or accent. When it has copied only a part of a longer number or password, all of that counts: "2030" or
  * "Beach-2030" of "Sunny-Beach-2030". A part of an ordinary word is nothing. Null when it is not there at all.
  */
-function asTyped(value: string, message: string): { isWhole: boolean; typed: string[] } | null {
-  if (value.replace(/[\s_-]+/g, "").length > message.length) return null;
+function asTyped(value: string, message: string): string[] | null {
   const text = folded(message);
-  const pattern = new RegExp(inAnyForm(folded(value)), "giu");
+  if (value.replace(/[\s_./-]+/g, "").length > text.length) return null;
+  const pattern = inAnyForm(folded(value));
   const words = spansOf(/[\p{L}\p{N}]+/gu, text);
   const joined = spansOf(/[\p{L}\p{N}]+(?:[-_]+[\p{L}\p{N}]+)*/gu, text);
   const places = spansOf(pattern, text).map((found) => ({ found, word: around(words, found), all: around(joined, found) }));
   if (places.length === 0) return null;
   const typed = ({ start, end }: Span): string => message.slice(start, end);
   const whole = places.filter(({ found, word }) => word.start === found.start && word.end === found.end);
-  if (whole.length > 0) return { isWhole: true, typed: whole.flatMap(({ found, all }) => [typed(all), typed(found)]) };
-  return { isWhole: false, typed: places.map(({ all }) => typed(all)).filter((part) => /\p{N}/u.test(part)) };
+  if (whole.length > 0) return whole.flatMap(({ found, all }) => [typed(all), typed(found)]);
+  return places.map(({ all }) => typed(all)).filter((part) => /\p{N}/u.test(part));
+}
+
+/**
+ * "140592" is also "1405 92" and "14.05.92", and "Copper-Lantern-77" also "copper lantern 77". Nobody types a long key
+ * in another way, and what has only one or two letters stands everywhere.
+ */
+function inAnyForm(value: string): RegExp {
+  const parts = value.match(/\p{L}+|\p{N}|[^\p{L}\p{N}\s_./-]/gu) ?? [];
+  const isWide = value.length <= 100 && parts.join("").length > 2;
+  return new RegExp(isWide ? parts.map(escaped).join(String.raw`[\s_./-]{0,3}`) : value.split(/\s+/).map(escaped).join(String.raw`\s+`), "giu");
 }
 
 interface Span {

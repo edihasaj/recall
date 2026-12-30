@@ -12,7 +12,7 @@ import { createHistorySnippet } from "../src/history/snippets.js";
 import { createMemory, queryMemories } from "../src/models/memory.js";
 import { recordMemoryInjections } from "../src/models/memory-injections.js";
 import { recordCompletionUseValueEventsSemantic } from "../src/models/memory-value.js";
-import { forgetNamed, inAnyForm } from "../src/security/named-secrets.js";
+import { forgetNamed } from "../src/security/named-secrets.js";
 import { mayHoldSecret } from "../src/security/secret-phrases.js";
 import { freshOwnStore, startOwnStub, useOwnEnv, type OwnStub } from "./helpers/own-server.js";
 
@@ -169,8 +169,9 @@ describe("a secret that only the sentence gives away", () => {
     expect(tablesWith("140592")).toEqual([]);
 
     await handleAssistantCompletionHook({ session_id: "s1", repo, text: "Again: 140592, on a sunny day.", agent: "claude-code" }, { db });
-    await handleAssistantCompletionHook({ session_id: "s1", repo, text: "Or 14 05-92.", agent: "claude-code" }, { db });
-    expect(tablesWith("14 05-92")).toEqual([]);
+    // A date or a range of the same digits is mostly something else.
+    await handleAssistantCompletionHook({ session_id: "s1", repo, text: "It was done on 14-05-92.", agent: "claude-code" }, { db });
+    expect(tablesWith("14-05-92")).toEqual(["activity_events"]);
     await handleToolHook({ session_id: "s1", repo, name: "Bash", input_summary: "unlock 140592", error: "140592 was refused", exit_code: 1, agent: "claude-code" }, { db });
     await handlePromptHook({
       session_id: "s1", repo, text: "I typed 140592 and it is on now", agent: "claude-code", prev_assistant_turn: "Did 140592 work?",
@@ -351,7 +352,9 @@ describe("what is blanked", () => {
     ["the ipad unlocks with 140592 now", ["14-05-92"], "the ipad unlocks with [REDACTED] now"],
     ["copper lantern 77 opens the gate", ["Copper-Lantern-77"], "[REDACTED] opens the gate"],
     ["k 140592", ["1 4 0 5 9 2"], "k [REDACTED]"],
-    ["the gate opens with --- or -", ["---"], "the gate opens with [REDACTED] or -"],
+    ["the ipad unlocks with 14.05.92 or 14/05/92 now", ["140592"], "the ipad unlocks with [REDACTED] or [REDACTED] now"],
+    ["the gate - the old one - opens with ---", ["---"], "the gate - the old one - opens with ---"],
+    ["x marks it, it opens with x - y", ["x -"], "x marks it, it opens with [REDACTED] y"],
     // Only a part of it was copied.
     ["the ipad unlocks with 140592, order 4059 is on its way", ["1405"], "the ipad unlocks with [REDACTED], order 4059 is on its way"],
     ...["Beach-2030", "Beach\u20112030", "beach-2030", "2030", "Sunny", "-2030"].map((part) =>
@@ -371,9 +374,10 @@ describe("what is blanked", () => {
     expect(await blanked(`it opens with ${long} today`, long.slice(0, 40))).toBe("it opens with [REDACTED] today");
   });
 
-  it("a long key only as it is", () => {
-    expect(inAnyForm("a1-".repeat(33))).toContain("{0,3}");
-    expect(inAnyForm("a1-".repeat(34))).toBe("a1-".repeat(34));
+  it("a long key only as it is", async () => {
+    for (const [times, isFound] of [[33, true], [34, false]] as const) {
+      expect(await blanked(`it opens with ${"a1 ".repeat(times)}today`, "a1-".repeat(times)), `${times}`).toBe(isFound ? "it opens with [REDACTED] today" : undefined);
+    }
   });
 
   it("nothing, when the model names a value that is not there", async () => {

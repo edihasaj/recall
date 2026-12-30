@@ -67,20 +67,11 @@ export function blankValues(content: unknown, values: readonly string[]): unknow
 
 /**
  * "1234" is also a part of 512345, and "deploy" of "deployment", so only whole words count. What nobody writes by
- * chance is the same wherever it stands.
+ * chance is the same wherever it stands. "47 11" is also "4711".
  */
 function placesOf(value: string): RegExp {
-  const pattern = inAnyForm(value);
+  const pattern = /^[\d -]+$/.test(value) ? value.split(/[ -]+/).map(escaped).join("[ -]?") : escaped(value);
   return new RegExp(strengthOf(value) >= 3 ? pattern : String.raw`(?<![\p{L}\p{N}])${pattern}(?![\p{L}\p{N}])`, "giu");
-}
-
-/**
- * "4711" is also "47 11", and "Copper-Lantern-77" also "copper lantern 77". Nobody types a long key in another way, and
- * to look for one of 1,000 characters like that takes 65 ms.
- */
-export function inAnyForm(value: string): string {
-  const parts = value.length > 100 ? null : value.match(/\p{L}+|\p{N}|[^\p{L}\p{N}\s_-]/gu);
-  return parts ? parts.map(escaped).join(String.raw`[\s_-]{0,3}`) : escaped(value);
 }
 
 export function escaped(text: string): string {

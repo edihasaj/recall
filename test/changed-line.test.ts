@@ -214,6 +214,9 @@ describe("a message in which the model also finds something alone", () => {
     ["Collect the changes of the gym for the notes, not for the shop, and start a changelog now.", "Collect the changes of the gym for the notes, not for the shop."],
     ["Never change the gym on Fridays, and do not on Mondays either.", "Do not change the gym on Fridays."],
     ["Show the times of the gym not only on Mondays, but daily.", "Show the times of the gym on Mondays."],
+    ["Collect the changes of the gym for the notes, and never collect them for the shop, and start a changelog now.", "Collect the changes of the gym for the notes."],
+    ["Keep the gym exporter on elm, and do not run the gym exporter at night, and start a changelog now.", "Keep the gym exporter on elm."],
+    ["The gym opens daily, but never at noon, and start a changelog now.", "The gym opens at 8."],
   ])("does not take each no for something that is over: %s", async (now, old) => {
     line(old);
     finds(["Start a changelog for the gym.", "and start a changelog for the gym"]);
