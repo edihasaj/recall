@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { QUESTION_CARD } from "../hooks/hook-types.js";
 import { defineOwn, deleteOwn } from "../security/object.js";
 import { hasCommand, resolveUserHomeDir } from "./utils.js";
 import type {
@@ -229,7 +230,7 @@ function buildManagedGroups(
   if (installedEvents.size === 0 || installedEvents.has("tool_invoked")) {
     groups.PostToolUse = [
       {
-        matcher: "Edit|Write|Bash",
+        matcher: `Edit|Write|Bash|${QUESTION_CARD}`,
         hooks: [commandHook(`${commandPrefix} hook tool --agent claude-code --claude-code-stdin`, "tool")],
       },
     ];

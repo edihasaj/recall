@@ -36,10 +36,13 @@ export function lastAnswerIn(transcriptPath: unknown, asTheEnd = false): string 
     if (!record || record.isSidechain === true) continue;
     if (asTheEnd && isNoEnd(record)) return null;
     const text = answerIn(record).trim();
-    if (text) return text.length <= MOST_CHARS ? text : `…${text.slice(1 - MOST_CHARS)}`;
+    if (text) return atMost(text);
   }
   return null;
 }
+
+/** The end of a long text. */
+export const atMost = (text: string): string => (text.length <= MOST_CHARS ? text : `…${text.slice(1 - MOST_CHARS)}`);
 
 function recordIn(line: string): SessionRecord | null {
   try {

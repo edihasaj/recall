@@ -42,6 +42,7 @@ import {
   sessionListEnabled,
 } from "./session-hooks.js";
 import { lastAnswerIn } from "./last-answer.js";
+import { handleCard } from "./question-card.js";
 import { SESSION_LIST_REMINDER } from "../compiler/session-list.js";
 import { sessionListParts } from "../models/session-list-delivery.js";
 import {
@@ -228,6 +229,8 @@ export async function handleToolHook(
   given: ToolHookInput,
   opts: HookRuntimeOptions = {},
 ): Promise<HookResult> {
+  // What a card asks and what he answers is no work of a tool.
+  if (given.answers) return handleCard(given, opts);
   const db = opts.db ?? initDb();
   const telemetrySessionId = given.session_id?.trim() || "hook";
   const input = withoutNamed(telemetrySessionId, given, "input_summary", "error");

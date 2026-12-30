@@ -117,7 +117,7 @@ export function applyExtractRulesFromPrompt(
       continue;
     }
 
-    const own_words = ownWordsBehind(rule.text, payload.raw_prompt ?? "", [rule, ...result.rules].map((one) => one.durability_evidence ?? ""));
+    const own_words = ownWordsBehind(rule.text, payload.raw_prompt ?? "", [rule, ...result.rules].map((one) => one.durability_evidence ?? ""), payload.agent_said);
     const evidence: EvidenceEntry = {
       type: "session_correction",
       session: sessionId,

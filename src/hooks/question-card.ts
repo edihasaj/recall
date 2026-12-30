@@ -1,0 +1,67 @@
+import { processCorrection } from "../capture/correction.js";
+import { forOwnModel } from "../capture/own-capture.js";
+import { initDb, type RecallDb } from "../db/client.js";
+import { createActivityEvent } from "../models/activity.js";
+import { withoutNamed } from "../security/named-secrets.js";
+import { redactTypedMessage } from "../security/redaction.js";
+import { resolveHookSource, resolveRepo } from "./hook-shared.js";
+import type { CardAnswer, HookResult, HookRuntimeOptions, ToolHookInput } from "./hook-types.js";
+import { atMost } from "./last-answer.js";
+
+/** What he answered, from what the tool gives back: `{ questions: [{ question, options: [{ label, description }] }], answers: { question: label } }`. */
+export function answersOnCard(response: unknown): CardAnswer[] {
+  const { questions, answers } = Object(response) as { questions?: unknown; answers?: Record<string, unknown> | null };
+  if (!Array.isArray(questions)) return [];
+  return questions.flatMap((one) => {
+    const { question, options } = Object(one) as { question?: unknown; options?: unknown };
+    const text = typeof question === "string" ? answers?.[question] : null;
+    if (typeof text !== "string" || !text.trim()) return [];
+    const ways = (Array.isArray(options) ? options : []).map((way) => {
+      const { label, description } = Object(way) as { label?: unknown; description?: unknown };
+      return `- ${[label, description].filter((part) => typeof part === "string" && part).join(": ")}`;
+    });
+    // What an agent asks stands at the end of what it writes, so here too.
+    return [{ asked: atMost(withoutAdvice([...ways, question].join("\n"))), text: withoutAdvice(text) }];
+  });
+}
+
+/** Behind a way the agent writes that it recommends it. That is no part of what he picks. */
+const withoutAdvice = (text: string): string => text.replace(/ ?\(recommended\)/gi, "");
+
+/** His answers on a card go to a model of his own, like a message that he types. Nobody else gets them, and what the card asked is not kept. */
+export async function handleCard(given: ToolHookInput, opts: HookRuntimeOptions = {}): Promise<HookResult> {
+  const db = opts.db ?? initDb();
+  const sessionId = given.session_id?.trim() || "hook";
+  const repo = resolveRepo(given.repo, given.repo_path);
+  const answers = given.automated !== true && hasPersonWritten(db, sessionId) ? given.answers ?? [] : [];
+  for (const answer of answers) {
+    const { asked, text } = withoutNamed(sessionId, answer, "asked", "text");
+    const forModel = forOwnModel(redactTypedMessage(text), () => asked);
+    if (!forModel) continue;
+    const { pendingTaskId, reason_code } = await processCorrection(db, forModel.text, {
+      sessionId, repo: repo ?? undefined, agent: given.agent, typed: given.typed === true, agent_said: forModel.agent_said,
+    });
+    createActivityEvent(db, {
+      session_id: sessionId,
+      repo,
+      path: null,
+      source: resolveHookSource(opts.source, given.agent),
+      event_type: "session_event",
+      request: { client: given.agent ?? "hook", name: "question_answered", repo_path: given.repo_path ?? null },
+      result: {
+        text: forModel.text,
+        submitted_at: new Date().toISOString(),
+        ...(pendingTaskId ? { reason_code, pending_task_id: pendingTaskId } : { capture_skipped: reason_code }),
+      },
+    });
+  }
+  return { event: "tool_invoked", session_id: sessionId, repo, recent_tool_calls: [], transport: "direct" };
+}
+
+/** An agent that hands work to another one can answer its cards too. A person has typed in the session as well. */
+function hasPersonWritten(db: RecallDb, sessionId: string): boolean {
+  return db.$client.prepare(
+    `SELECT 1 FROM activity_events WHERE session_id = ? AND json_extract(request, '$.name') = 'prompt_submitted'
+     AND COALESCE(json_extract(result, '$.capture_skipped'), '') NOT IN ('automated', 'agent_authored', 'not_user_text') LIMIT 1`,
+  ).get(sessionId) !== undefined;
+}

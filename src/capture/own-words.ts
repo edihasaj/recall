@@ -1,6 +1,5 @@
 import type { MemoryItem } from "../types.js";
 import { REDACTED } from "../security/redaction.js";
-import { isEligibleForOwnCapture } from "./correction-detect.js";
 import { EXPLICIT_CONFIRM_CONTEXT, isUserWritten } from "./provenance.js";
 
 /**
@@ -18,14 +17,20 @@ const MOST_OF_A_QUOTE = 0.75;
 const flat = (text: string): string => text.replace(/\s+/g, " ").trim();
 const wordsOf = (text: string): string[] => text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
 
+/** Also in a language that writes no spaces between them. */
+const segmenter = new Intl.Segmenter(undefined, { granularity: "word" });
+const countWords = (text: string): number => [...segmenter.segment(text)].filter(({ isWordLike }) => isWordLike).length;
+
+/** "po", "yes sure" and "the first one" were an answer, and tell nobody anything without the question. */
+const FEWEST_WORDS = 4;
+
 /**
  * The sentences of the message that hold a quote, when the line is a translation of them. `quotes` are the exact words
- * on which the model bases the lines of this message, its own first. Null when the line is in the user's language, or
- * when the message does not hold the quote.
+ * on which the model bases the lines of this message, its own first. Null when the line is in the user's language, when
+ * the message does not hold the quote, or when he only repeats what the agent had written before.
  */
-export function ownWordsBehind(line: string, message: string, quotes: readonly string[]): string | null {
-  // "po" and "2" were an answer, and tell nobody anything without the question.
-  if (!isEligibleForOwnCapture(message)) return null;
+export function ownWordsBehind(line: string, message: string, quotes: readonly string[], agent_said = ""): string | null {
+  if (countWords(message) < FEWEST_WORDS || isTypedIn(agent_said, message)) return null;
   const inMessage = new Set(wordsOf(message));
   const words = wordsOf(line);
   if (words.filter((word) => inMessage.has(word)).length >= words.length * SAME_LANGUAGE) return null;
