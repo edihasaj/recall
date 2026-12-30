@@ -7,10 +7,11 @@ const docsDir = path.join(root, "docs");
 const indexPath = path.join(docsDir, "index.html");
 const cssPath = path.join(docsDir, "site.css");
 const iconPath = path.join(docsDir, "icon.png");
+const agentReadyPath = path.join(docsDir, "agent-ready.md");
 
 const failures = [];
 
-for (const file of [indexPath, cssPath, iconPath]) {
+for (const file of [indexPath, cssPath, iconPath, agentReadyPath]) {
   if (!fs.existsSync(file)) failures.push(`missing ${path.relative(root, file)}`);
 }
 
@@ -23,6 +24,9 @@ const required = [
   "GitHub Releases",
   "CONTRIBUTING.md",
   "RELEASING.md",
+  "Set up with your AI agent",
+  "https://recallmemory.dev/agent-ready.md",
+  "data-copy-agent-setup",
 ];
 
 for (const token of required) {
