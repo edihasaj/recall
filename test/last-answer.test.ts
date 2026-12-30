@@ -68,7 +68,8 @@ describe("what the agent wrote last", () => {
       expect(asEnd(call, result, stopped, asks, ...after)).toEqual([asked, asked]);
     }
     for (const after of [item("function_call"), item("custom_tool_call"), item("turn_aborted", "event_msg")]) expect(asEnd(codex(asked), after)).toEqual([null, asked]);
-    for (const after of [item("reasoning"), item("function_call_output"), item("task_complete", "event_msg")]) expect(asEnd(item("function_call"), codex(asked), after)).toEqual([asked, asked]);
+    const output = { type: "response_item", payload: { type: "function_call_output", name: "make_call" } };
+    for (const after of [item("reasoning"), output, item("task_complete", "event_msg")]) expect(asEnd(item("function_call"), codex(asked), after)).toEqual([asked, asked]);
   });
 
   it("is the end of a long text", () => {
