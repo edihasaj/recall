@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 2.3.1 - 2026-12-30
+
 - An update on macOS no longer opens the dashboard. Recall installs it, restarts and stays in the
   background, without a window or a Dock icon and without taking the focus from your work.
 
