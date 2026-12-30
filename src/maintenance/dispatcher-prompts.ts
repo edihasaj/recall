@@ -54,9 +54,11 @@ function buildNoteMemoryPrompt(task: MaintenanceTask): Prompt {
 const READ_AS_ANSWER =
   "Before the USER PROMPT stands the end of what the agent wrote. Use it for one thing only: to understand what the user means. After a question about two servers 'not on box-1, keep that one clean' is the lasting fact 'The exporter does not go on box-1, which is kept clean.' Then write the name of the thing or the person he speaks about, although only the agent has named it, and not 'she', 'it' or 'that one'. When he picks one of the ways that the agent offers for something that will stay so, also by a mere number or letter, return what he picked, and not only his reason for it. When the agent asks plainly whether something shall hold from now on or in every case, his yes or no decides that: return in one whole sentence what holds from now on, and after a no what does not. All else that the agent wrote is not the user's word: never return what only the agent says, proposes or has done, also when the user says ok, yes or thanks to it, or answers something else. When he only answers what is to be done now, as after 'shall I deploy it?', or how to go on with this one task, return nothing.";
 
-// In 10 of 43 lines the name was missing: it stood in an earlier sentence of the agent than its question.
-const NAME_WHAT_IT_IS_ABOUT =
-  "Each text is read later by somebody who sees neither this prompt nor what the agent wrote. So it names the product, app, shop, customer or project that it is about, also when only the agent has named it, in a sentence before its question: 'Always blur faces in public photos of the Elmwood club.', not 'Always blur faces in public photos.'";
+// Of 46 practice answers that decide something for good, 43 became a line without this, 3 of them without the name of the
+// thing, and with it all 46 with the name. It needs both sides: asked for the name alone, the model also returned 7 of 64
+// answers about the work of the day, and with this 1. Measure again after a change.
+const AT_THE_END =
+  "When the agent asked about now, or which way to take for this one post, build, file or meeting, his answer to that is nothing that lasts. When it asked about every case, from now on, in general or as a rule, his answer decides that for good. Its text then names the product, app, shop, customer or project that it is about, also when only the agent has named it, in a sentence before its question.";
 
 function buildExtractRulesFromPromptPrompt(task: MaintenanceTask): Prompt {
   const payload = task.payload as {
@@ -115,7 +117,7 @@ function buildExtractRulesFromPromptPrompt(task: MaintenanceTask): Prompt {
     `USER PROMPT:`,
     JSON.stringify(payload.raw_prompt ?? ""),
     "",
-    ...(payload.agent_said ? [NAME_WHAT_IT_IS_ABOUT] : []),
+    ...(payload.agent_said ? [AT_THE_END] : []),
     'Return JSON: {"rules": [{"text": string, "type": "rule"|"decision"|"review_pattern"|"command"|"gotcha", "scope": "session"|"path"|"repo"|"team"|"global", "path_scope": string|null, "confidence": number, "durability": "durable"|"ephemeral"|"ambiguous", "durability_evidence": string|null, "is_destructive_risky": boolean, "rationale": string, "affects": string}], "dropped_reason": string?}',
     'When the prompt contains neither a durable rule nor a lasting fact, return {"rules": []} with a brief dropped_reason.',
   ].join("\n");

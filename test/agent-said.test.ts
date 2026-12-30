@@ -365,8 +365,8 @@ describe("the question after a message of the agent", () => {
     expect(ask({ agent_said: ASKED }).system).toContain("never return what only the agent says, proposes or has done");
   });
 
-  it("asks at its end for the name of the thing, which often only the agent has named", () => {
-    expect(ask({ agent_said: ASKED }).user).toMatch(/USER PROMPT:\n.*\n\nEach text is read later by somebody who sees neither this prompt nor what the agent wrote\..*\nReturn JSON:/);
+  it("says at its end what an answer decides, and asks for the name of the thing, which often only the agent has named", () => {
+    expect(ask({ agent_said: ASKED }).user).toMatch(/USER PROMPT:\n.*\n\nWhen the agent asked about now, .* nothing that lasts\..* also when only the agent has named it, .*\nReturn JSON:/);
   });
 
   it("is the same as before when there is none", () => {
