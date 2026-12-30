@@ -69,7 +69,14 @@ On macOS, Recall.app runs `brew update` and `brew fetch --cask recall` before
 it quits, then saves a fresh database backup under `~/.recall/backups/`. The
 helper installs the downloaded cask while the app is closed. Progress and
 failures go to `~/.recall/logs/update.log`. The helper records `success` or
-`failed` in `~/.recall/updates/result` and reopens the app.
+`failed` in `~/.recall/updates/result` and restarts the app in the background.
+
+Every updater restarts Recall with `open -g … --args --background`. That start
+shows no dashboard and no Dock icon, also when the update failed or the
+dashboard was open before. A script that replaces the app should do the same:
+`open -g` alone still shows the window. Helpers of 2.3.0 and older do not pass
+the flag, so a result file younger than two minutes has the same effect.
+Opening Recall by hand shows the dashboard as before.
 
 Direct downloads installed at `/Applications/Recall.app` also support
 **Install & Restart** when the app and Applications folder are writable.
@@ -83,8 +90,8 @@ the swap. An app in another folder or a protected Applications folder shows
 
 From 2.0.19, Recall.app installs a ready update by itself: when the daemon
 reports a complete release that this copy can install, the app runs the same
-verified update without a click and reopens in about ten seconds. It checks
-every 30 minutes. A version whose update failed on this Mac is never retried
+verified update without a click and is back in the background in about ten
+seconds. It checks every 30 minutes. A version whose update failed on this Mac is never retried
 automatically, so a bad release cannot restart Recall in a loop; **Install &
 Restart** still works. Turn this off with **Install updates automatically** in
 the Updates tab. Versions before 2.0.19 need one last manual update.
