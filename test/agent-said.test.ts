@@ -228,14 +228,12 @@ describe("what the agent wrote", () => {
     expect(everythingKept()).not.toMatch(/1405|lantern/i);
   });
 
-  it("says nothing about a longer number of the user in which it stands", async () => {
-    stub.named = (asked: string) => ({ secrets: asked.includes("4821 now") ? ["4821"] : [] });
-    await type("yes, and use port 48210", session("The gate opens with 4821 now. Shall I go on?"));
+  it("comes without a PIN that only the message gives away, also when it stands there in another form", async () => {
+    stub.named = (asked: string) => ({ secrets: asked.includes("MESSAGE:\n\"the ipad") ? ["1405 92"] : [] });
+    await type("the ipad unlocks with 1405 92, and keep the exporter off elm", session("I found 14.05.92 on the note. What is it for?"));
     await dispatchPendingTasks(db, { provider: "own" });
-    expect(JSON.stringify(stub.requests)).toContain("yes, and use port 48210");
-    expect(JSON.stringify(stub.requests)).not.toContain("4821 now");
-    await type("port 48210 refuses connections");
-    expect(waiting()).toMatchObject([{ raw_prompt: "port 48210 refuses connections" }]);
+    expect(JSON.stringify(stub.requests)).toContain("I found [REDACTED] on the note");
+    expect(everythingKept()).not.toMatch(/1405|14\.05/);
   });
 
   it("holds no message back when a PIN in it is only seen beside the message", async () => {

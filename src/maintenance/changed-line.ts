@@ -187,17 +187,16 @@ export function withAboutLines(task: MaintenanceTask, found: readonly ExtractedR
 /**
  * "And start a CHANGELOG.md" was read as a new version of an outdated line about release notes, and gave it a new date.
  * What only adds something is no new version, when the message alone says it as well. "At 9, not at 8 any more" is one
- * when the older line said "at 8", but not "never on Friday, and not on Monday" after "never on Friday".
+ * when the older line said "at 8", because now only the "not" speaks of it. "Never at night" beside it is none.
  */
 function namesWhatIsOver({ older, rule }: ChangedLine): boolean {
   if (/\b(?:no longer|except)\b/i.test(rule.text)) return true;
-  const [before, held] = [partsDenied(older.text), stemsOf(older.text)];
-  return partsDenied(rule.text).some((part) => !before.includes(part) && part.split(" ").some((stem) => held.includes(stem)));
+  const [before, now] = [stemsOf(older.text.replace(DENIED, " ")), stemsOf(rule.text.replace(DENIED, " "))];
+  return stemsOf((rule.text.match(DENIED) ?? []).join(" ")).some((stem) => before.includes(stem) && !now.includes(stem));
 }
 
-/** What stands behind each "not", up to the next stop. "Not only on Mondays" denies nothing. */
-const partsDenied = (text: string): string[] =>
-  [...text.matchAll(/\b(?:not(?! only| just)|never|instead of|rather than)\b([^,.;:]*)/gi)].map(([, part]) => stemsOf(part!).join(" "));
+/** A "not" and what stands behind it, up to the next stop. "Not only on Mondays" denies nothing. */
+const DENIED = /\b(?:not(?! only| just)|never|instead of|rather than)\b[^,.;:]*/gi;
 
 /** Numbers whole, and of a word that tells something the beginning, because an ending changes with the sentence. */
 const stemsOf = (text: string): string[] =>
