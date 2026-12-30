@@ -85,11 +85,6 @@ describe("which words of the user stay with a line", () => {
     expect(ownWordsBehind("At the pear it costs 2.50 instead of 3.20 now.", "birne 2,50 statt 3,20", ["birne 2,50"])).toBe("birne 2,50 statt 3,20");
   });
 
-  it("is nothing when the agent had written the same before", () => {
-    expect(ownWordsBehind(LINE, QUOTE, [QUOTE], `Schreibe ich das so: ${QUOTE}?`)).toBeNull();
-    expect(ownWordsBehind(LINE, QUOTE, [QUOTE], "Was kostet die Lieferung jetzt?")).toBe(QUOTE);
-  });
-
   it("works without spaces between the words", () => {
     const message = "请看一下测试。梨子店的运费现在是2.50。谢谢！";
     expect(ownWordsBehind("The delivery at the pear shop costs 2.50 now.", message, ["梨子店的运费现在是2.50"])).toBe("梨子店的运费现在是2.50。");

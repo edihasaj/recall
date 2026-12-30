@@ -81,9 +81,18 @@ describe("what stands on a card", () => {
   it("is each answer with its question behind the ways that it offers", () => {
     const answers = { [NOTES.question]: "Changelog (Recommended)", [DAYS.question]: "Monday, only before noon" };
     expect(answersOnCard({ questions: [NOTES, DAYS], answers })).toEqual([
-      { asked: ASKED, text: "Changelog" },
-      { asked: "- Monday: calm\n- Friday\nOn which days may we deploy?", text: "Monday, only before noon" },
+      { asked: ASKED, text: "Changelog", picked: true },
+      { asked: "- Monday: calm\n- Friday\nOn which days may we deploy?", text: "Monday, only before noon", picked: false },
     ]);
+  });
+
+  it("is a way that he picks only when he has written nothing himself", () => {
+    const labels = ["Never", "Never rebase a branch", "Squash, then merge (Recommended)", "Yes"];
+    const isPicked = (text: string) => answersOnCard({ questions: [{ ...DAYS, options: labels.map((label) => ({ label })) }], answers: { [DAYS.question]: text } })[0]!.picked;
+    const picks = ["Never", "Never rebase a branch", "Squash, then merge", "Squash, then merge (Recommended)", "Yes, Never", "Never rebase a branch, Never", "Never, Never rebase a branch, Yes"];
+    expect(picks.filter((text) => !isPicked(text))).toEqual([]);
+    const own = ["never rebase", "Never rebase a branch on Fridays", "Yes, never", "yes", "Yesterday", "Never, Never", "Squash"];
+    expect(own.filter(isPicked)).toEqual([]);
   });
 
   it("ends with the question also when the ways are long", () => {
@@ -97,7 +106,7 @@ describe("what stands on a card", () => {
     for (const answers of [{}, { [question]: " " }, { [question]: ["Wiki"] }, null, undefined]) expect(answersOnCard({ questions: [NOTES], answers })).toEqual([]);
     for (const other of [null, undefined, "Wiki", {}, { questions: "x", answers: {} }, { questions: [null, "x", {}], answers: { undefined: "Wiki" } }]) expect(answersOnCard(other)).toEqual([]);
     expect(answersOnCard({ questions: [{ question, options: [null, "x", { label: "Wiki" }] }], answers: { [question]: "Wiki" } })).toMatchObject([{ text: "Wiki" }]);
-    expect(answersOnCard({ questions: [{ question }], answers: { [question]: "in the shop" } })).toEqual([{ asked: question, text: "in the shop" }]);
+    expect(answersOnCard({ questions: [{ question }], answers: { [question]: "in the shop" } })).toEqual([{ asked: question, text: "in the shop", picked: false }]);
   });
 });
 
@@ -162,6 +171,22 @@ describe("an answer on a card", () => {
     await answer({}, { tool_response: { ...card, answers: { [DAYS.question]: "Never rebase a branch, Always squash the commits" } } });
     await dispatchPendingTasks(db, { provider: "own" });
     expect([stub.aboutDecisions.length, queryMemories(db, { repo })]).toEqual([1, []]);
+  });
+
+  it("is a rule of his own when he writes it, also in the words of the card", async () => {
+    await type("please write the release notes");
+    await dispatchPendingTasks(db, { provider: "own" });
+    stub.decided = { decided: [false] };
+    const card = { questions: [{ ...DAYS, options: [{ label: "Never touch the config" }, { label: "Rebase it now" }] }] };
+    const says = async (text: string) => {
+      finds({ text: "Never rebase.", durability_evidence: text });
+      await answer({}, { tool_response: { ...card, answers: { [DAYS.question]: text } } });
+      await dispatchPendingTasks(db, { provider: "own" });
+      return queryMemories(db, { repo }).length;
+    };
+    expect(await says("Rebase it now")).toBe(0);
+    expect(await says("never rebase")).toBe(1);
+    expect(stub.aboutDecisions).toHaveLength(2);
   });
 
   it("comes in through the service too", async () => {

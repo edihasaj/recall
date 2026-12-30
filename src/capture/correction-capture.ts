@@ -33,6 +33,8 @@ export interface CorrectionContext {
   prev_assistant_turn?: string;
   /** The end of what the agent wrote before the message. Only the own model reads it, and it is not kept with a line. */
   agent_said?: string;
+  /** He picked his answer on a card, so its words are the agent's. */
+  picked?: boolean;
   recent_tool_calls?: readonly RecentToolCall[];
   /** The calling agent already judged this as a possible durable rule from
    * meaning/context, so bypass the cheap keyword screen and invoke the
@@ -117,7 +119,7 @@ export async function processCorrection(
       agent: ctx.agent ?? null,
       session_id: ctx.sessionId,
       prev_assistant_turn: ctx.prev_assistant_turn ?? null,
-      ...(said ? { agent_said: said } : {}),
+      ...(said ? { agent_said: said, ...(ctx.picked ? { picked: true as const } : {}) } : {}),
       recent_tool_calls: ctx.recent_tool_calls ?? null,
       affects: ctx.affects ?? null,
       reported_by_agent: ctx.reported_by_agent === true,

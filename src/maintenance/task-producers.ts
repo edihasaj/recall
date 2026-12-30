@@ -39,6 +39,8 @@ export function enqueueExtractRulesFromPrompt(
     prev_assistant_turn?: string | null;
     /** What the agent wrote before the message, for the own model only. */
     agent_said?: string;
+    /** The message is a way that he picked on a card of the agent. */
+    picked?: true;
     recent_tool_calls?: unknown;
     affects?: string | null;
     reported_by_agent?: boolean;
@@ -61,6 +63,7 @@ export function enqueueExtractRulesFromPrompt(
       session_id: payload.session_id,
       prev_assistant_turn: payload.prev_assistant_turn ?? null,
       ...(payload.agent_said ? { agent_said: payload.agent_said } : {}),
+      ...(payload.picked ? { picked: true } : {}),
       recent_tool_calls: payload.recent_tool_calls ?? null,
       affects: payload.affects ?? null,
       reported_by_agent: payload.reported_by_agent === true,

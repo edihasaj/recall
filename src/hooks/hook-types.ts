@@ -65,6 +65,8 @@ export interface CardAnswer {
   /** The ways that the card offers, and behind them its question. */
   asked: string;
   text: string;
+  /** He picked it and wrote nothing himself, so these are words of the agent. */
+  picked: boolean;
 }
 
 export interface AssistantCompletionHookInput {

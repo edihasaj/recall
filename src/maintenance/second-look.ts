@@ -1,10 +1,8 @@
 import { isEligibleForOwnCapture } from "../capture/correction-detect.js";
 import { hasFewWords } from "../capture/own-capture.js";
-import { onlyRepeats } from "../capture/own-words.js";
 import type { RecallDb } from "../db/client.js";
-import { textMatchScore } from "../text/match.js";
 import type { MaintenanceTask } from "../types.js";
-import { changeQuestion, linesAbout, readAboutLines, withAboutLines } from "./changed-line.js";
+import { changeQuestion, linesAbout, readAboutLines, stemsOf, withAboutLines } from "./changed-line.js";
 import { buildPrompt, type Prompt } from "./dispatcher-prompts.js";
 import type { ExtractedRule } from "./tasks.js";
 
@@ -48,41 +46,39 @@ export async function lookCloser(
   const found = again ? together((await ask(again, "look_again")) ?? answer) : first;
   const lines = rulesOf(found).filter(isLasting);
   if (lines.length === 0 || !canBeTheAgents(task)) return found;
-  const his = await saidAlone(task, lines, ask);
-  const others = lines.filter((line) => !his.has(line));
-  const { decided } = Object(others.length > 0 ? await ask(decisionQuestion(task, others), "his_decision") : null) as { decided?: unknown };
-  return { rules: lines.filter((line) => his.has(line) || (Array.isArray(decided) && decided[others.indexOf(line)] === true)) };
+  const { decided } = Object(await ask(decisionQuestion(task, lines), "his_decision")) as { decided?: unknown };
+  const kept = lines.filter((_, place) => Array.isArray(decided) && decided[place] === true);
+  const refused = lines.filter((line) => !kept.includes(line));
+  const his = refused.length > 0 ? await saidAlone(db, task, ask) : [];
+  return { rules: [...kept, ...his.filter((one) => refused.some((line) => holds(line, one)) && !kept.some((line) => holds(line, one)))] };
 }
 
-/** Whether a line can come from the agent alone: after a few words, and after a way that the agent wrote. Another message speaks for itself. */
-function canBeTheAgents({ payload: { raw_prompt: message, agent_said } }: MaintenanceTask): boolean {
-  return typeof message === "string" && typeof agent_said === "string" && (hasFewWords(message) || onlyRepeats(message, agent_said));
+/** Whether a line can come from the agent alone: after a few words, and after a way that he picked on a card. Another message speaks for itself. */
+function canBeTheAgents({ payload: { raw_prompt: message, agent_said, picked } }: MaintenanceTask): boolean {
+  return typeof message === "string" && typeof agent_said === "string" && (picked === true || hasFewWords(message));
 }
-
-/** How many words of what he says alone a line has to hold. With 46 invented pairs all were found, and none of 24 ideas of the agent beside them. */
-const HOLDS_IT = 0.6;
 
 /**
- * "never force-push" after "Shall I open the pull request now?" is a rule of his own, and the question whether he decides
- * it by his answer to that refused 53 of 90 such lines. Read without the agent's text the message tells: of 30 invented
- * rules of two or three words 22 were found that way, and nothing in 50 mere answers like "yes restart" and "the first".
- * Each line found so stands for the one that is nearest to it. After "yes, never rebase" an idea of the agent is still
- * asked about.
+ * What the message says when the agent has written nothing. "never force-push" after "Shall I open the pull request now?"
+ * is a rule of his own, and the question whether he decides it by his answer to that refuses most of such lines. The
+ * line that was refused speaks of the branch in hand, too. So what he says by himself takes its place, and no sentence
+ * that only the agent wrote comes in with it. A line that was refused has to hold it: "use staging" is a rule only for
+ * somebody who has not read that the agent asked where to run this one test.
  */
-async function saidAlone(
-  task: MaintenanceTask,
-  lines: readonly ExtractedRule[],
-  ask: (question: Prompt, kind: string) => Promise<unknown>,
-): Promise<ReadonlySet<ExtractedRule>> {
-  const { agent_said, ...payload } = task.payload;
-  const message = String(payload.raw_prompt);
-  // A way that he picks is a sentence of the agent, whatever it says by itself.
-  const alone = isEligibleForOwnCapture(message) && !onlyRepeats(message, String(agent_said)) ? buildPrompt({ ...task, payload }) : null;
-  const said = alone ? rulesOf(await ask(alone, "read_alone")).filter(isLasting) : [];
-  return new Set(said.flatMap(({ text }) => {
-    const [nearest] = lines.map((line) => ({ line, ...textMatchScore(String(text), String(line.text)) })).sort((a, b) => b.jaccard - a.jaccard);
-    return nearest && nearest.containment >= HOLDS_IT ? [nearest.line] : [];
-  }));
+async function saidAlone(db: RecallDb, task: MaintenanceTask, ask: (question: Prompt, kind: string) => Promise<unknown>): Promise<ExtractedRule[]> {
+  const { agent_said: _, ...payload } = task.payload;
+  const alone = { ...task, payload };
+  // A way that he picked is a sentence of the agent, whatever it says by itself.
+  const question = payload.picked !== true && isEligibleForOwnCapture(String(payload.raw_prompt)) ? buildPrompt(alone) : null;
+  return question ? rulesOf(await lookCloser(db, alone, question, await ask(question, "read_alone"), ask)) : [];
+}
+
+/** How much of what he says by himself a line has to hold to be about the same. */
+const HOLDS_IT = 0.6;
+
+function holds(line: ExtractedRule, one: ExtractedRule): boolean {
+  const [words, his] = [stemsOf(String(line.text)), stemsOf(String(one.text))];
+  return his.length > 0 && his.filter((word) => words.includes(word)).length >= his.length * HOLDS_IT;
 }
 
 /** Whether these lines are what he decided. */
@@ -112,7 +108,7 @@ export function secondLook(task: MaintenanceTask, question: Prompt, answer: unkn
 
 function rulesOf(answer: unknown): ExtractedRule[] {
   const rules = (answer as { rules?: unknown } | null)?.rules;
-  return Array.isArray(rules) ? rules : [];
+  return Array.isArray(rules) ? rules.filter((rule) => rule && typeof rule === "object") : [];
 }
 
 /** What the model itself calls short-lived is put aside later, so it is nothing. */

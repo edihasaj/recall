@@ -17,11 +17,19 @@ export function answersOnCard(response: unknown): CardAnswer[] {
     if (typeof text !== "string" || !text.trim()) return [];
     const ways = (Array.isArray(options) ? options : []).map((way) => {
       const { label, description } = Object(way) as { label?: unknown; description?: unknown };
-      return `- ${[label, description].filter((part) => typeof part === "string" && part).join(": ")}`;
+      return [label, description].filter((part): part is string => typeof part === "string" && part !== "");
     });
     // What an agent asks stands at the end of what it writes, so here too.
-    return [{ asked: atMost(withoutAdvice([...ways, question].join("\n"))), text: withoutAdvice(text) }];
+    const asked = [...ways.map((way) => `- ${way.join(": ")}`), question].join("\n");
+    const answer = withoutAdvice(text);
+    return [{ asked: atMost(withoutAdvice(asked)), text: answer, picked: isPicked(answer, ways.map(([label = ""]) => withoutAdvice(label))) }];
   });
+}
+
+/** Whether his answer is made of nothing but the ways that the card offers. Between several picks stand commas. */
+function isPicked(answer: string, labels: readonly string[]): boolean {
+  const longestFirst = [...labels].sort((a, b) => b.length - a.length);
+  return longestFirst.reduce((rest, label) => rest.replace(label, ""), answer).replace(/[\s,]/g, "") === "";
 }
 
 /** Behind a way the agent writes that it recommends it. That is no part of what he picks. */
@@ -33,11 +41,11 @@ export async function handleCard(given: ToolHookInput, opts: HookRuntimeOptions 
   const sessionId = given.session_id?.trim() || "hook";
   const repo = resolveRepo(given.repo, given.repo_path);
   const answers = given.automated !== true && isHis(db, sessionId) ? given.answers ?? [] : [];
-  for (const { asked, text } of answers) {
+  for (const { asked, text, picked } of answers) {
     const forModel = forOwnModel(redactTypedMessage(text), () => asked);
     if (!forModel) continue;
     const { pendingTaskId, reason_code } = await processCorrection(db, forModel.text, {
-      sessionId, repo: repo ?? undefined, agent: given.agent, typed: given.typed === true, agent_said: forModel.agent_said,
+      sessionId, repo: repo ?? undefined, agent: given.agent, typed: given.typed === true, agent_said: forModel.agent_said, picked,
     });
     createActivityEvent(db, {
       session_id: sessionId,

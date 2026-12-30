@@ -23,10 +23,10 @@ const wordsOf = (text: string): string[] => text.toLowerCase().match(/[\p{L}\p{N
 /**
  * The sentences of the message that hold a quote, when the line is a translation of them. `quotes` are the exact words
  * on which the model bases the lines of this message, its own first. Null when the line is in the user's language, when
- * the message does not hold the quote, when it is too short to tell anybody anything, or when he only repeats the agent.
+ * the message does not hold the quote, or when it is too short to tell anybody anything.
  */
-export function ownWordsBehind(line: string, message: string, quotes: readonly string[], agent_said = ""): string | null {
-  if (hasFewWords(message) || onlyRepeats(message, agent_said)) return null;
+export function ownWordsBehind(line: string, message: string, quotes: readonly string[]): string | null {
+  if (hasFewWords(message)) return null;
   const inMessage = new Set(wordsOf(message));
   const words = wordsOf(line);
   if (words.filter((word) => inMessage.has(word)).length >= words.length * SAME_LANGUAGE) return null;
@@ -50,10 +50,6 @@ export function isTypedIn(message: string, quote: string): boolean {
   // "e-mail" is also "email", and some languages write no spaces.
   return typed.join("").includes(words.join("")) || inOrder(words, typed) >= words.length * MOST_OF_A_QUOTE;
 }
-
-/** What he picks on a card is written by the agent, and so is what he takes over from its text. Several picks stand in any order: "Monday, Friday". */
-export const onlyRepeats = (message: string, agent_said: string): boolean =>
-  isTypedIn(agent_said, message) || message.split(",").filter((part) => wordsOf(part).length > 0).every((part) => isTypedIn(agent_said, part));
 
 /** How many of these words stand in the other text in the same order, whatever stands between them. */
 function inOrder(words: readonly string[], others: readonly string[]): number {
