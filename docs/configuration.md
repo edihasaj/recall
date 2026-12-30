@@ -173,6 +173,7 @@ You can tune that with these env vars (read fresh on each hook invocation — no
 |---|---|---|
 | `RECALL_HOOK_INJECT_CONTEXT` | `true` | Set to `false` to give agents nothing by hook: no list, no reminder, no matches. Hooks still fire for telemetry and correction capture. |
 | `RECALL_SESSION_LIST` | `all` | What the agent sees at `SessionStart`: `all` gives the whole list, `confirmed` only the confirmed memories, and `off` the old pack of three lines without a reminder. Any other value counts as `all`. |
+| `RECALL_SESSION_LIST_COMPACT` | unset (off) | Set to `true` to [limit the startup list](#compact-startup-list). |
 | `RECALL_HOOK_INJECT_PROMPT` | `true` | Per-prompt memory injection on `UserPromptSubmit`. Uses hybrid retrieval with your prompt as the query — if nothing scores above the relevance floor, nothing is injected (no fall-through to a full-repo dump). Per-session dedup also applies: memories already delivered in this session are not re-emitted. Set to `false` to opt out. That switches the reminder off too. |
 | `RECALL_HOOK_INJECT_STYLE` | `minimal` | Set to `verbose` to restore the historical format (`Recall memory for this repo:\n# Recall: <slug>\n\n...`). `minimal` strips the prefix and repo header — the section bullets are all that lands in context. |
 | `RECALL_SURFACE_PENDING_CONFIRMATIONS` | `false` | Set to `true` to include high-risk pending candidate confirmations at SessionStart. By default they stay out of injected context so stale destructive candidates do not interrupt unrelated work. |
@@ -187,6 +188,27 @@ Where to set them:
   ```
 - **At install time**: pass `--no-prompt-injection` to `recall setup` (or `recall setup local`) and the opt-out is written inline into the agent hook command — survives shell rc edits.
 - **Daemon-wide** (affects hooks invoked through the daemon transport only): edit `~/Library/LaunchAgents/com.recall.daemon.plist` under `EnvironmentVariables`, then `recall daemon restart`.
+
+### Compact startup list
+
+With `RECALL_SESSION_LIST_COMPACT=true`, Recall gives each session up to 60
+memories and 12,000 characters in total. The limit includes headings and
+the count of omitted memories. Each part still fits in 9,000 characters.
+Confirmed memories take priority. The newest entries in each group get
+space first.
+
+Omitted memories stay eligible for search and later prompt matches.
+Retention and the full list at `/told` are unchanged.
+
+To enable the cap for a launchd or systemd service, run
+
+```bash
+RECALL_SESSION_LIST_COMPACT=true recall daemon install
+```
+
+Reinstalling without the variable preserves its value. Only the literal
+value `true` enables the cap. Use `false` to disable it or an empty string
+to clear the saved setting.
 
 ## Delivery and pending preferences
 

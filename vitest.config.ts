@@ -18,6 +18,8 @@ export default defineConfig({
     // with real Azure/OpenAI keys in keychain and would otherwise enqueue
     // tasks instead of writing memories synchronously.
     env: {
+      // Full-list fixtures must be independent of the operator's startup display setting.
+      RECALL_SESSION_LIST_COMPACT: "false",
       RECALL_LLM_CAPTURE_DISABLED: "true",
       // Hermetic repo discovery: without this, session-start bootstrap walks
       // ~/Projects on the dev machine, finds the real checkout matching the
