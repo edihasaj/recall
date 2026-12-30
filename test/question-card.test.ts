@@ -163,9 +163,10 @@ describe("an answer on a card", () => {
 
   it("counts only where a person has begun or typed last, because an agent can answer the cards of another one", async () => {
     const byAgent = (session_id: string) => handlePromptHook({ text: "please write the release notes", repo, session_id, agent: "claude-code", automated: true }, { db });
+    let page = 0;
     const read = async (): Promise<number> => {
       const before = events().filter((name) => name === "question_answered").length;
-      await answer({ [NOTES.question]: "Wiki" });
+      await answer({ [NOTES.question]: `Wiki, page ${page += 1}` });
       return events().filter((name) => name === "question_answered").length - before;
     };
     expect(await read()).toBe(0);
@@ -183,7 +184,7 @@ describe("an answer on a card", () => {
     await type("please write the release notes");
     await byAgent(session_id);
     expect(await read()).toBe(1);
-    expect(waiting()).toContainEqual({ raw_prompt: "Wiki", agent_said: ASKED, typed: true });
+    expect(waiting()).toContainEqual({ raw_prompt: `Wiki, page ${page}`, agent_said: ASKED, typed: true });
   });
 
   it("counts for nothing in a program that has no person at it", async () => {
