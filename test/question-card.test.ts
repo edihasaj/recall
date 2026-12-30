@@ -162,7 +162,7 @@ describe("an answer on a card", () => {
   });
 
   it("counts only where a person has begun or typed last, because an agent can answer the cards of another one", async () => {
-    const byAgent = (session_id: string) => handlePromptHook({ text: "please write the release notes", repo, session_id, agent: "claude-code", automated: true }, { db });
+    const byAgent = (text: string) => handlePromptHook({ text, repo, session_id, agent: "claude-code", automated: true }, { db });
     let page = 0;
     const read = async (): Promise<number> => {
       const before = events().filter((name) => name === "question_answered").length;
@@ -170,19 +170,19 @@ describe("an answer on a card", () => {
       return events().filter((name) => name === "question_answered").length - before;
     };
     expect(await read()).toBe(0);
-    await byAgent(session_id);
+    await byAgent("write the release notes");
     expect(await read()).toBe(0);
     await handlePromptHook({ text: "please count the boxes", repo, session_id: `${session_id}-other`, agent: "claude-code", typed: true }, { db });
     expect(await read()).toBe(0);
     await type("no, wait for the wiki");
     expect(await read()).toBe(1);
     // The agent goes on with it.
-    await byAgent(session_id);
+    await byAgent("go on with the notes");
     expect(await read()).toBe(0);
 
     session_id = `${session_id}-his`;
     await type("please write the release notes");
-    await byAgent(session_id);
+    await byAgent("and now the index");
     expect(await read()).toBe(1);
     expect(waiting()).toContainEqual({ raw_prompt: `Wiki, page ${page}`, agent_said: ASKED, typed: true });
   });
