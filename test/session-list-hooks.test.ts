@@ -1,4 +1,4 @@
-import { describe, expect, it, beforeEach, afterEach } from "vitest";
+import { describe, expect, it, beforeEach, afterEach, vi } from "vitest";
 import { mkdtempSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -32,12 +32,31 @@ beforeEach(() => {
   delete process.env.RECALL_SESSION_LIST;
 });
 afterEach(() => {
+  vi.unstubAllEnvs();
   closeDb();
   delete process.env.RECALL_SESSION_LIST;
   delete process.env.RECALL_HOOK_INJECT_CONTEXT;
 });
 
 describe("session list hooks", () => {
+  it("does not mark memories left out of compact startup as already delivered", async () => {
+    vi.stubEnv("RECALL_SESSION_LIST_COMPACT", "true");
+    const db = freshDb();
+    const all = Array.from({ length: 85 }, (_, i) => addActive(db, `rule ${i} ${"word ".repeat(30)}`));
+    const req = { session_id: "compact", agent: "codex", repo: "owner/widget" };
+    const first = await handleSessionStartHook(req, { db });
+    const shown = new Set(first.injection!.memories_included);
+    for (const part of [2, 3, 4]) {
+      const response = await handleSessionListHook({ ...req, part }, { db });
+      for (const id of response.memory_ids ?? []) shown.add(id);
+    }
+    const given = memoriesGivenInSession(db, req.session_id);
+    expect(given).toEqual(shown);
+    expect(given.size).toBeGreaterThan(0);
+    expect(given.size).toBeLessThanOrEqual(60);
+    expect(all.filter((id) => !given.has(id)).length).toBeGreaterThanOrEqual(25);
+  });
+
   it("session-start gives part 1 and writes down that it was given", async () => {
     const db = freshDb();
     const id = addActive(db, "first rule");

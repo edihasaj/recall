@@ -21,6 +21,7 @@ const env: NodeJS.ProcessEnv = {
   RECALL_QUALITY_SNAPSHOT_ENABLED: "false",
   RECALL_MAINTENANCE_ENABLED: "false",
   RECALL_REPO_OVERRIDE: "owner/widget",
+  RECALL_SESSION_LIST_COMPACT: "true",
 };
 let daemon: ChildProcess | null = null;
 let url = "";
@@ -62,7 +63,12 @@ describe("the parts of the session list through the service", () => {
   it("hands out the part that is asked for", async () => {
     const response = await ask({ session_id: "s1", agent: "claude-code", repo: "owner/widget", part: 2 });
     expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({ part: 2, text: expect.stringContaining("part 2 of"), transport: "daemon" });
+    const last = await response.json() as { text: string };
+    expect(last).toMatchObject({ part: 2, text: expect.stringContaining("part 2 of 2"), transport: "daemon" });
+    expect(last.text).toContain("older ones are not shown");
+    const extra = await ask({ session_id: "s1", agent: "claude-code", repo: "owner/widget", part: 3 });
+    expect(extra.status).toBe(200);
+    expect(await extra.json()).not.toHaveProperty("text");
     expect((await ask({ session_id: "s1", repo: "owner/widget" })).status).toBe(400);
   });
 

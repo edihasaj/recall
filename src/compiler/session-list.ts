@@ -13,6 +13,8 @@ import { canonicalInjectionText, OWN_WORDS_NOTE, renderMemoryText, renderOwnWord
 export const SESSION_LIST_MAX_PART_CHARS = 9_000;
 export const SESSION_LIST_MAX_PARTS = 4;
 export const SESSION_LIST_LINE_MAX_CHARS = 400;
+const COMPACT_MAX_ITEMS = 60;
+const COMPACT_MAX_CHARS = 12_000;
 const PATH_MAX_CHARS = 200;
 const PATH_RE = /^[\p{L}\p{N}_@.~*?{}[\],+/\\-]+$/u;
 /** Kept free in the last part that may be, for the line that says how many are left out. */
@@ -108,7 +110,8 @@ export function buildSessionList(
 
   const here = memoriesHere(db, req);
   const of = (group: Group): ListedMemory[] => here.filter((entry) => entry.group === group);
-  return { repo: req.repo, ...packSessionList(req.repo, of("confirmed"), of("waiting")) };
+  const pack = process.env.RECALL_SESSION_LIST_COMPACT === "true" ? compactSessionList : packSessionList;
+  return { repo: req.repo, ...pack(req.repo, of("confirmed"), of("waiting")) };
 }
 
 /** The same lines, oldest first, and also the ones that have no room on the list of a session. */
@@ -191,11 +194,40 @@ function memoriesHere(db: RecallDb, req: ListRequest): ListedMemory[] {
   });
 }
 
+/** Limit only the rendered startup list. The complete set still backs /told and prompt retrieval. */
+function compactSessionList(
+  repo: string | null,
+  confirmed: ListedMemory[],
+  waiting: ListedMemory[],
+): Pick<SessionList, "parts" | "omitted_count"> {
+  // Both groups arrive oldest first. Keep a suffix of each, filling confirmed slots first.
+  const total = confirmed.length + waiting.length;
+  let keepConfirmed = Math.min(COMPACT_MAX_ITEMS, confirmed.length);
+  let keepWaiting = Math.min(COMPACT_MAX_ITEMS - keepConfirmed, waiting.length);
+  while (keepConfirmed + keepWaiting > 0) {
+    const omitted = total - keepConfirmed - keepWaiting;
+    const list = packSessionList(
+      repo,
+      confirmed.slice(confirmed.length - keepConfirmed),
+      waiting.slice(waiting.length - keepWaiting),
+      omitted,
+    );
+    // Count the actual headings and omission notice, including the breaks between parts.
+    if (list.omitted_count === omitted
+      && list.parts.every((part) => part.text.length <= SESSION_LIST_MAX_PART_CHARS)
+      && list.parts.map((part) => part.text).join("\n").length <= COMPACT_MAX_CHARS) return list;
+    if (keepWaiting) keepWaiting -= 1;
+    else keepConfirmed -= 1;
+  }
+  return { parts: [], omitted_count: total };
+}
+
 /** The confirmed ones first. When not everything fits, the newest of each group stay. */
 function packSessionList(
   repo: string | null,
   confirmed: ListedMemory[],
   waiting: ListedMemory[],
+  alreadyOmitted = 0,
 ): { parts: SessionListPart[]; omitted_count: number } {
   const header = headerFor(repo, [...confirmed, ...waiting].some(({ is_translated }) => is_translated));
   let omitted = 0;
@@ -212,6 +244,7 @@ function packSessionList(
     text: renderPart(header, part, index + 1, total),
     memory_ids: [...part.confirmed, ...part.waiting].map(({ id }) => id),
   }));
+  omitted += alreadyOmitted;
   if (omitted > 0) {
     parts[total - 1]!.text += `\n${omitted} older ones are not shown. Ask Recall when the request may touch them.`;
   }
