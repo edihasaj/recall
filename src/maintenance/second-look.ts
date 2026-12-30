@@ -1,6 +1,7 @@
 import { isEligibleForOwnCapture } from "../capture/correction-detect.js";
 import { hasFewWords } from "../capture/own-capture.js";
 import type { RecallDb } from "../db/client.js";
+import { textMatchScore } from "../text/match.js";
 import type { MaintenanceTask } from "../types.js";
 import { changeQuestion, linesAbout, readAboutLines, withAboutLines } from "./changed-line.js";
 import { buildPrompt, type Prompt } from "./dispatcher-prompts.js";
@@ -45,26 +46,44 @@ export async function lookCloser(
   const again = secondLook(task, question, first);
   const found = again ? together((await ask(again, "look_again")) ?? answer) : first;
   const lines = rulesOf(found).filter(isLasting);
-  const asked = lines.length > 0 ? decisionQuestion(task, lines) : null;
-  if (!asked || await saysItAlone(task, ask)) return found;
-  const { decided } = Object(await ask(asked, "his_decision")) as { decided?: unknown };
-  return { rules: lines.filter((_, place) => Array.isArray(decided) && decided[place] === true) };
+  if (lines.length === 0 || !isShortAnswer(task)) return found;
+  const his = await saidAlone(task, lines, ask);
+  const others = lines.filter((line) => !his.has(line));
+  const { decided } = Object(others.length > 0 ? await ask(decisionQuestion(task, others), "his_decision") : null) as { decided?: unknown };
+  return { rules: lines.filter((line) => his.has(line) || (Array.isArray(decided) && decided[others.indexOf(line)] === true)) };
 }
+
+/** Whether a line can come from the agent alone. A longer message speaks for itself. */
+function isShortAnswer({ payload: { raw_prompt: message, agent_said } }: MaintenanceTask): boolean {
+  return typeof message === "string" && typeof agent_said === "string" && hasFewWords(message);
+}
+
+/** How many words of what he says alone a line has to hold. With 46 invented pairs all were found, and none of 24 ideas of the agent beside them. */
+const HOLDS_IT = 0.6;
 
 /**
  * "never force-push" after "Shall I open the pull request now?" is a rule of his own, and the question whether he decides
  * it by his answer to that refused 53 of 90 such lines. Read without the agent's text the message tells: of 30 invented
  * rules of two or three words 22 were found that way, and nothing in 50 mere answers like "yes restart" and "the first".
+ * Each line found so stands for the one that is nearest to it. After "yes, never rebase" an idea of the agent is still
+ * asked about.
  */
-async function saysItAlone(task: MaintenanceTask, ask: (question: Prompt, kind: string) => Promise<unknown>): Promise<boolean> {
+async function saidAlone(
+  task: MaintenanceTask,
+  lines: readonly ExtractedRule[],
+  ask: (question: Prompt, kind: string) => Promise<unknown>,
+): Promise<ReadonlySet<ExtractedRule>> {
   const { agent_said: _, ...payload } = task.payload;
   const alone = isEligibleForOwnCapture(String(payload.raw_prompt)) ? buildPrompt({ ...task, payload }) : null;
-  return alone !== null && rulesOf(await ask(alone, "read_alone")).some(isLasting);
+  const said = alone ? rulesOf(await ask(alone, "read_alone")).filter(isLasting) : [];
+  return new Set(said.flatMap(({ text }) => {
+    const [nearest] = lines.map((line) => ({ line, ...textMatchScore(String(text), String(line.text)) })).sort((a, b) => b.jaccard - a.jaccard);
+    return nearest && nearest.containment >= HOLDS_IT ? [nearest.line] : [];
+  }));
 }
 
-/** Whether these lines are what he decided. Null when his message speaks for itself. */
-function decisionQuestion({ payload: { raw_prompt: message, agent_said } }: MaintenanceTask, lines: readonly ExtractedRule[]): Prompt | null {
-  if (typeof message !== "string" || typeof agent_said !== "string" || !hasFewWords(message)) return null;
+/** Whether these lines are what he decided. */
+function decisionQuestion({ payload: { raw_prompt: message, agent_said } }: MaintenanceTask, lines: readonly ExtractedRule[]): Prompt {
   const user = [
     "WHAT THE AGENT WROTE:",
     JSON.stringify(agent_said),

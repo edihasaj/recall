@@ -496,6 +496,36 @@ describe("the question whether he has decided it", () => {
     expect([texts(), stub.aboutDecisions.length, alone.length]).toEqual([["Never force-push."], 2, 2]);
   });
 
+  it("still comes for what only the agent says beside such a rule", async () => {
+    const asked = session("Backups should always be encrypted, I think. Shall I start one now?");
+    const [his, idea] = ["Never rebase a branch.", "Backups are always encrypted."];
+    let lines = [idea, his];
+    stub.respond(({ body }) => {
+      const withAgent = (body.messages as Array<{ content: string }>)[1]!.content.includes("Backups should");
+      const rules = (withAgent ? lines : ["Never rebase."]).map((text) => ({ type: "decision", scope: "repo", confidence: 0.9, durability: "durable", text, durability_evidence: "never rebase" }));
+      return { status: 200, json: { choices: [{ message: { content: JSON.stringify({ rules }) } }] } };
+    });
+    stub.decided = { decided: [false] };
+    await type("yes, never rebase", asked);
+    await dispatch();
+    expect(texts()).toEqual([his]);
+    expect((stub.aboutDecisions[0]!.body.messages as Array<{ content: string }>)[1]!.content).toContain(`THE NEW NOTES:\n1. ${idea}\n\n`);
+    // What it says by itself stands for the nearest line only, and for none that has little to do with it.
+    lines = ["Never rebase, squash and merge on Fridays before the backup.", "Never rebase on main."];
+    await type("no, never rebase", asked);
+    await dispatch();
+    expect(texts().sort()).toEqual([his, "Never rebase on main."]);
+    lines = ["Never touch the archive."];
+    await type("ok. never rebase", asked);
+    await dispatch();
+    expect(texts()).toHaveLength(2);
+    // The answer is about the lines that were asked about, wherever his own one stands.
+    [lines, stub.decided] = [[his, "Backups run at night."], { decided: [true] }];
+    await type("yes! never rebase", asked);
+    await dispatch();
+    expect(texts()).toContain("Backups run at night.");
+  });
+
   it("holds for a line that changes as well", async () => {
     createMemory(db, {
       type: "decision", text: "The gym opens at 8.", scope: "repo", repo, source: "user_correction", confidence: 0.5, dedupe: false,
@@ -520,7 +550,10 @@ describe("the question whether he has decided it", () => {
     await dispatch();
     expect(stub.aboutDecisions).toEqual([]);
     expect(texts().sort()).toEqual(["The exporter does not run on elm.", "Use pnpm."]);
-    // Nor is the message read once more for that: one question for each of the three, and a second look at the first.
-    expect([stub.requests.length, stub.secondLooks.length]).toEqual([3, 1]);
+    stub.respond(() => ({ status: 200, json: { choices: [{ message: { content: '{"rules":[]}' } }] } }));
+    await type("yes please do", session(`${AT_WORK} Yes or no?`));
+    await dispatch();
+    // Nor is a message read once more for that: one question for each of the four, and a second look at the first and the last.
+    expect([stub.requests.length, stub.secondLooks.length]).toEqual([4, 2]);
   });
 });
