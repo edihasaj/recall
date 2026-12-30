@@ -32,7 +32,7 @@ export async function handleCard(given: ToolHookInput, opts: HookRuntimeOptions 
   const db = opts.db ?? initDb();
   const sessionId = given.session_id?.trim() || "hook";
   const repo = resolveRepo(given.repo, given.repo_path);
-  const answers = given.automated !== true && hasPersonWritten(db, sessionId) ? given.answers ?? [] : [];
+  const answers = given.automated !== true && isHis(db, sessionId) ? given.answers ?? [] : [];
   for (const { asked, text } of answers) {
     const forModel = forOwnModel(redactTypedMessage(text), () => asked);
     if (!forModel) continue;
@@ -56,10 +56,16 @@ export async function handleCard(given: ToolHookInput, opts: HookRuntimeOptions 
   return { event: "tool_invoked", session_id: sessionId, repo, recent_tool_calls: [], transport: "direct" };
 }
 
-/** An agent that hands work to another one can answer its cards too. A person has typed in the session as well. */
-function hasPersonWritten(db: RecallDb, sessionId: string): boolean {
-  return db.$client.prepare(
-    `SELECT 1 FROM activity_events WHERE session_id = ? AND json_extract(request, '$.name') = 'prompt_submitted'
-     AND COALESCE(json_extract(result, '$.capture_skipped'), '') NOT IN ('automated', 'agent_authored', 'not_user_text') LIMIT 1`,
-  ).get(sessionId) !== undefined;
+/**
+ * An agent that hands work to another one can answer its cards too. So a person has to have begun the session, or to have
+ * typed last in it. In between is not enough: then an agent has begun it and goes on with it.
+ */
+function isHis(db: RecallDb, sessionId: string): boolean {
+  const prompts = db.$client.prepare(
+    `SELECT json_extract(result, '$.capture_skipped') AS skipped FROM activity_events
+     WHERE session_id = ? AND json_extract(request, '$.name') = 'prompt_submitted' ORDER BY created_at, rowid`,
+  ).all(sessionId) as Array<{ skipped: string | null }>;
+  return [prompts[0], prompts.at(-1)].some((prompt) => prompt && !NOT_HIS.has(prompt.skipped ?? ""));
 }
+
+const NOT_HIS = new Set(["automated", "agent_authored", "not_user_text"]);
