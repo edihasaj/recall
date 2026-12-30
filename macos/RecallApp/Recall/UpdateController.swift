@@ -67,7 +67,21 @@ final class UpdateController: ObservableObject {
     }
 
     var logPath: String { NSHomeDirectory() + "/.recall/logs/update.log" }
-    private var resultPath: String { NSHomeDirectory() + "/.recall/updates/result" }
+    nonisolated static var resultPath: String { NSHomeDirectory() + "/.recall/updates/result" }
+    private var resultPath: String { Self.resultPath }
+
+    /// True when an update restarted Recall, so it must stay out of the way:
+    /// no dashboard, no Dock icon. Updaters pass `--background`. The helper of
+    /// 2.3.0 and older does not, but it writes its result right before it
+    /// reopens the app, so a result from the last two minutes counts as well.
+    nonisolated static func startsInBackground(arguments: [String], resultPath: String, now: Date = Date()) -> Bool {
+        if arguments.contains("--background") { return true }
+        guard let raw = try? String(contentsOfFile: resultPath, encoding: .utf8),
+              raw.hasPrefix("success\t") || raw.hasPrefix("failed\t"),
+              let attributes = try? FileManager.default.attributesOfItem(atPath: resultPath),
+              let written = attributes[.modificationDate] as? Date else { return false }
+        return (0..<120).contains(now.timeIntervalSince(written))
+    }
 
     func start() {
         loadLastUpdateResult()

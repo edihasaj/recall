@@ -26,12 +26,16 @@ enum AppLayout {
 @main
 struct RecallApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
+    @Environment(\.openWindow) private var openWindow
+    private let startsInBackground = UpdateController.startsInBackground(
+        arguments: CommandLine.arguments, resultPath: UpdateController.resultPath)
 
     init() {
         AppPreferences.applyBundledAppIcon()
     }
 
     var body: some Scene {
+        let _ = delegate.createDashboardWindow = { openWindow(id: "dashboard") }
         Window("Recall", id: "dashboard") {
             DashboardHost(delegate: delegate)
                 .frame(minWidth: 820, minHeight: 600)
@@ -39,6 +43,10 @@ struct RecallApp: App {
                 .background(DashboardWindowGuard(preferences: delegate.preferences))
         }
         .defaultSize(width: 920, height: 640)
+        // SwiftUI shows this window on every cold start, also under LSUIElement
+        // and `open -g`. After an update Recall returns to the background.
+        .defaultLaunchBehavior(startsInBackground ? .suppressed : .automatic)
+        .restorationBehavior(startsInBackground ? .disabled : .automatic)
 
         Settings {
             SettingsHost(delegate: delegate)
@@ -49,7 +57,7 @@ struct RecallApp: App {
 
 /// Bridges the AppDelegate-owned controllers into the SwiftUI view tree.
 /// Controllers live on AppDelegate so they exist from launch even though
-/// LSUIElement keeps the Window scene from auto-materializing.
+/// the Window scene is not created when Recall starts in the background.
 private struct DashboardHost: View {
     let delegate: AppDelegate
 
@@ -159,7 +167,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var statusItem: NSStatusItem?
     private var templateImage: NSImage?
     private var colorImage: NSImage?
-    // Owned, not weak: SwiftUI scenes are lazy under LSUIElement, so AppDelegate
+    // Owned, not weak: the window may not exist after a quiet start, so AppDelegate
     // is the only place these can live from launch onward. The menu reads from
     // them immediately; the dashboard views observe them when (or if) shown.
     let controller: DaemonController
@@ -183,6 +191,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var webuiToggleItem: NSMenuItem?
     private var updateItem: NSMenuItem?
     private var userInitiatedQuit = false
+    /// Set by the App scene. Creates the dashboard after a background start,
+    /// when no window and no Window menu entry for it exist yet.
+    var createDashboardWindow: (() -> Void)?
     private var menuBarVisibility: AnyCancellable?
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
@@ -358,24 +369,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             NotificationCenter.default.post(name: .recallOpenDashboard, object: nil)
             return
         }
-        // Cold path: under LSUIElement the SwiftUI Window scene is lazy and has
-        // never been instantiated. The Window menu item SwiftUI registers for
-        // each Window scene is how we trigger first-time creation.
-        if let item = swiftUIWindowMenuItem(named: "Recall") {
-            NSApp.sendAction(item.action!, to: item.target, from: item)
-            return
-        }
-        // Last resort — post the notification (becomes effective once the scene
-        // materializes via some other path).
-        NotificationCenter.default.post(name: .recallOpenDashboard, object: nil)
-    }
-
-    private func swiftUIWindowMenuItem(named title: String) -> NSMenuItem? {
-        guard let windowMenu = NSApp.windowsMenu else { return nil }
-        for item in windowMenu.items where item.title == title && item.action != nil {
-            return item
-        }
-        return nil
+        // Cold path: Recall started in the background and never had a window.
+        createDashboardWindow?()
     }
 
     @objc private func refreshStatus() {
