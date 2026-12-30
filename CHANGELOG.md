@@ -19,6 +19,8 @@
 - A password that you type as a short answer ("copper lantern 7") is now recognised by the
   question before it, with a model of your own.
 - What Recall blanks or deletes is now overwritten in its database file too.
+- Another program on your computer can show what you told agents about a project:
+  `GET /told?repo=owner/repo` gives the lines with their time, and whether you confirmed them.
 - A line that names a file with its whole path no longer says "(only for docs/api.md)" behind
   it. Most of them are about the file and hold everywhere.
 - A fault that you report ("the total shows no tax, fix that") is no longer saved as a fact.
