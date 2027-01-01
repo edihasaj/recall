@@ -93,7 +93,7 @@ export function applyExtractRulesFromPrompt(
   // Same scope decision as the regex capture path: with no repo, a rule that
   // names a known repo is stored there, and one with its own repo-specific
   // signal is stored global but flagged so it never auto-promotes.
-  const knownRepos = repo ? [] : listRepos(db);
+  const knownRepos = repo && !result.rules.some((rule) => rule.repo) ? [] : listRepos(db);
 
   const createdIds: string[] = [];
   const reinforcedIds: string[] = [];
@@ -138,7 +138,9 @@ export function applyExtractRulesFromPrompt(
     };
 
     const note = withoutSecret(rule.affects ?? payload.affects ?? "") || null;
-    const decision = decideCaptureScope(knownRepos, repo, rule.text, rule.scope, rule.path_scope ?? null);
+    // What changes a line of another project belongs to that one. A name that a model has made up is none.
+    const home = rule.repo && knownRepos.includes(rule.repo) ? rule.repo : repo;
+    const decision = decideCaptureScope(knownRepos, home, rule.text, rule.scope, rule.path_scope ?? null);
     const ruleRepo = decision.repo;
     const ruleProfile = ruleRepo === repo ? profile : getRepoQualityProfile(db, ruleRepo ?? undefined);
     const ruleContext: CaptureContext = {

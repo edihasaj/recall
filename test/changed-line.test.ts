@@ -64,6 +64,16 @@ describe("a message that changes something in passing", () => {
     expect([list.includes(NOW), list.includes(GYM)]).toEqual([true, false]);
   });
 
+  it("stores a change typed outside any project in the project of the older line", async () => {
+    line(GYM, 9, { note: "opening hours" });
+    changes(1, "gym: friday now", NOW);
+    await type("the gym: friday now", { repo: null });
+    expect(texts()).toEqual([NOW, GYM].sort());
+    const [fresh] = queryMemories(db, { repo }).filter(({ text }) => text === NOW);
+    expect(fresh).toMatchObject({ type: "decision", scope: "repo", repo });
+    expect(queryMemories(db, { scope: "global" }).map(({ text }) => text)).not.toContain(NOW);
+  });
+
   it("shows the model the older lines and the message, and looks a second time when nothing changed", async () => {
     line(GYM);
     await type("the gym: friday now");

@@ -347,6 +347,21 @@ function mentionsPhrase(text: string, phrase: string): boolean {
 
 const REPO_NOUN = "(?:repo|repository|project|codebase)";
 
+/** Names of projects that are also ordinary words. */
+const ORDINARY_NAMES = new Set(["admin", "agent", "agents", "backend", "blog", "client", "common", "config", "core", "dashboard", "data", "demo",
+  "desktop", "docs", "example", "examples", "frontend", "home", "infra", "landing", "library", "main", "manager", "mobile", "monorepo", "notes",
+  "platform", "playground", "plugin", "portfolio", "sandbox", "scripts", "server", "service", "services", "shared", "site", "template", "test",
+  "tests", "tool", "tools", "website", "worker", "workers"]);
+
+/**
+ * Whether a text names one of these projects, as a whole word. "app" and "agent" are ordinary words, so a short name and
+ * one of those count only next to a word such as "project", or with their owner.
+ */
+export function mentionsRepoName(text: string, names: readonly string[]): boolean {
+  return names.some((name) => mentionsAsRepoName(text, name)
+    || ((name.includes("/") || (name.length >= 4 && !ORDINARY_NAMES.has(name.toLowerCase()))) && mentionsPhrase(text, name)));
+}
+
 /** The name next to a repo noun ("widgets repo", "project widgets"). */
 function mentionsAsRepoName(text: string, name: string): boolean {
   const word = escapeRegExp(name);

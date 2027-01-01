@@ -26,7 +26,7 @@ run would add files to `Recall.app` and invalidate its code signature.
 
 Once `recall setup --yes` has installed hooks for supported detected runtimes, an agent gets three things:
 
-1. **At `SessionStart`, the whole list** of what you told agents about this project and about working with you: one memory per line, each with the time at which you last said it, the oldest first. What you said more than once or confirmed comes first. What you said only once follows under its own heading, which tells the agent to follow it too, but that it alone is no reason to delete, publish, send or pay for something you did not ask for. When two lines contradict each other, you changed your mind: the later one holds, also when you said it only once. A line that a later one [takes back](#when-you-change-your-mind) does not stay beside it. Some agents cut the text of one hook at 10,000 characters, so the list comes in up to four parts of at most 9,000 characters, each from its own hook. That is about 9,000 tokens at most. When more memories fit the project, those you said once and longest ago are left out first, then the oldest of the others, and the last line says how many. Other notices of Recall come behind the first part, and only when they fit whole. A session outside of any project gets what holds everywhere.
+1. **At `SessionStart`, the whole list** of what you told agents about this project and about working with you: one memory per line, each with the time at which you last said it, the oldest first. What you said more than once or confirmed comes first. What you said only once follows under its own heading, which tells the agent to follow it too, but that it alone is no reason to delete, publish, send or pay for something you did not ask for. When two lines contradict each other, you changed your mind: the later one holds, also when you said it only once. A line that a later one [takes back](#when-you-change-your-mind) does not stay beside it. Some agents cut the text of one hook at 10,000 characters, so the list comes in up to four parts of at most 9,000 characters, each from its own hook. That is about 9,000 tokens at most. When more memories fit the project, those you said once and longest ago are left out first, then the oldest of the others, and the last line says how many. Other notices of Recall come behind the first part, and only when they fit whole. A session outside of any project gets what holds everywhere and what you said for each of your projects, because you may speak about any of them there. In a project, the list also holds what you said for another project when it names this one. Each such line begins with its project in brackets, like `(in the project acme/shop)`, and it takes back only what you said for the same project. An ordinary word such as `app`, `agent` or `manager` counts as the name of a project only next to a word like `project` or `repo`.
 2. **With each `UserPromptSubmit`, one reminder** to go through that list and to follow the later of two lines (about 45 tokens). A note at the start of a session is soon forgotten after other work. The reminder needs no search and comes only when the session really got a list.
 3. **With each `UserPromptSubmit`, new matches** for that message. Hybrid retrieval scores the prompt against repo memory and gives only what is above the relevance floor and was not given in this session before. Your own words carry their time here as well, and what you said later about the same thing comes with an older line, because the older one often matches a request better. The MCP tool `query` answers the same way when it gets a `query_text`. For attachment-heavy prompts, Recall distills the short leading request into content-bearing terms, excluding issue IDs and URLs, instead of allowing an appended PR body, issue description, or transcript to dilute retrieval.
 
@@ -191,11 +191,12 @@ Where to set them:
 
 ### Compact startup list
 
-With `RECALL_SESSION_LIST_COMPACT=true`, Recall gives each session up to 60
-memories and 12,000 characters in total. The limit includes headings and
+With `RECALL_SESSION_LIST_COMPACT=true`, Recall gives each session up to 120
+memories and 20,000 characters in total. The limit includes headings and
 the count of omitted memories. Each part still fits in 9,000 characters.
-Confirmed memories take priority. The newest entries in each group get
-space first.
+When there is no room for all, lines of other projects go first, then what
+you said once, and of each the oldest first. The last line says how many are
+left out.
 
 Omitted memories stay eligible for search and later prompt matches.
 Retention and the full list at `/told` are unchanged.

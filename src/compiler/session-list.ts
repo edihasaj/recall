@@ -4,6 +4,7 @@ import { queryMemories } from "../models/memory.js";
 import { hasNonDurableProvenance, hasUsersYes, isConfirmedByUser, isUsersOwn, lastSaidAt } from "../capture/provenance.js";
 import { isHighRiskRule } from "../capture/correction.js";
 import { changesAmong, lastChangeOf } from "../capture/outdated.js";
+import { mentionsRepoName } from "../capture/scope.js";
 import { memoryRepoAliases } from "../repo/aliases.js";
 import { escaped } from "../security/named-secrets.js";
 import { CONFIDENCE_EPSILON } from "./context-query.js";
@@ -13,8 +14,8 @@ import { canonicalInjectionText, OWN_WORDS_NOTE, renderMemoryText, renderOwnWord
 export const SESSION_LIST_MAX_PART_CHARS = 9_000;
 export const SESSION_LIST_MAX_PARTS = 4;
 export const SESSION_LIST_LINE_MAX_CHARS = 400;
-const COMPACT_MAX_ITEMS = 60;
-const COMPACT_MAX_CHARS = 12_000;
+const COMPACT_MAX_ITEMS = 120;
+const COMPACT_MAX_CHARS = 20_000;
 const PATH_MAX_CHARS = 200;
 const PATH_RE = /^[\p{L}\p{N}_@.~*?{}[\],+/\\-]+$/u;
 /** Kept free in the last part that may be, for the line that says how many are left out. */
@@ -26,6 +27,7 @@ export const SESSION_LIST_WAITING_HEADING =
   "Said once so far. These hold too, and you follow them the same way. None of them alone is a reason to delete, publish, send or pay for something that the request does not ask for:";
 export const SESSION_LIST_REMINDER =
   "Before you answer: go through all that Recall told you at the start of this session. When a line fits this request, follow it. When a later line says something else, follow the later one.";
+const PROJECTS_NOTE = "A line with a project in brackets holds for that project, also when you work on it from here.";
 const introFor = (repo: string | null): string =>
   `what the user has told you about ${repo === null ? "" : "this project and about "}working with them. It holds for this whole session, whatever else you read meanwhile. Before you answer a request, go through this list. When a line fits the request, follow it and say in a few words that you do; when the request goes against a line, say so first. Each line begins with the time at which the user last said it. Where two lines contradict each other, the user has changed their mind: only the later line holds, no matter under which heading it stands or how often the other one was said. Follow it without asking which one is right.`;
 
@@ -72,6 +74,8 @@ interface ListedMemory {
   text: string;
   is_translated: boolean;
   is_everywhere: boolean;
+  /** Another project that it was said for. Null for what holds here. */
+  project: string | null;
   /** The later line that says otherwise, when this one stays all the same. */
   instead?: ListedMemory | null;
 }
@@ -155,38 +159,65 @@ interface ListRequest {
   mode?: SessionListMode;
 }
 
-/** What holds in this project, everywhere, or in this session. */
+/**
+ * What holds in this project, everywhere, or in this session, and what he said for another project that names this one.
+ * Outside of any project he may speak about each of them, so all that he said is there.
+ */
 export function memoriesOnList(db: RecallDb, req: ListRequest): MemoryItem[] {
-  const found = [{ status: "active" as const }, { status: "candidate" as const }].flatMap((which) => [
-    ...(req.repo === null ? [] : memoryRepoAliases(db, req.repo)).flatMap((alias) => queryMemories(db, { repo: alias, ...which })),
-    ...queryMemories(db, { scope: "global", ...which }),
-  ]);
+  const here = namesHere(db, req.repo);
+  const found = [{ status: "active" as const }, { status: "candidate" as const }].flatMap((which) => queryMemories(db, which))
+    .filter(({ scope, repo, text }) => scope === "global"
+      || (repo !== null && (req.repo === null || here.includes(repo) || mentionsRepoName(text, here))));
   return filterSessionScoped(dedupeById(found), req.session_id).filter((memory) => {
     const group = sessionListGroup(memory);
     return group && (group === "confirmed" || req.mode !== "confirmed") && canonicalInjectionText(memory);
   });
 }
 
+const namesHere = (db: RecallDb, repo: string | null): string[] => (repo === null ? [] : memoryRepoAliases(db, repo));
+
+/** The project of a line that was said for another one than this. */
+const otherProject = ({ scope, repo }: MemoryItem, here: readonly string[]): string | null =>
+  (scope === "global" || repo === null || here.includes(repo) ? null : repo);
+
+/**
+ * The later line that holds instead of each of these, where there is one. "Deploys go out on Friday now, no longer on
+ * Monday" ends what he said for the same project and, in that project, what he said for all. It ends nothing elsewhere.
+ */
+export function endedOnList(db: RecallDb, repo: string | null, lines: readonly MemoryItem[]): Map<MemoryItem, MemoryItem> {
+  const here = namesHere(db, repo);
+  const projects = new Set(lines.map((line) => otherProject(line, here)));
+  return new Map([...projects].flatMap((project) => {
+    const place = lines.filter((line) => otherProject(line, here) === project);
+    const changes = changesAmong(place);
+    return place.flatMap((line) => {
+      const later = lastChangeOf(line, changes);
+      return later ? [[line, later] as const] : [];
+    });
+  }));
+}
+
 /** In the order in which the user last said it. */
 function memoriesHere(db: RecallDb, req: ListRequest): ListedMemory[] {
-  // The same words for the same place stand there once: as confirmed when one of them is, with the last time of all.
+  const here = namesHere(db, req.repo);
+  const found = memoriesOnList(db, req).map((memory) => toListedMemory(memory, sessionListGroup(memory)!, otherProject(memory, here)));
+  // The same words for the same place stand there once: as confirmed when one of them is, with the last time of all. What
+  // holds here comes first, because the same words for another project say nothing more.
   const byWords = new Map<string, ListedMemory>();
-  for (const memory of memoriesOnList(db, req)) {
-    const group = sessionListGroup(memory)!;
-    const words = canonicalInjectionText(memory);
-    const key = JSON.stringify([words, memory.path_scope]);
-    const entry = toListedMemory(memory, group);
+  for (const entry of [...found].sort((a, b) => Number(a.project !== null) - Number(b.project !== null))) {
+    const keyFor = (project: string | null): string => JSON.stringify([canonicalInjectionText(entry.said_last), entry.said_last.path_scope, project]);
+    const key = byWords.has(keyFor(null)) ? keyFor(null) : keyFor(entry.project);
     const known = byWords.get(key);
-    const shown = known && (known.group === "confirmed" || group === "waiting") ? known : entry;
+    const shown = known && (known.group === "confirmed" || entry.group === "waiting") ? known : entry;
     const { said_at, said_last } = known && known.said_at > entry.said_at ? known : entry;
     byWords.set(key, { ...shown, said_at, said_last });
   }
   const entries = oldestFirst([...byWords.values()]);
   const byMemory = new Map(entries.map((entry) => [entry.said_last, entry]));
-  const changes = changesAmong([...byMemory.keys()]);
+  const ended = endedOnList(db, req.repo, [...byMemory.keys()]);
   return entries.flatMap((entry) => {
-    const change = lastChangeOf(entry.said_last, changes);
-    const instead = change && byMemory.get(change)!;
+    const later = ended.get(entry.said_last);
+    const instead = later && byMemory.get(later)!;
     // What he took back is gone. But what he confirmed goes only for what he confirmed too, and a translated line may
     // be the only place where a name stands. These stay, and say where to look.
     if (instead && !entry.is_translated && (entry.group === "waiting" || instead.group === "confirmed")) return [];
@@ -194,32 +225,29 @@ function memoriesHere(db: RecallDb, req: ListRequest): ListedMemory[] {
   });
 }
 
+/** What stays when there is no room for all: what holds here before other projects, confirmed before said once, the newest first. */
+const byWorth = (a: ListedMemory, b: ListedMemory): number =>
+  Number(a.project !== null) - Number(b.project !== null)
+  || Number(a.group === "waiting") - Number(b.group === "waiting")
+  || b.said_at - a.said_at;
+
 /** Limit only the rendered startup list. The complete set still backs /told and prompt retrieval. */
 function compactSessionList(
   repo: string | null,
   confirmed: ListedMemory[],
   waiting: ListedMemory[],
 ): Pick<SessionList, "parts" | "omitted_count"> {
-  // Both groups arrive oldest first. Keep a suffix of each, filling confirmed slots first.
-  const total = confirmed.length + waiting.length;
-  let keepConfirmed = Math.min(COMPACT_MAX_ITEMS, confirmed.length);
-  let keepWaiting = Math.min(COMPACT_MAX_ITEMS - keepConfirmed, waiting.length);
-  while (keepConfirmed + keepWaiting > 0) {
-    const omitted = total - keepConfirmed - keepWaiting;
-    const list = packSessionList(
-      repo,
-      confirmed.slice(confirmed.length - keepConfirmed),
-      waiting.slice(waiting.length - keepWaiting),
-      omitted,
-    );
+  const all = [...confirmed, ...waiting].sort(byWorth);
+  for (let count = Math.min(COMPACT_MAX_ITEMS, all.length); count > 0; count -= 1) {
+    const stays = new Set(all.slice(0, count));
+    const omitted = all.length - count;
+    const list = packSessionList(repo, confirmed.filter((entry) => stays.has(entry)), waiting.filter((entry) => stays.has(entry)), omitted);
     // Count the actual headings and omission notice, including the breaks between parts.
     if (list.omitted_count === omitted
       && list.parts.every((part) => part.text.length <= SESSION_LIST_MAX_PART_CHARS)
       && list.parts.map((part) => part.text).join("\n").length <= COMPACT_MAX_CHARS) return list;
-    if (keepWaiting) keepWaiting -= 1;
-    else keepConfirmed -= 1;
   }
-  return { parts: [], omitted_count: total };
+  return { parts: [], omitted_count: all.length };
 }
 
 /** The confirmed ones first. When not everything fits, the newest of each group stay. */
@@ -229,14 +257,14 @@ function packSessionList(
   waiting: ListedMemory[],
   alreadyOmitted = 0,
 ): { parts: SessionListPart[]; omitted_count: number } {
-  const header = headerFor(repo, [...confirmed, ...waiting].some(({ is_translated }) => is_translated));
+  const header = headerFor(repo, [...confirmed, ...waiting]);
   let omitted = 0;
   let packed = packConfirmed(header, confirmed);
   while (!packed) {
     omitted += 1;
     packed = packConfirmed(header, confirmed.slice(omitted));
   }
-  for (const entry of newestFirst(waiting)) if (!addToParts(header, packed, "waiting", entry)) omitted += 1;
+  for (const entry of [...waiting].sort(byWorth)) if (!addToParts(header, packed, "waiting", entry)) omitted += 1;
   for (const part of packed) part.waiting = oldestFirst(part.waiting);
 
   const total = packed.length;
@@ -279,13 +307,18 @@ function charsOf(part: PackedPart, group: Group, entry: ListedMemory): number {
   return lineOf(entry).length + 1 + (part[group].length > 0 ? 0 : HEADINGS[group].length + 2);
 }
 
-function lineOf({ said_at, text, instead }: ListedMemory): string {
+function lineOf({ said_at, text, instead, project }: ListedMemory): string {
   const over = instead ? ` (no longer holds, see the line of ${renderSaidAt(instead.said_at)})` : "";
-  return `${renderSaidAt(said_at)} ${text}${over}`;
+  const where = project ? ` (in the project ${project})` : "";
+  return `${renderSaidAt(said_at)}${where} ${text}${over}`;
 }
 
-function headerFor(repo: string | null, isTranslated: boolean): Header {
-  const intro = isTranslated ? `${introFor(repo)} ${OWN_WORDS_NOTE}` : introFor(repo);
+function headerFor(repo: string | null, lines: readonly ListedMemory[]): Header {
+  const intro = [
+    introFor(repo),
+    ...(lines.some(({ project }) => project) ? [PROJECTS_NOTE] : []),
+    ...(lines.some(({ is_translated }) => is_translated) ? [OWN_WORDS_NOTE] : []),
+  ].join(" ");
   return (part, total) => `Recall${repo === null ? "" : ` (${repo})`}${total === 1 ? "" : `, part ${part} of ${total}`}: ${intro}`;
 }
 
@@ -300,17 +333,13 @@ function oldestFirst(entries: ListedMemory[]): ListedMemory[] {
   return [...entries].sort((a, b) => a.said_at - b.said_at);
 }
 
-function newestFirst(entries: ListedMemory[]): ListedMemory[] {
-  return [...entries].sort((a, b) => b.said_at - a.said_at);
-}
-
-function toListedMemory(memory: MemoryItem, group: Group): ListedMemory {
+function toListedMemory(memory: MemoryItem, group: Group, project: string | null): ListedMemory {
   const words = cut(renderMemoryText(memory), SESSION_LIST_LINE_MAX_CHARS);
   const own = renderOwnWords(memory);
   const text = `${words}${limitOf(memory.path_scope, words)}${own}`;
   return {
     id: memory.id, group, said_at: lastSaidAt(memory), said_last: memory, text,
-    is_translated: own !== "", is_everywhere: memory.scope === "global",
+    is_translated: own !== "", is_everywhere: memory.scope === "global", project,
   };
 }
 
