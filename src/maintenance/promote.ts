@@ -17,6 +17,7 @@ import { getMemory } from "../models/memory.js";
 import { rowToMemory } from "../models/memory-row.js";
 import { recordAuditWithSnapshot } from "../audit/trail.js";
 import { hasNonDurableProvenance } from "../capture/provenance.js";
+import { isFinishedWorkMemory } from "../models/finished-work.js";
 import { isHighRiskRule } from "../capture/correction.js";
 import { checkContradiction } from "../contradictions/detector.js";
 import {
@@ -94,7 +95,7 @@ function planRepetitionPromotions(
   for (const row of rows) {
     const text = row.text.trim();
     const memory = getMemory(db, row.id);
-    if (!memory || hasNonDurableProvenance(memory)) continue;
+    if (!memory || isFinishedWorkMemory(memory) || hasNonDurableProvenance(memory)) continue;
     if (row.scope === "session") continue;
     // A global row whose scope signal never resolved to a known repo stays a
     // candidate until an explicit confirm; auto-promoting it would inject a
@@ -123,7 +124,8 @@ export function evaluatePromotionCandidates(
   const items = db.select().from(memories)
     .where(eq(memories.status, "candidate"))
     .all()
-    .map(rowToMemory);
+    .map(rowToMemory)
+    .filter((m) => !isFinishedWorkMemory(m));
   const byId = new Map(items.map((m) => [m.id, m]));
   const evidence = collectPromotionEvidenceBatch(db, items, {
     now: opts.now,
@@ -200,7 +202,7 @@ function applyLiveContradictionCheck(
 
 export function applyPromoteRepeat(db: RecallDb, runId: string, plan: PromoteRepeatPlan): void {
   const before = getMemory(db, plan.memory_id);
-  if (!before || before.status !== "candidate" || hasNonDurableProvenance(before)) return;
+  if (!before || before.status !== "candidate" || isFinishedWorkMemory(before) || hasNonDurableProvenance(before)) return;
   // Re-check at apply time: an unresolved-scope global never auto-promotes.
   if (before.capture_context?.scope_unresolved) return;
   if (isHighRiskRule(before.text)) return;

@@ -7,6 +7,7 @@ import { storedPlace, type CreateMemoryInput } from "../models/memory-create.js"
 import { queryMemories } from "../models/memory.js";
 import { closestStatement, mayRepeat, type ClosestStatement } from "./merge-guard.js";
 import { isUmpSourceRecord } from "./provenance.js";
+import { isFinishedWorkMemory } from "../models/finished-work.js";
 
 // --- Text similarity (simple word overlap) ---
 
@@ -68,7 +69,7 @@ export function isSimilarToRejectedFragment(
   threshold = REJECTED_EXEMPLAR_THRESHOLD,
 ): boolean {
   const rejected = queryMemories(db, { status: "rejected" })
-    .filter((m) => m.source === "user_correction" || m.source === "user_reported_review");
+    .filter((m) => (m.source === "user_correction" || m.source === "user_reported_review") && !isFinishedWorkMemory(m));
   for (const exemplar of rejected) {
     if (textSimilarity(text, exemplar.text) < threshold) continue;
     if (!isHumanRejection(db, exemplar.id)) continue;

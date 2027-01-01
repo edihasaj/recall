@@ -1,5 +1,6 @@
 import type { MaintenanceTask } from "../types.js";
 import { NOTE_MEMORY_INSTRUCTIONS } from "./tasks.js";
+import { buildFinishedWorkPrompt } from "./finished-work.js";
 
 export interface Prompt {
   system: string;
@@ -25,6 +26,8 @@ export function buildPrompt(task: MaintenanceTask): Prompt | null {
       return buildExtractRulesFromPromptPrompt(task);
     case "note_memory":
       return buildNoteMemoryPrompt(task);
+    case "note_finished_work":
+      return buildFinishedWorkPrompt(task);
     default:
       return null;
   }

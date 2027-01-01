@@ -27,7 +27,7 @@ interface Part {
  * not there. `asTheEnd` wants it only when the agent stopped there by itself: a mere "no" while it works, or after he
  * stopped it, may be about what it does and not about what it had asked.
  */
-export function lastAnswerIn(transcriptPath: unknown, asTheEnd = false): string | null {
+export function lastAnswerIn(transcriptPath: unknown, asTheEnd = false, mostChars: number = MOST_CHARS): string | null {
   if (typeof transcriptPath !== "string" || !transcriptPath.endsWith(".jsonl")) return null;
   const lines = endOf(transcriptPath).split("\n");
   for (let at = lines.length - 1; at >= 0; at--) {
@@ -36,13 +36,14 @@ export function lastAnswerIn(transcriptPath: unknown, asTheEnd = false): string 
     if (!record || record.isSidechain === true) continue;
     if (asTheEnd && isNoEnd(record)) return null;
     const text = answerIn(record).trim();
-    if (text) return atMost(text);
+    if (text) return atMost(text, mostChars);
   }
   return null;
 }
 
 /** The end of a long text. */
-export const atMost = (text: string): string => (text.length <= MOST_CHARS ? text : `…${text.slice(1 - MOST_CHARS)}`);
+export const atMost = (text: string, mostChars: number = MOST_CHARS): string =>
+  text.length <= mostChars ? text : `…${text.slice(1 - mostChars)}`;
 
 function recordIn(line: string): SessionRecord | null {
   try {

@@ -178,6 +178,7 @@ You can tune that with these env vars (read fresh on each hook invocation — no
 | `RECALL_HOOK_INJECT_STYLE` | `minimal` | Set to `verbose` to restore the historical format (`Recall memory for this repo:\n# Recall: <slug>\n\n...`). `minimal` strips the prefix and repo header — the section bullets are all that lands in context. |
 | `RECALL_SURFACE_PENDING_CONFIRMATIONS` | `false` | Set to `true` to include high-risk pending candidate confirmations at SessionStart. By default they stay out of injected context so stale destructive candidates do not interrupt unrelated work. |
 | `RECALL_CODEX_HOOKS_MIN_VERSION` | `0.115.0` | Minimum CLI version eligible for that runtime's `hooks.json` install path. Below this, `recall setup --yes` / `recall doctor --fix` fall back to the legacy `notify` bridge so memory capture still works. Override if you've forked/patched that runtime. |
+| `RECALL_FINISHED_WORK` | unset (on) | Set to `off` to not note what an agent finishes at the end of a turn. See [Finished work](#finished-work). |
 
 Where to set them:
 
@@ -209,6 +210,17 @@ RECALL_SESSION_LIST_COMPACT=true recall daemon install
 Reinstalling without the variable preserves its value. Only the literal
 value `true` enables the cap. Use `false` to disable it or an empty string
 to clear the saved setting.
+
+### Finished work
+
+At the end of a turn, Recall may ask your own model what the agent says it
+finished. The hook hands the answer to the background service, which keeps
+at most two short lines, for 30 days. After 30 days the pruner rejects them.
+The lines stand behind the list of your words at the start of a session, and
+are marked as agent reports, not as your words. They travel to your other
+computers with Recall Cloud like every memory. Only your own model reads the
+answer. Set `RECALL_FINISHED_WORK=off` to keep none of it. The answer leaves
+the database when the job is done or given up.
 
 ## Delivery and pending preferences
 

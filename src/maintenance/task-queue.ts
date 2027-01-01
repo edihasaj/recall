@@ -30,6 +30,7 @@ export const DEFAULT_PRIORITIES: Record<MaintenanceTaskKind, number> = {
   note_memory: 4,
   summarize_session: 3,
   synthesize_repo: 1,
+  note_finished_work: 13,
 };
 
 export interface EnqueueConfig {
@@ -183,7 +184,7 @@ export function getTaskStats(db: RecallDb): TaskStats {
   const rows = db.select().from(memoryMaintenanceTasks).all();
 
   const by_status = { pending: 0, claimed: 0, submitted: 0, completed: 0, abandoned: 0 } as Record<MaintenanceTaskStatus, number>;
-  const by_kind = { verify_capture: 0, refine_candidate: 0, merge_duplicates: 0, summarize_history: 0, summarize_session: 0, synthesize_repo: 0, extract_rules_from_prompt: 0, note_memory: 0 } as Record<MaintenanceTaskKind, number>;
+  const by_kind = { verify_capture: 0, refine_candidate: 0, merge_duplicates: 0, summarize_history: 0, summarize_session: 0, synthesize_repo: 0, extract_rules_from_prompt: 0, note_memory: 0, note_finished_work: 0 } as Record<MaintenanceTaskKind, number>;
   const by_kind_status: Record<string, number> = {};
 
   const dayAgo = new Date(Date.now() - 86_400_000).toISOString();

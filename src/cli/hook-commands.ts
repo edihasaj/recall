@@ -24,6 +24,9 @@ import {
   readCodexSessionListInputFromStdin,
   readCodexSessionStartInputFromStdin,
   readCodexToolInputFromStdin,
+  readClaudeCodeAnswerInputFromStdin,
+  readCodexAnswerInputFromStdin,
+  executeAnswerHook,
 } from "./hook.js";
 import { findByPrefix, readStdinText } from "./shared.js";
 
@@ -299,6 +302,23 @@ export function registerHookCommands(program: Command): void {
               last_assistant_turn: opts.assistantText,
             };
       await executeSessionEndHook(input);
+    }));
+
+  hookCmd
+    .command("answer")
+    .description("Note what the agent finished at the end of a turn")
+    .option("--session <id>", "Session ID")
+    .option("--agent <agent>", "Agent name")
+    .option("--repo-path <path>", "Repository path")
+    .option("--claude-code-stdin", "Read Claude Code hook JSON from stdin")
+    .option("--codex-stdin", "Read Codex hook JSON from stdin")
+    .action(safeHookAction("answer", async (opts) => {
+      const input = opts.claudeCodeStdin
+        ? await readClaudeCodeAnswerInputFromStdin()
+        : opts.codexStdin
+          ? await readCodexAnswerInputFromStdin()
+          : { session_id: opts.session, agent: opts.agent, repo_path: opts.repoPath };
+      await executeAnswerHook(input);
     }));
 
   hookCmd

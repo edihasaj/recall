@@ -365,6 +365,7 @@ export const memoryMaintenanceTasks = sqliteTable("memory_maintenance_tasks", {
       "verify_capture",
       "extract_rules_from_prompt",
       "note_memory",
+      "note_finished_work",
     ],
   }).notNull(),
   status: text("status", {

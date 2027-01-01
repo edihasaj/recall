@@ -52,6 +52,7 @@ function questionAbout(message: string, before = ""): Prompt {
  */
 export async function blankSecrets(db: RecallDb, task: MaintenanceTask, ask: (question: Prompt) => Promise<unknown>): Promise<MaintenanceTask | null> {
   const { raw_prompt: message, agent_said, secrets_checked: isChecked, ...others } = task.payload;
+  if (task.kind === "note_finished_work") return blankFinishedWorkSecrets(db, task, ask);
   if (task.kind !== "extract_rules_from_prompt" || isChecked || typeof message !== "string") return task;
   const agentSaid = typeof agent_said === "string" ? agent_said : "";
   if (!mayHoldSecret(agentSaid) && !mayHoldSecret(message)) return task;
@@ -79,6 +80,25 @@ export async function blankSecrets(db: RecallDb, task: MaintenanceTask, ask: (qu
   const next = { ...task, payload, ...(isSame ? {} : withNewId(payload)) };
   db.update(memoryMaintenanceTasks).set({ payload: next.payload, target_key: next.target_key }).where(eq(memoryMaintenanceTasks.id, task.id)).run();
   return next;
+}
+
+/** The answer at the end of a turn goes to the own model only, and only with secrets blanked first. */
+async function blankFinishedWorkSecrets(db: RecallDb, task: MaintenanceTask, ask: (question: Prompt) => Promise<unknown>): Promise<MaintenanceTask | null> {
+  const { answer, secrets_checked: isChecked, ...others } = task.payload;
+  if (isChecked || typeof answer !== "string" || !mayHoldSecret(answer)) return task;
+  const named = namedIn([answer], await ask(questionAbout(answer)).catch(unlessServerIsAway));
+  if (!named) return null;
+  const values = named[0] ?? [];
+  if (values.length === 0) {
+    const payload = { ...others, answer, secrets_checked: true };
+    db.update(memoryMaintenanceTasks).set({ payload }).where(eq(memoryMaintenanceTasks.id, task.id)).run();
+    return { ...task, payload };
+  }
+  blankInSession(db, task, answer, values, values);
+  const blankedAnswer = longestFirst(values).reduce((text, value) => text.replaceAll(value, REDACTED), answer);
+  const payload = { ...others, answer: blankedAnswer, secrets_checked: true };
+  db.update(memoryMaintenanceTasks).set({ payload }).where(eq(memoryMaintenanceTasks.id, task.id)).run();
+  return { ...task, payload };
 }
 
 function unlessServerIsAway(err: unknown): null {

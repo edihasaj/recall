@@ -29,6 +29,7 @@ import {
 } from "./hook-client.js";
 import { claudePromptWriter, codexPromptWriter, writtenBy } from "./prompt-writer.js";
 import { answersOnCard } from "./question-card.js";
+import type { AnswerHookInput } from "./answer-hook.js";
 
 export function parseRecentToolCallsOption(value?: string): RecentToolCall[] | undefined {
   if (!value) return undefined;
@@ -154,6 +155,24 @@ async function readSessionEndInputFromStdin(agent: "claude-code" | "codex"): Pro
     last_assistant_turn: codexPayload.last_assistant_message,
   };
 }
+
+async function readAnswerInputFromStdin(agent: "claude-code" | "codex"): Promise<AnswerHookInput> {
+  const payload = await readClaudeCodeHookPayloadFromStdin();
+  const sessionId = agent === "codex"
+    ? resolveCodexSessionIdOrExit(payload, { agent, getDb: () => initDb() })
+    : requireNonEmpty(payload.session_id ?? "", "session_id");
+  return {
+    agent,
+    repo_path: payload.cwd,
+    session_id: sessionId,
+    transcript_path: payload.transcript_path ?? null,
+    last_assistant_message: payload.last_assistant_message,
+    stop_hook_active: payload.stop_hook_active,
+  };
+}
+
+export const readClaudeCodeAnswerInputFromStdin = () => readAnswerInputFromStdin("claude-code");
+export const readCodexAnswerInputFromStdin = () => readAnswerInputFromStdin("codex");
 
 export const readClaudeCodePromptInputFromStdin = () => readPromptInputFromStdin("claude-code");
 export const readClaudeCodeToolInputFromStdin = () => readToolInputFromStdin("claude-code");
