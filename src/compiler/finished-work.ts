@@ -1,3 +1,4 @@
+import { mentionsRepoName } from "../capture/scope.js";
 import type { RecallDb } from "../db/client.js";
 import { finishedWorkMemories } from "../models/finished-work.js";
 import type { MemoryItem } from "../types.js";
@@ -17,17 +18,19 @@ export function finishedWorkOf(memory: Pick<MemoryItem, "capture_context">): { a
   return marker && typeof marker.at === "string" && typeof marker.session === "string" ? marker : null;
 }
 
-/** Newest finished work for a project, or all projects when there is none. Newest last. */
+/**
+ * The newest finished work of a project, the last one at the end. An agent often finishes something for a project while
+ * it works in another folder, so what names this project belongs here too. Outside of any project, that of all.
+ */
 export function finishedWorkBlock(db: RecallDb, repo: string | null, now = new Date()): string | null {
   const since = new Date(now.getTime() - MAX_AGE_DAYS * 86_400_000).toISOString();
-  const found = finishedWorkMemories(db, {
-    repos: repo ? memoryRepoAliases(db, repo) : undefined,
-    since,
-    limit: repo === null ? MAX_EVERYWHERE : MAX_IN_PROJECT,
-  });
+  const here = repo ? memoryRepoAliases(db, repo) : null;
+  const found = finishedWorkMemories(db, { since })
+    .filter((memory) => !here || here.includes(memory.repo ?? "") || mentionsRepoName(memory.text, here))
+    .slice(0, here ? MAX_IN_PROJECT : MAX_EVERYWHERE);
   if (found.length === 0) return null;
   const lines = found.reverse().map((memory) => {
-    const name = repo === null && memory.repo ? `${memory.repo}: ` : "";
+    const name = !here && memory.repo ? `${memory.repo}: ` : "";
     return `${renderSaidAt(Date.parse(finishedWorkOf(memory)!.at))} ${name}${memory.text}`;
   });
   let kept = lines;

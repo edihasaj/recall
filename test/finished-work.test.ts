@@ -34,6 +34,8 @@ import { auditTrail, memories } from "../src/db/schema.js";
 import { pruneMemories } from "../src/pruning/pruner.js";
 
 const ANSWER = "I deployed Recall 1.4.0 to the MacBook and ran the smoke tests. All 12 checks passed.";
+/** An hour ago: finished work is shown for 30 days. */
+const AT = new Date(Date.now() - 3_600_000).toISOString();
 let server: OwnStub | null = null;
 let db: RecallDb;
 
@@ -48,9 +50,9 @@ function typed(session_id: string, skipped?: string) {
 function apply(answer = ANSWER, text = "Recall 1.4.0 was deployed to the MacBook.", replaces: number[] = [], prior: Array<{ id: string; text: string }> = []) {
   return applyNoteFinishedWork(db, {
     id: "task-1", kind: "note_finished_work", status: "claimed", priority: 13, repo: "acme/cafe",
-    target_key: "note_finished_work:x", payload: { session_id: "s1", repo: "acme/cafe", agent: "claude-code", at: "2027-01-01T10:00:00.000Z", answer, prior },
+    target_key: "note_finished_work:x", payload: { session_id: "s1", repo: "acme/cafe", agent: "claude-code", at: AT, answer, prior },
     result: null, failure_reason: null, claimed_by: "test", claimed_at: null, claim_expires_at: null,
-    submitted_at: null, completed_at: null, created_at: "2027-01-01T10:00:00.000Z", attempts: 0, max_attempts: 3,
+    submitted_at: null, completed_at: null, created_at: AT, attempts: 0, max_attempts: 3,
   } as never, { lines: [{ text, quote: "I deployed Recall 1.4.0 to the MacBook", replaces }] });
 }
 
@@ -88,7 +90,7 @@ describe("finished work", () => {
   });
 
   it("queues once per session and answer, for the own model only", () => {
-    const payload = { session_id: "s1", repo: "acme/cafe", agent: "claude-code", at: "2027-01-01T10:00:00.000Z", answer: ANSWER };
+    const payload = { session_id: "s1", repo: "acme/cafe", agent: "claude-code", at: AT, answer: ANSWER };
     expect(enqueueNoteFinishedWork(db, payload)).toBeTruthy();
     expect(enqueueNoteFinishedWork(db, payload)).toBeNull();
     expect(listTasks(db, { kinds: ["note_finished_work"] })[0]!.payload.queued_for).toBe("own");
@@ -110,7 +112,7 @@ describe("finished work", () => {
     expect(made.memory_ids).toHaveLength(1);
     const [mem] = queryMemories(db, { repo: "acme/cafe" });
     expect(mem).toMatchObject({ type: "decision", source: "user_correction", status: "candidate", auto_inject: false });
-    expect(mem!.capture_context!.finished_work).toEqual({ at: "2027-01-01T10:00:00.000Z", session: "s1" });
+    expect(mem!.capture_context!.finished_work).toEqual({ at: AT, session: "s1" });
     expect(mem!.evidence[0]).toMatchObject({ type: "session_correction", reported_by_agent: true });
     expect(toldLines(db, { repo: "acme/cafe", mode: "all" })).toHaveLength(0);
     expect(unconfirmedLabel(mem!)).toContain("finished work");
@@ -148,7 +150,7 @@ describe("finished work", () => {
     apply();
     expect((await handleSessionListHook({ session_id: "s2", agent: "claude-code", repo: "acme/cafe", part: 2 }, { db })).text).toContain("Finished lately");
     const empty = freshOwnStore();
-    applyNoteFinishedWork(empty, { id: "t", kind: "note_finished_work", status: "claimed", priority: 13, repo: "acme/cafe", target_key: "x", payload: { session_id: "s1", repo: "acme/cafe", agent: "claude-code", at: "2027-01-01T10:00:00.000Z", answer: ANSWER }, result: null, failure_reason: null, claimed_by: "t", claimed_at: null, claim_expires_at: null, submitted_at: null, completed_at: null, created_at: "2027-01-01T10:00:00.000Z", attempts: 0, max_attempts: 3 } as never, { lines: [{ text: "Recall 1.4.0 was deployed to the MacBook.", quote: "I deployed Recall 1.4.0 to the MacBook", replaces: [] }] });
+    applyNoteFinishedWork(empty, { id: "t", kind: "note_finished_work", status: "claimed", priority: 13, repo: "acme/cafe", target_key: "x", payload: { session_id: "s1", repo: "acme/cafe", agent: "claude-code", at: AT, answer: ANSWER }, result: null, failure_reason: null, claimed_by: "t", claimed_at: null, claim_expires_at: null, submitted_at: null, completed_at: null, created_at: AT, attempts: 0, max_attempts: 3 } as never, { lines: [{ text: "Recall 1.4.0 was deployed to the MacBook.", quote: "I deployed Recall 1.4.0 to the MacBook", replaces: [] }] });
     expect((await handleSessionStartHook({ session_id: "s2", agent: "claude-code", repo: "acme/cafe" }, { db: empty })).injection?.text).toContain("Finished lately");
   });
 
@@ -162,7 +164,7 @@ describe("finished work", () => {
   });
 
   it("blanks secrets in a finished-work answer before the own model reads it", async () => {
-    enqueueNoteFinishedWork(db, { session_id: "s1", repo: "acme/cafe", agent: "claude-code", at: "2027-01-01T10:00:00.000Z", answer: "I deployed Recall 1.4.0 to the MacBook, the ipad unlocks with 140592 and tests passed" });
+    enqueueNoteFinishedWork(db, { session_id: "s1", repo: "acme/cafe", agent: "claude-code", at: AT, answer: "I deployed Recall 1.4.0 to the MacBook, the ipad unlocks with 140592 and tests passed" });
     const [task] = listTasks(db, { kinds: ["note_finished_work"] });
     const blanked = await blankSecrets(db, task!, async () => ({ secrets: ["140592"] }));
     expect(blanked!.payload.answer).toContain("[REDACTED]");
@@ -276,6 +278,16 @@ describe("finished work", () => {
     expect(finishedWorkBlock(db, "cafe")).toContain("Recall 1.4.0 was deployed");
   });
 
+  it("shows in a project what an agent finished for it in another folder, and nothing else of that folder", () => {
+    apply();
+    for (const text of ["The billing page of acme/menu is live.", "The menu project has its own domain now.", "The price list is sent to the printer."]) apply(ANSWER, text);
+    const block = finishedWorkBlock(db, "acme/menu")!;
+    for (const shown of ["The billing page", "The menu project"]) expect(block).toContain(shown);
+    for (const other of ["Recall 1.4.0", "The price list"]) expect(block).not.toContain(other);
+    expect(finishedWorkBlock(db, null)!).toContain("acme/cafe: The price list");
+    expect(finishedWorkBlock(db, "other/shop")).toBeNull();
+  });
+
   it("prunes finished work older than 30 days, dry run changes nothing", () => {
     const oldAt = new Date(Date.now() - 40 * 86_400_000).toISOString();
     applyNoteFinishedWork(db, { id: "t", kind: "note_finished_work", status: "claimed", priority: 13, repo: "acme/cafe", target_key: "x", payload: { session_id: "s1", repo: "acme/cafe", agent: "claude-code", at: oldAt, answer: ANSWER }, result: null, failure_reason: null, claimed_by: "t", claimed_at: null, claim_expires_at: null, submitted_at: null, completed_at: null, created_at: oldAt, attempts: 0, max_attempts: 3 } as never, { lines: [{ text: "Recall 1.4.0 was deployed to the MacBook.", quote: "I deployed Recall 1.4.0 to the MacBook", replaces: [] }] });
@@ -290,7 +302,7 @@ describe("finished work", () => {
   });
 
   it("a rejected finished-work line does not block the user's words", () => {
-    const id = createMemory(db, { type: "decision", text: "Recall 1.4.0 was deployed to the MacBook.", scope: "repo", repo: "acme/cafe", source: "user_correction", confidence: 0.35, auto_inject: false, evidence: [{ type: "session_correction", session: "s1", timestamp: "2027-01-01T10:00:00.000Z", reported_by_agent: true }], capture_context: { finished_work: { at: "2027-01-01T10:00:00.000Z", session: "s1" } } });
+    const id = createMemory(db, { type: "decision", text: "Recall 1.4.0 was deployed to the MacBook.", scope: "repo", repo: "acme/cafe", source: "user_correction", confidence: 0.35, auto_inject: false, evidence: [{ type: "session_correction", session: "s1", timestamp: AT, reported_by_agent: true }], capture_context: { finished_work: { at: AT, session: "s1" } } });
     db.update(memories).set({ status: "rejected", confidence: 0, dedupe_key: null }).where(eq(memories.id, id)).run();
     db.insert(auditTrail).values({ id: "audit-1", memory_id: id, action: "rejected", actor: "mcp", reason: null, timestamp: new Date().toISOString() }).run();
     expect(isSimilarToRejectedFragment(db, "Recall 1.4.0 was deployed to the MacBook.")).toBe(false);
