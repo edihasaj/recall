@@ -4,13 +4,21 @@ import type { RecallDb } from "../db/client.js";
 import type { MaintenanceTask } from "../types.js";
 import { changeQuestion, linesAbout, readAboutLines, stemsOf, withAboutLines } from "./changed-line.js";
 import { buildPrompt, type Prompt } from "./dispatcher-prompts.js";
+import { overWithTheWork } from "./still-holds.js";
 import type { ExtractedRule } from "./tasks.js";
 
-// A small model now and then overlooks a plain fact, most of all a short one. Of 230 invented messages with something
-// lasting it found 226 at first and 229 with a second question. But among 494 messages of ordinary work that question
-// also brought 29 lines about faults and details of the day. With these words it brings 9. Measure again after a change.
-const LOOK_AGAIN =
-  "A first reader found nothing in this prompt. Read it once more for a plain statement about how the product, the business or the team works, who does what, what is used, or when something happens. When the user states one that will still hold in a month, return it. A question, a task for now, a guess and how things are at this moment are none. Nothing about a fault is one either: what goes wrong, since when, what he found out about it, and what a program, a page, a file or a setting does or says now and has to be repaired. Nor is a detail of the job in hand: then return {\"rules\": []}.";
+// People settle most things in passing, as an order: "you can use resend instead", "don't send it to them, they never
+// answered". Read for rules and facts, such a message is a task of the day. Of 21 real messages that settled something the
+// first question found 11 of 18, and this one alone 18 of 21. Of 113 real messages of ordinary work it brought a line
+// for 4, two of them right after all. Measure again after a change.
+const LOOK_AGAIN = [
+  "A first reader found nothing in this prompt. Now look only for what the user settles in it.",
+  "People mostly settle things in passing, as an order or beside one: 'use stripe for that instead', 'take the shop off the office pc, put it in some cloud where we have credit', 'don't write to Nora again, she never answered', 'keep it in a settings file in case somebody breaks in', 'I won't pay for maps', 'it has to run by itself and I want to look at it any time'.",
+  "The order is carried out once. What it settles stays true afterwards: which tool, service, account, place or way is used and which is not any more; who gets something and who does not; what he does not want, allow or pay for; how a product has to be or to behave. Somebody who does not know it would do it the other way next month.",
+  "Return each such decision as one statement of what holds from now on, with the thing it is about and his reason when he gives one: 'Payments go through Stripe.', 'Nora gets no more mails from us, because she never answered.'",
+  "These settle nothing: steps of the work (do, fix, check, test, deploy, push, continue, clean up, answer, look for it), what he leaves out of this task or session, what comes first or what to focus on now, how many agents help, what he asks or only considers, and what a pasted mail, chat, alert or log says.",
+  "When he settles nothing, return {\"rules\": []}.",
+].join(" ");
 
 // When he only says "yes" or "the second one", all that a line says comes from the agent. After "it should always be on top, I
 // think. Shall I print them now?" the yes became a rule about the top. Asked about each line whether he decides it by his
@@ -27,8 +35,8 @@ const HIS_DECISION = [
 
 /**
  * What a model of one's own is asked beyond the first question, because it costs nothing: what the message changes of
- * that which the user said before, when nothing is found at all whether it has overlooked something, and after an
- * answer of a few words whether he has decided what was found.
+ * that which the user said before, whether each line still holds when the work is done, when nothing is left whether it
+ * has overlooked something, and after an answer of a few words whether he has decided what was found.
  */
 export async function lookCloser(
   db: RecallDb,
@@ -39,11 +47,17 @@ export async function lookCloser(
 ): Promise<unknown> {
   const older = await linesAbout(db, task);
   const about = readAboutLines(task, older, older.length > 0 ? await ask(changeQuestion(task, older), "what_changed") : null);
-  const together = (found: unknown): unknown =>
-    about.changed.length + about.faults.length > 0 ? { rules: withAboutLines(task, rulesOf(found), about) } : found;
-  const first = together(answer);
+  const look = async (said: unknown): Promise<unknown> => {
+    const found = about.changed.length + about.faults.length > 0 ? { rules: withAboutLines(task, rulesOf(said), about) } : said;
+    // An agent that has heard the whole conversation knows what lasts, and after a few words another question asks that.
+    if (task.payload.reported_by_agent === true || canBeTheAgents(task)) return found;
+    const lines = rulesOf(found).filter((line) => isLasting(line) && !about.changed.some(({ rule }) => rule.text === line.text));
+    const over = lines.length > 0 ? await overWithTheWork(task, lines, ask) : [];
+    return over.length > 0 ? { rules: rulesOf(found).map((line) => (over.includes(line) ? { ...line, durability: "ephemeral" } : line)) } : found;
+  };
+  const first = await look(answer);
   const again = secondLook(task, question, first);
-  const found = again ? together((await ask(again, "look_again")) ?? answer) : first;
+  const found = again ? await look((await ask(again, "look_again")) ?? answer) : first;
   const lines = rulesOf(found).filter(isLasting);
   if (lines.length === 0 || !canBeTheAgents(task)) return found;
   const { decided } = Object(await ask(decisionQuestion(task, lines), "his_decision")) as { decided?: unknown };

@@ -21,6 +21,7 @@ import {
 import { resolveLlmProvider } from "../credentials/keychain.js";
 import { MaintenanceTaskKind as MaintenanceTaskKindSchema } from "../types/maintenance.js";
 import { buildPrompt, type Prompt } from "./dispatcher-prompts.js";
+import { withHisWords } from "./his-words.js";
 import { lookCloser } from "./second-look.js";
 import { blankSecrets } from "./secret-check.js";
 
@@ -238,7 +239,12 @@ async function runSingle(
     if (!parsed) return unusable(llmResult, "llm did not return valid JSON");
     // Each call to a paid model costs. The own one is asked more.
     if (provider === "own") {
-      parsed = await lookCloser(db, claimed, prompt, parsed, async (question, kind) => parseJson((await ask(question, kind)).text));
+      // These only make the first answer better. Without a usable one it stays as it is, and the message is not lost.
+      const more = (question: Prompt, kind: string): Promise<unknown> => ask(question, kind).then(({ text }) => parseJson(text), (error) => {
+        if (error instanceof LlmRequestError) return null;
+        throw error;
+      });
+      parsed = await withHisWords(db, claimed, await lookCloser(db, claimed, prompt, parsed, more), more);
     }
 
     const submit = submitTask(db, claimed.id, DISPATCH_AGENT, parsed);

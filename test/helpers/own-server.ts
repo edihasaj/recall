@@ -31,12 +31,20 @@ export interface OwnStub {
   aboutChanges: StubRequest[];
   /** Whether he decided the lines that were found after an answer of a few words. */
   aboutDecisions: StubRequest[];
+  /** In which of his messages he has said what an agent reports. */
+  aboutHisWords: StubRequest[];
+  /** Whether each line that was found still holds when the work is done. */
+  aboutLasting: StubRequest[];
   /** What it answers to the question about secrets: always the same, or by the question. */
   named: unknown;
   /** What it answers to the question about changes. */
   changed: unknown;
   /** What it answers to the question about decisions. */
   decided: unknown;
+  /** What it answers to the question about his messages. A text is an answer that was cut off. */
+  said: unknown;
+  /** What it answers to the question whether the lines still hold. */
+  lasting: unknown;
   respond: (answer: (req: StubRequest) => StubAnswer) => void;
   close: () => Promise<void>;
 }
@@ -53,23 +61,33 @@ export async function startOwnStub(): Promise<OwnStub> {
   const secondLooks: StubRequest[] = [];
   const aboutChanges: StubRequest[] = [];
   const aboutDecisions: StubRequest[] = [];
+  const aboutHisWords: StubRequest[] = [];
+  const aboutLasting: StubRequest[] = [];
   const stub = {
-    requests, aboutSecrets, secondLooks, aboutChanges, aboutDecisions,
-    named: { secrets: [] } as unknown, changed: { changed: [] } as unknown, decided: { decided: Array(9).fill(true) } as unknown,
+    requests, aboutSecrets, secondLooks, aboutChanges, aboutDecisions, aboutHisWords, aboutLasting,
+    named: { secrets: [] } as unknown, changed: { changed: [] } as unknown, decided: { decided: Array(9).fill(true) } as unknown, said: { notes: [] } as unknown,
+    lasting: { notes: [] } as unknown,
   };
   const server: Server = createServer((req, res) => {
     let raw = "";
     req.on("data", (chunk) => { raw += chunk; });
     req.on("end", () => {
       const request = { url: req.url ?? "", body: raw ? JSON.parse(raw) as Record<string, unknown> : {} };
-      const isAboutSecrets = raw.includes("You guard a notebook.");
-      const isSecondLook = raw.includes("A first reader found nothing in this prompt.");
-      const isAboutChanges = raw.includes("You keep the notebook of a user");
-      const isAboutDecisions = raw.includes("You check the notebook of a user");
-      (isAboutSecrets ? aboutSecrets : isAboutChanges ? aboutChanges : isAboutDecisions ? aboutDecisions : isSecondLook ? secondLooks : requests).push(request);
-      const named = typeof stub.named === "function" ? stub.named((request.body.messages as Array<{ content: string }>)[1]!.content) : stub.named;
-      const fixed = isAboutSecrets ? named : isAboutChanges ? stub.changed : isAboutDecisions ? stub.decided : null;
-      const { status, json } = fixed ? { status: 200, json: { choices: [{ message: { content: JSON.stringify(fixed) } }] } } : answer(request);
+      const named = (): unknown => (typeof stub.named === "function" ? stub.named((request.body.messages as Array<{ content: string }>)[1]!.content) : stub.named);
+      // Each question beyond the first one has words of its own.
+      const others: Array<{ words: string; kept: StubRequest[]; says?: () => unknown }> = [
+        { words: "You guard a notebook.", kept: aboutSecrets, says: named },
+        { words: "You keep the notebook of a user", kept: aboutChanges, says: () => stub.changed },
+        { words: "You check the notebook of a user", kept: aboutDecisions, says: () => stub.decided },
+        { words: "Only what he himself has said goes into it.", kept: aboutHisWords, says: () => stub.said },
+        { words: "You keep the page that an agent reads", kept: aboutLasting, says: () => stub.lasting },
+        { words: "A first reader found nothing in this prompt.", kept: secondLooks },
+      ];
+      const other = others.find(({ words }) => raw.includes(words));
+      (other?.kept ?? requests).push(request);
+      const fixed = other?.says?.() ?? null;
+      const cut = typeof fixed === "string" ? { message: { content: fixed }, finish_reason: "length" } : null;
+      const { status, json } = fixed ? { status: 200, json: { choices: [cut ?? { message: { content: JSON.stringify(fixed) } }] } } : answer(request);
       res.writeHead(status, { "Content-Type": "application/json" });
       res.end(JSON.stringify(json));
     });

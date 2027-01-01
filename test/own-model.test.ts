@@ -146,7 +146,7 @@ describe("own model client", () => {
     expect(body.response_format).toEqual({ type: "json_object" });
     expect(body.continue_final_message).toBe(true);
     expect(body.add_generation_prompt).toBe(false);
-    expect((body.messages as Array<Record<string, string>>)[2]).toEqual({ role: "assistant", content: "<think>\n\n</think>\n\n" });
+    expect((body.messages as Array<Record<string, string>>)[2]).toEqual({ role: "assistant", content: "<think>\n\n</think>\n\n{\"" });
     const rows = db.select().from(llmUsage).all();
     expect(rows[0].cost_usd).toBe(0);
     expect(rows[0].ok).toBe(true);

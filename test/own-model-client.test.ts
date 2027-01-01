@@ -77,6 +77,22 @@ describe("own client", () => {
     expect(res.text).toBe(rule);
   });
 
+  it("begins the answer itself where it wants JSON, so that no model thinks aloud instead", async () => {
+    const [whole, without] = ['{"rules":[{"text":"Always use pnpm"}]}', "<think>\n\n</think>\n\n"];
+    const ask = async (start: string, content: string, finish_reason = "stop", json_output = true) => {
+      process.env.RECALL_OWN_LLM_ANSWER_START = start;
+      stub.respond(() => ({ status: 200, json: { choices: [{ message: { content }, finish_reason }] } }));
+      const { text } = await callLlm(freshOwnStore(), { provider: "own", system: "s", user: "u", json_output, task_kind: "t" });
+      return [(stub.requests.at(-1)!.body.messages as Array<{ content: string }>)[2]!.content, text];
+    };
+    // The server goes on with it, or it does not know how to and begins anew.
+    for (const content of [whole.slice(2), whole]) expect(await ask(without, content)).toEqual([`${without}{"`, whole]);
+    // The setting opens its thoughts, or no JSON is wanted.
+    expect(await ask("<think>", `He wants it.</think>${whole}`)).toEqual(["<think>", whole]);
+    expect(await ask(without, "A text", "stop", false)).toEqual([without, "A text"]);
+    // The first of two lines is not the answer.
+    await expect(ask(without, 'rules":[{"text":"Always use pnpm"},{"te', "length")).rejects.toThrow(LlmRequestError);
+  });
 
   it("takes no draft for the answer when the server cut the model off among its thoughts", async () => {
     const draft = '{"rules":[{"text":"Always use pnpm"}]}';

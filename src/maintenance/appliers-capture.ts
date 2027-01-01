@@ -20,15 +20,31 @@ import { normalizeDedupeText } from "../models/dedupe.js";
 import type { CaptureContext, EvidenceEntry, MaintenanceTask, MemoryItem, MemoryType } from "../types.js";
 import type { RecentToolCall } from "../agents/types.js";
 import { isHighRiskRule } from "../capture/correction.js";
-import { isEphemeralTaskConstraint, isMachinePrompt } from "../capture/context.js";
+import { isEphemeralTaskConstraint, isMachinePrompt, speaksOfOneSession } from "../capture/context.js";
 import { isFixedReplyInstruction } from "../capture/fixed-reply.js";
 import { decideCaptureScope } from "../capture/scope.js";
 import { isTypedIn, ownWordsBehind } from "../capture/own-words.js";
 import { isUmpSourceRecord, whoSaidIt } from "../capture/provenance.js";
 import { getRepoQualityProfile, seedCandidateConfidence } from "../repo/quality.js";
 import { withoutSecret } from "../security/redaction.js";
+import { asHisMessage } from "./his-words.js";
 import type { ExtractRulesFromPromptResult } from "./tasks.js";
 import type { ApplyOutcome } from "./appliers-types.js";
+
+interface CapturePayload {
+  repo?: string | null;
+  path?: string | null;
+  agent?: string | null;
+  session_id?: string;
+  raw_prompt?: string;
+  agent_said?: string;
+  picked?: boolean;
+  prev_assistant_turn?: string | null;
+  recent_tool_calls?: RecentToolCall[] | null;
+  affects?: string | null;
+  reported_by_agent?: boolean;
+  typed?: boolean;
+}
 
 // LLM-primary capture applier. The LLM extracted zero or more rules from the
 // raw user prompt; for each one we create a candidate memory (subject to
@@ -51,20 +67,7 @@ export function applyExtractRulesFromPrompt(
   result: ExtractRulesFromPromptResult,
   byAgent = false,
 ): ApplyOutcome {
-  const payload = task.payload as {
-    repo?: string | null;
-    path?: string | null;
-    agent?: string | null;
-    session_id?: string;
-    raw_prompt?: string;
-    agent_said?: string;
-    picked?: boolean;
-    prev_assistant_turn?: string | null;
-    recent_tool_calls?: RecentToolCall[] | null;
-    affects?: string | null;
-    reported_by_agent?: boolean;
-    typed?: boolean;
-  };
+  const payload = task.payload as CapturePayload;
   const repo = payload.repo ?? null;
   const profile = getRepoQualityProfile(db, repo ?? undefined);
 
@@ -94,8 +97,11 @@ export function applyExtractRulesFromPrompt(
 
   const createdIds: string[] = [];
   const reinforcedIds: string[] = [];
-  const sessionId = payload.session_id ?? "unknown";
   for (const found of result.rules) {
+    // An agent reported it, and the user had said it himself. Then his message stands behind the line.
+    const his = byAgent ? null : asHisMessage(task, found.text);
+    const said = his?.payload as CapturePayload | undefined ?? payload;
+    const sessionId = said.session_id ?? "unknown";
     // A line stands on the user's list as his word. What only the agent wrote before his message is not.
     if (payload.agent_said && !isTypedIn(payload.raw_prompt ?? "", found.durability_evidence ?? "")) continue;
     // Recall keeps no password, and a sentence that is about nothing else helps nobody without it.
@@ -107,6 +113,7 @@ export function applyExtractRulesFromPrompt(
     // English heuristic only for legacy responses that predate that field.
     if (
       rule.scope === "session" ||
+      speaksOfOneSession(rule.text) ||
       isFixedReplyInstruction(rule.text) ||
       rule.durability === "ephemeral" ||
       rule.durability === "ambiguous" ||
@@ -118,14 +125,15 @@ export function applyExtractRulesFromPrompt(
       continue;
     }
 
-    const own_words = payload.picked ? null : ownWordsBehind(rule.text, payload.raw_prompt ?? "", [rule, ...result.rules].map((one) => one.durability_evidence ?? ""));
+    // The agent knew which names he meant, so what it reports is no mere translation.
+    const own_words = payload.picked || his ? null : ownWordsBehind(rule.text, payload.raw_prompt ?? "", [rule, ...result.rules].map((one) => one.durability_evidence ?? ""));
     const evidence: EvidenceEntry = {
       type: "session_correction",
       session: sessionId,
       // When it was typed. A model can read it hours later, and what was said last holds.
-      timestamp: task.created_at,
-      context: payload.raw_prompt ?? "",
-      ...whoSaidIt({ ...payload, reported_by_agent: byAgent || payload.reported_by_agent }),
+      timestamp: (his ?? task).created_at,
+      context: said.raw_prompt ?? "",
+      ...whoSaidIt({ ...said, reported_by_agent: byAgent || said.reported_by_agent }),
       ...(own_words ? { own_words } : {}),
     };
 

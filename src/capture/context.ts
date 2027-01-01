@@ -71,6 +71,11 @@ function changeControlClauses(text: string): string[] {
     .filter((clause) => /\b(?:commit|push|committing|pushing)\b/i.test(clause));
 }
 
+/** "Keep this session on the invoices." Nobody can follow that in another one. What the message says beside it can last. */
+export function speaksOfOneSession(line: string): boolean {
+  return /\bthis (?:session|thread|chat|conversation)\b/i.test(line);
+}
+
 /**
  * Detect one-turn git authorization constraints such as "fix it; don't
  * commit/push". These instructions remain authoritative in the live prompt,

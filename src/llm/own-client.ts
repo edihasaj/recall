@@ -10,6 +10,25 @@ import { CLOSING_MARK, holdsFinishedJson, ownAnswerText } from "./own-answer.js"
 /** Longest time one own model call may take; a retry after a 400 makes a second call. */
 export const OWN_CALL_TIMEOUT_MS = 120_000;
 
+/** Each answer that Recall reads is one JSON object. */
+const OBJECT_START = '{"';
+
+/**
+ * How the answer begins that the model goes on with. Told to think of nothing, a small model sometimes thinks aloud all
+ * the same, one time in about 100, and was cut off before its answer came. Behind the beginning of an object it cannot.
+ * A setting that ends with another mark may have opened its thoughts, so that one stays as it is.
+ */
+function answerStart(config: OwnLlmConfig, input: LlmCallInput): string | undefined {
+  const start = config.answer_start;
+  const isAnswerNext = start !== undefined && /(?:^|<\/think>)\s*$/.test(start);
+  return isAnswerNext && input.json_output ? `${start}${OBJECT_START}` : start;
+}
+
+/** The whole answer. A server that does not go on with the beginning that it got sends one of its own. */
+function wholeAnswer(start: string | undefined, content: string): string {
+  return start?.endsWith(OBJECT_START) && /^\s*\w+"\s*:/.test(content) ? `${OBJECT_START}${content}` : content;
+}
+
 export function buildOwnRequestBody(
   config: OwnLlmConfig,
   model: string,
@@ -30,8 +49,9 @@ export function buildOwnRequestBody(
     messages,
   };
   for (const [name, value] of Object.entries(body)) if (value === null) delete body[name];
-  if (config.answer_start !== undefined) {
-    body.messages = [...messages, { role: "assistant", content: config.answer_start }];
+  const start = answerStart(config, input);
+  if (start !== undefined) {
+    body.messages = [...messages, { role: "assistant", content: start }];
     body.continue_final_message = true;
     body.add_generation_prompt = false;
   }
@@ -61,7 +81,7 @@ export async function callOwn(
   if (!response.ok) throw ownStatusError(response.status);
   const payload = await readOwnJson(response);
   const choice = payload.choices?.[0];
-  const said = choice?.message?.content ?? "";
+  const said = wholeAnswer(answerStart(config, input), choice?.message?.content ?? "");
   const thoughtsApart = Boolean(choice?.message?.reasoning_content || choice?.message?.reasoning);
   if (input.json_output && choice?.finish_reason === "length") {
     // Stopped in the middle of what it thought, a draft would look like the answer. And a mark that it was

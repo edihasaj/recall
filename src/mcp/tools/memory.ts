@@ -242,9 +242,9 @@ export function registerMemoryTools({ db, tool, mcpSource }: ToolContext): void 
 
   tool(
     "capture_correction",
-    "Call this right after the user semantically expresses a durable correction, standing preference, default, or repo/team rule in any language—even without special keywords. Do not call for a one-task instruction such as 'do not commit this time'. Captures richer context and creates only a candidate until repeated or confirmed.",
+    "Call this right after the user says something that will still hold in weeks, in any language and also in passing beside an order: a correction, a preference, a default, a rule, a decision (which tool, service, machine or way from now on, what he does not want or pay for), or a lasting fact (who does what, where something runs, a limit, a price, a date, what he owns). Write one clear sentence with the names that he means, and no more than he said. Do not call for a one-task instruction such as 'do not commit this time', or for what you found out yourself. Recall looks for it in what he typed and keeps it as his word when it is there, otherwise as your report.",
     {
-      text: z.string().describe("The user correction or rule text to capture."),
+      text: z.string().describe("What the user said, as one sentence that is clear without the conversation."),
       repo: z.string().optional().describe("Repository name when known."),
       path: z.string().optional().describe("Current file path context, if the correction is file-specific."),
       session_id: z.string().optional().describe("Current session identifier."),

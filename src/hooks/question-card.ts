@@ -57,7 +57,7 @@ export async function handleCard(given: ToolHookInput, opts: HookRuntimeOptions 
       path: null,
       source: resolveHookSource(opts.source, given.agent),
       event_type: "session_event",
-      request: { client: given.agent ?? "hook", name: "question_answered", repo_path: given.repo_path ?? null },
+      request: { client: given.agent ?? "hook", name: "question_answered", repo_path: given.repo_path ?? null, ...(given.typed === true ? { typed: true } : {}) },
       result: {
         text: forModel.text,
         submitted_at: new Date().toISOString(),

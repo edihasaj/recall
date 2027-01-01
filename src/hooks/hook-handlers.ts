@@ -146,7 +146,7 @@ export async function handlePromptHook(
         client: input.agent ?? "hook",
         name: "prompt_submitted",
         repo_path: input.repo_path ?? null,
-        ...(input.automated === true ? { automated: true } : {}),
+        ...(input.automated === true ? { automated: true } : input.typed === true ? { typed: true } : {}),
       },
       result: {
         // No more than the own model has seen, so that no secret stays in a part that nobody looked at.

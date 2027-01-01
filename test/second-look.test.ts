@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { buildSessionList } from "../src/compiler/session-list.js";
 import { closeDb, type RecallDb } from "../src/db/client.js";
 import { dispatchPendingTasks } from "../src/maintenance/dispatcher.js";
 import { secondLook } from "../src/maintenance/second-look.js";
@@ -55,6 +56,14 @@ describe("the second look", () => {
   it("is not needed when something was found", async () => {
     expect(await read({ rules: [found("Drita owns the support queue.")] }, { rules: [found("Something else.")] })).toEqual(["Drita owns the support queue."]);
     expect(stub.secondLooks).toHaveLength(0);
+  });
+
+  it("keeps no line about the session in which it was said, but what the message says beside it", async () => {
+    const message = "let's keep this session on the invoices, they are a product of their own";
+    enqueueExtractRulesFromPrompt(db, { prompt_id: "m-2", raw_prompt: message, repo: "acme/shop", path: null, agent: "claude-code", session_id: "s2", queued_for: "own", typed: true });
+    const lines = ["Keep this session on the invoices.", "The invoices are a product of their own."].map((text) => found(text));
+    expect(await read({ rules: lines }, { rules: [] })).toEqual([lines[1]!.text]);
+    expect(buildSessionList(db, { repo: "acme/shop" }).parts.map(({ text }) => text).join("\n")).toContain(lines[1]!.text);
   });
 
   it("comes also when all that was found holds only now", async () => {
