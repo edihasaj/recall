@@ -76,6 +76,8 @@ const ExtractedRule = z.object({
   // What the rule should change later; stored as memories.note. Optional for
   // already-queued tasks and older model responses.
   affects: z.string().max(600).nullable().optional(),
+  // The project of the older line that it changes, when there is one.
+  repo: z.string().nullable().optional(),
 });
 
 const NoteMemoryResult = z.object({

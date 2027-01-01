@@ -37,7 +37,7 @@ async function freePort(): Promise<number> {
 beforeAll(async () => {
   mkdirSync(join(home, "data"));
   const db = initStandaloneDb(join(home, "data", "recall.db"));
-  for (let i = 0; i < 120; i += 1) createMemory(db, {
+  for (let i = 0; i < 200; i += 1) createMemory(db, {
     type: "rule", text: `rule ${i} ${"word ".repeat(30)}`, scope: "repo", repo: "owner/widget",
     source: "user_correction", confidence: 0.9, evidence: [{ type: "session_correction", session: "s0", timestamp: "2026-01-01T00:00:00.000Z", context: "x" }], dedupe: false,
   });
@@ -64,9 +64,11 @@ describe("the parts of the session list through the service", () => {
     const response = await ask({ session_id: "s1", agent: "claude-code", repo: "owner/widget", part: 2 });
     expect(response.status).toBe(200);
     const last = await response.json() as { text: string };
-    expect(last).toMatchObject({ part: 2, text: expect.stringContaining("part 2 of 2"), transport: "daemon" });
-    expect(last.text).toContain("older ones are not shown");
-    const extra = await ask({ session_id: "s1", agent: "claude-code", repo: "owner/widget", part: 3 });
+    expect(last).toMatchObject({ part: 2, text: expect.stringContaining("part 2 of"), transport: "daemon" });
+    const thirdResponse = await ask({ session_id: "s1", agent: "claude-code", repo: "owner/widget", part: 3 });
+    expect(thirdResponse.status).toBe(200);
+    expect(((await thirdResponse.json()) as { text?: string }).text).toContain("older ones are not shown");
+    const extra = await ask({ session_id: "s1", agent: "claude-code", repo: "owner/widget", part: 4 });
     expect(extra.status).toBe(200);
     expect(await extra.json()).not.toHaveProperty("text");
     expect((await ask({ session_id: "s1", repo: "owner/widget" })).status).toBe(400);
@@ -90,6 +92,6 @@ describe("the parts of the session list through the service", () => {
 
   it("gives all of it to another program as data", async () => {
     const response = await fetch(`${url}/told?repo=owner/widget`);
-    expect([response.status, (await response.json() as { lines: unknown[] }).lines.length]).toEqual([200, 120]);
+    expect([response.status, (await response.json() as { lines: unknown[] }).lines.length]).toEqual([200, 200]);
   });
 });

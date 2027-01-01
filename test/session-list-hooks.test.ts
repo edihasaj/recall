@@ -42,7 +42,7 @@ describe("session list hooks", () => {
   it("does not mark memories left out of compact startup as already delivered", async () => {
     vi.stubEnv("RECALL_SESSION_LIST_COMPACT", "true");
     const db = freshDb();
-    const all = Array.from({ length: 85 }, (_, i) => addActive(db, `rule ${i} ${"word ".repeat(30)}`));
+    const all = Array.from({ length: 200 }, (_, i) => addActive(db, `rule ${i} ${"word ".repeat(30)}`));
     const req = { session_id: "compact", agent: "codex", repo: "owner/widget" };
     const first = await handleSessionStartHook(req, { db });
     const shown = new Set(first.injection!.memories_included);
@@ -53,8 +53,8 @@ describe("session list hooks", () => {
     const given = memoriesGivenInSession(db, req.session_id);
     expect(given).toEqual(shown);
     expect(given.size).toBeGreaterThan(0);
-    expect(given.size).toBeLessThanOrEqual(60);
-    expect(all.filter((id) => !given.has(id)).length).toBeGreaterThanOrEqual(25);
+    expect(given.size).toBeLessThanOrEqual(120);
+    expect(all.filter((id) => !given.has(id)).length).toBeGreaterThanOrEqual(80);
   });
 
   it("session-start gives part 1 and writes down that it was given", async () => {

@@ -1,10 +1,10 @@
 import type { RecallDb } from "../db/client.js";
 import { repeatConflict } from "../capture/merge-guard.js";
-import { changesAmong, lastChangeOf, saysTheSame } from "../capture/outdated.js";
+import { saysTheSame } from "../capture/outdated.js";
 import { askedIn } from "../capture/own-capture.js";
 import { messageBehind, ownWordsOf } from "../capture/own-words.js";
 import { renderMemoryText, renderOwnWords } from "../compiler/context-render.js";
-import { memoriesOnList } from "../compiler/session-list.js";
+import { endedOnList, memoriesOnList } from "../compiler/session-list.js";
 import { generateEmbedding, loadEmbeddingConfigFromEnv, loadStoredVectors } from "../embeddings/embeddings.js";
 import { isFunctionWord } from "../security/secret-values.js";
 import { retrievalMatchScore } from "../text/match.js";
@@ -47,9 +47,10 @@ const flat = (text: string): string => text.replace(/\s+/g, " ").trim().toLowerC
 export async function linesAbout(db: RecallDb, task: MaintenanceTask): Promise<MemoryItem[]> {
   const { raw_prompt: message, repo, agent_said } = task.payload;
   if (typeof message !== "string" || message.length > LONGEST_MESSAGE) return [];
-  const onList = memoriesOnList(db, { repo: typeof repo === "string" ? repo : null });
-  const changes = changesAmong(onList);
-  const lines = onList.filter((line) => !lastChangeOf(line, changes));
+  const here = typeof repo === "string" ? repo : null;
+  const onList = memoriesOnList(db, { repo: here });
+  const ended = endedOnList(db, here, onList);
+  const lines = onList.filter((line) => !ended.has(line));
   if (lines.length === 0) return [];
   const config = loadEmbeddingConfigFromEnv();
   const nearest = async (text: string): Promise<MemoryItem[]> => {
@@ -142,8 +143,8 @@ export function readAboutLines(task: MaintenanceTask, lines: readonly MemoryItem
       const [words, now] = [String(one?.words ?? "").trim(), String(one?.now ?? "").trim()];
       if (!older || read.has(older) || !words || !message.includes(flat(words)) || !isNewVersionOf(older, now, message)) return [];
       read.add(older);
-      const { type, scope, path_scope, note } = older;
-      return [{ older, rule: { text: now, type, scope, path_scope, confidence: 0.8, durability: "durable" as const, durability_evidence: words.slice(0, 500), affects: note } }];
+      const { type, scope, path_scope, note, repo } = older;
+      return [{ older, rule: { text: now, type, scope, path_scope, confidence: 0.8, durability: "durable" as const, durability_evidence: words.slice(0, 500), affects: note, ...(repo ? { repo } : {}) } }];
     }),
     faults: listed(faults).filter(lineOf).map((one) => String(one?.words ?? "")),
   };
