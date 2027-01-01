@@ -120,6 +120,8 @@ export const CaptureContext = z.object({
   scope_unresolved: z.boolean().optional(),
   /** The scope-inference reason that triggered the unresolved flag. */
   scope_reason: z.string().optional(),
+  /** Set on memories that note what an agent finished. The marker travels with sync. */
+  finished_work: z.object({ at: z.string(), session: z.string() }).optional(),
 });
 export type CaptureContext = z.infer<typeof CaptureContext>;
 

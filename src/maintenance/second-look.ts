@@ -45,6 +45,7 @@ export async function lookCloser(
   answer: unknown,
   ask: (question: Prompt, kind: string) => Promise<unknown>,
 ): Promise<unknown> {
+  if (task.kind !== "extract_rules_from_prompt") return answer;
   const older = await linesAbout(db, task);
   const about = readAboutLines(task, older, older.length > 0 ? await ask(changeQuestion(task, older), "what_changed") : null);
   const look = async (said: unknown): Promise<unknown> => {

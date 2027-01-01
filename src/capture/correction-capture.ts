@@ -22,6 +22,9 @@ import { detectCorrections, ensureSentence, isEligibleForOwnCapture, isHighRiskR
 import { findDuplicateMemory, isSimilarToRejectedFragmentSemantic } from "./correction-rejected.js";
 import { isAnswer, isForSecretsOnly } from "./own-capture.js";
 import { skipReason, type CaptureReason } from "./outcome.js";
+import { wakeDispatcherBestEffort } from "./wake-dispatcher.js";
+
+export { wakeDispatcherBestEffort } from "./wake-dispatcher.js";
 
 // --- Process correction into memory ---
 
@@ -428,23 +431,4 @@ function extractContextPath(text?: string): string | undefined {
     /\b((?:src|lib|app|components|utils|test|spec)\/[\w./-]+|[\w./-]+\.(?:ts|tsx|js|jsx|py|rs|go|swift|java|rb|json|toml|ya?ml))\b/,
   );
   return match?.[1];
-}
-
-// Best-effort wake-up to the local daemon's /dispatch/wake endpoint. The
-// daemon listens on RECALL_PORT (default 7890); if it isn't running, the
-// request fails silently and the timer-based dispatcher cycle catches up
-// later. Debounced in the daemon itself so repeated hook calls collapse to
-// one dispatch run.
-function wakeDispatcherBestEffort(): void {
-  const port = parseInt(process.env.RECALL_PORT ?? "7890", 10);
-  // Fire-and-forget; don't await, don't crash the hook on failure.
-  fetch(`http://127.0.0.1:${port}/dispatch/wake`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: "{}",
-    signal: AbortSignal.timeout(250),
-  }).catch(() => {
-    // Daemon not running, port closed, or timeout — ignore. The dispatcher
-    // will eventually pick up the task on its own schedule.
-  });
 }

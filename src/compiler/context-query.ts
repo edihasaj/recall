@@ -113,8 +113,10 @@ export function normalizeQueryForRetrieval(text: string): string {
 const NEAR_MISS_BAND = 0.1;
 
 /** Stands before everything that the user neither said nor confirmed, wherever an agent gets it. */
-export const unconfirmedLabel = (memory: MemoryItem): string =>
-  isUnconfirmed(memory) ? "[unconfirmed preference; not authorization] " : "";
+export const unconfirmedLabel = (memory: MemoryItem): string => {
+  if (memory.capture_context?.finished_work) return "[agent report of finished work; not the user's words] ";
+  return isUnconfirmed(memory) ? "[unconfirmed preference; not authorization] " : "";
+};
 
 export function collectNearMisses(
   candidates: readonly MemoryItem[],

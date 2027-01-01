@@ -21,6 +21,24 @@ import {
   handleSessionListHook,
   handleSessionStartHook,
 } from "./session-hooks.js";
+import { initDb } from "../db/client.js";
+import { noteFinishedWorkFromAnswer, type AnswerHookInput } from "./answer-hook.js";
+
+/** End of a turn: queue a note of what the agent finished. Prints nothing. */
+export async function executeAnswerHook(input: AnswerHookInput, opts: HookExecutionOptions = {}): Promise<void> {
+  const sent: AnswerHookInput = typeof input.last_assistant_message === "string"
+    ? { ...input, last_assistant_message: input.last_assistant_message.slice(-20_000) }
+    : input;
+  if (opts.db && !opts.daemonOrigin) {
+    noteFinishedWorkFromAnswer(opts.db, sent);
+    return;
+  }
+  // An older service answers 404 here: then do nothing, do not fall back to
+  // the hook process, whose environment has no own-model settings.
+  const daemonResult = await postHookToDaemon<{ status: string }>("/hook/answer", sent, opts, { status: "ok" });
+  if (daemonResult) return;
+  noteFinishedWorkFromAnswer(opts.db ?? initDb(), sent);
+}
 
 export async function executePromptHook(
   input: PromptHookInput,

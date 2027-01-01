@@ -105,6 +105,8 @@ function inspectClaudeCodeInstall(home: string): AgentDoctorEntry {
         notes.push("Recall hooks predate the session list — run `recall setup` again to add the rest of the session list parts");
       } else if (!JSON.stringify(parsed?.hooks ?? {}).includes(QUESTION_CARD)) {
         notes.push("Recall hooks do not see what you answer on cards of questions — run `recall setup` again");
+      } else if (!JSON.stringify(parsed?.hooks ?? {}).includes("hook answer")) {
+        notes.push("Recall hooks do not note what an agent finishes — run `recall setup` again");
       }
     } catch (err) {
       notes.push(`Could not parse ${configPath}: ${(err as Error).message}`);

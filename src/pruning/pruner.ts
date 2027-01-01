@@ -22,7 +22,7 @@ import {
 } from "../db/schema.js";
 import { saidAfter } from "../compiler/later-words.js";
 import { loadEmbeddingConfigFromEnv, queueMemoryEmbeddingSync } from "../embeddings/embeddings.js";
-import { queryMemories } from "../models/memory.js";
+import { getMemory, queryMemories } from "../models/memory.js";
 import { computeHealthScore } from "../health/scoring.js";
 import { recordAudit } from "../audit/trail.js";
 import type { MemoryItem, PruneConfig } from "../types.js";
@@ -33,6 +33,7 @@ import {
 } from "./loop-activity.js";
 import { RESTORE_ACTOR, RESTORE_REASON_PREFIX } from "./restore.js";
 import { givenListMode, sessionListGroup, type SessionListGroup } from "../compiler/session-list.js";
+import { finishedWorkMemories } from "../models/finished-work.js";
 
 const DEFAULT_CONFIG: PruneConfig = {
   candidate_unconfirmed_days: 30,
@@ -72,6 +73,8 @@ export interface PruneResult {
   rejected_pruned: string[];
   transient_pruned: string[];
   unhealthy_demoted: string[];
+  /** Finished-work lines older than 30 days, rejected with reason finished_work_over. */
+  finished_work_rejected: string[];
   total: number;
 }
 
@@ -112,9 +115,25 @@ export function pruneMemories(
     rejected_pruned: [],
     transient_pruned: [],
     unhealthy_demoted: [],
+    finished_work_rejected: [],
     total: 0,
   };
   const nowIso = new Date(now).toISOString();
+  // Finished work lasts 30 days, then it is rejected. The display already
+  // leaves older lines out; this removes the rows.
+  const finishedCutoff = new Date(now - 30 * dayMs).toISOString();
+  for (const mem of finishedWorkMemories(db, { before: finishedCutoff, limit: 10_000 })) {
+    if (!cfg.dry_run) {
+      const before = getMemory(db, mem.id);
+      db.update(memories)
+        .set({ status: "rejected", confidence: 0, dedupe_key: null, updated_at: nowIso })
+        .where(eq(memories.id, mem.id))
+        .run();
+      recordAudit(db, mem.id, "rejected", "auto-pruner", "finished_work_over", before ? JSON.stringify(before) : null, null);
+      queueMemoryEmbeddingSync(db, mem.id);
+    }
+    result.finished_work_rejected.push(mem.id);
+  }
   const loopCovered = createLoopCoverageCache(db);
   let laterWords: Set<string> | undefined;
   const staysAsLaterWord = (mem: MemoryItem): boolean => {
@@ -351,7 +370,8 @@ export function pruneMemories(
     result.stale_archived.length +
     result.rejected_pruned.length +
     result.transient_pruned.length +
-    result.unhealthy_demoted.length;
+    result.unhealthy_demoted.length +
+    result.finished_work_rejected.length;
 
   return result;
 }
@@ -396,6 +416,7 @@ export function formatPruneReport(result: PruneResult, dryRun: boolean): string 
     `Rejected pruned:   ${result.rejected_pruned.length}`,
     `Transient pruned:  ${result.transient_pruned.length}`,
     `Unhealthy demoted: ${result.unhealthy_demoted.length}`,
+    `Finished work rejected: ${result.finished_work_rejected?.length ?? 0}`,
     `Total affected:    ${result.total}`,
   ];
 

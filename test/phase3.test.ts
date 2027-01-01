@@ -519,6 +519,7 @@ describe("pruning", () => {
       rejected_pruned: [],
       transient_pruned: [],
       unhealthy_demoted: [],
+      finished_work_rejected: [],
       total: 1,
     };
     const report = formatPruneReport(result, false);

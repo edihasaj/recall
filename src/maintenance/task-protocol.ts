@@ -90,6 +90,14 @@ const ExtractRulesFromPromptResult = z.object({
   dropped_reason: z.string().max(500).nullable().optional(),
 });
 
+const FinishedWorkResult = z.object({
+  lines: z.array(z.object({
+    text: z.string().min(1).max(400),
+    quote: z.string().min(1),
+    replaces: z.array(z.number().int()).optional().default([]),
+  })).max(2),
+});
+
 const RESULT_SCHEMAS: Record<MaintenanceTaskKind, z.ZodTypeAny> = {
   verify_capture: VerifyCaptureResult,
   refine_candidate: RefineCandidateResult,
@@ -99,6 +107,7 @@ const RESULT_SCHEMAS: Record<MaintenanceTaskKind, z.ZodTypeAny> = {
   synthesize_repo: SynthesizeRepoResult,
   extract_rules_from_prompt: ExtractRulesFromPromptResult,
   note_memory: NoteMemoryResult,
+  note_finished_work: FinishedWorkResult,
 };
 
 export type RefineCandidateResult = z.infer<typeof RefineCandidateResult>;
@@ -304,7 +313,8 @@ export function submitTask(
 
   const now = new Date().toISOString();
   // What the model set aside, and why, can repeat what the agent wrote before the message. That goes with the task.
-  const answer = "agent_said" in existing.payload ? {} : parsed.data as object;
+  // The finished-work answer and its quotes go with it too.
+  const answer = "agent_said" in existing.payload || existing.kind === "note_finished_work" ? {} : parsed.data as object;
   db.update(memoryMaintenanceTasks)
     .set({
       ...over("completed", now),

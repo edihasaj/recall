@@ -18,6 +18,7 @@ import {
 import type { EnqueueConfig, EnqueueCounts } from "./task-queue.js";
 import type { MaintenanceTaskKind } from "../types.js";
 import { produceMergeDuplicateTasks } from "./merge-producer.js";
+import { finishedWorkPrior, finishedWorkTarget, truncateFinishedWorkAnswer } from "./finished-work.js";
 export { produceMergeDuplicateTasks };
 
 // --- Producers ---
@@ -70,6 +71,27 @@ export function enqueueExtractRulesFromPrompt(
       ...(payload.typed ? { typed: true } : {}),
       ...(payload.queued_for ? { queued_for: payload.queued_for } : {}),
       ...(payload.only_secrets ? { only_secrets: true } : {}),
+    },
+  });
+}
+
+export function enqueueNoteFinishedWork(
+  db: RecallDb,
+  payload: { session_id: string; repo: string | null; agent: string | null; at: string; answer: string },
+): string | null {
+  const answer = truncateFinishedWorkAnswer(payload.answer);
+  return insertTaskIdempotent(db, {
+    kind: "note_finished_work",
+    target: finishedWorkTarget(payload.session_id, answer),
+    repo: payload.repo,
+    payload: {
+      session_id: payload.session_id,
+      repo: payload.repo,
+      agent: payload.agent,
+      at: payload.at,
+      answer,
+      prior: finishedWorkPrior(db, payload.session_id),
+      queued_for: "own",
     },
   });
 }

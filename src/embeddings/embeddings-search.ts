@@ -14,6 +14,7 @@ import { isRerankerEnabled, rerankCandidateMinSimilarity, rerankerTopK, rerankFt
 import { retrievalText } from "../models/retrieval-text.js";
 import { rowToMemory } from "../models/memory-row.js";
 import { deserializeEmbedding, projectEmbeddingToIndex, shouldEmbedMemory } from "./embeddings-store.js";
+import { isFinishedWorkCaptureContext } from "../models/finished-work.js";
 import { generateEmbedding } from "./embeddings-generate.js";
 
 const MIN_HYBRID_VECTOR_SIMILARITY = (() => {
@@ -313,6 +314,7 @@ export async function findSimilarRejectedExemplar(
     .where(eq(memories.status, "rejected"))
     .all()
     .filter((row) => row.source === "user_correction" || row.source === "user_reported_review")
+    .filter((row) => !isFinishedWorkCaptureContext(row.capture_context))
     .filter((row) => (isEligible ? isEligible(row.id) : true));
 
   if (rejectedRows.length === 0) return null;

@@ -180,6 +180,8 @@ export interface ClaudeCodeHookPayload {
   tool_response?: unknown;
   error?: unknown;
   transcript_path?: string | null;
+  last_assistant_message?: string;
+  stop_hook_active?: boolean;
 }
 
 export interface CodexNotifyPayload {

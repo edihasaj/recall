@@ -245,6 +245,12 @@ function buildManagedGroups(
   }
 
   if (installedEvents.size === 0 || installedEvents.has("session_ended")) {
+    // End of a turn: note what the agent finished, for the own model only.
+    groups.Stop = [
+      {
+        hooks: [commandHook(`${commandPrefix} hook answer --agent claude-code --claude-code-stdin`, "answer")],
+      },
+    ];
     groups.SessionEnd = [
       {
         matcher: SESSION_END_MATCHER,
