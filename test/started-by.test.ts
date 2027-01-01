@@ -1,0 +1,96 @@
+import { spawnSync } from "node:child_process";
+import { describe, expect, it } from "vitest";
+import { claudePromptWriter } from "../src/hooks/prompt-writer.js";
+import { isStartedByProgram, parsePs, readProcesses, type ProcessInfo } from "../src/hooks/started-by.js";
+
+const HOOK = 100;
+/** The processes from the hook upwards, as one command line each. One that ends with "@" has a terminal. */
+const chain = (...lines: string[]): ProcessInfo[] => lines.map((line, at) => ({
+  pid: HOOK + at, ppid: at === lines.length - 1 ? 1 : HOOK + at + 1, has_terminal: line.endsWith("@"), args: line.replace(/ ?@$/, "").split(" "),
+}));
+const isProgram = (...lines: string[]) => isStartedByProgram(chain("/bin/sh -c recall hook prompt", ...lines), HOOK);
+
+// As T3 Code and a person start it, and as an agent does in its shell.
+const IN_AN_APP = "/Users/u/.local/bin/claude --output-format stream-json --verbose --input-format stream-json --model m --resume s1";
+const ASKED_ONCE = "claude -p --model m Write the release notes of the shop.";
+
+describe("an agent above another one", () => {
+  it.each([
+    ["a shell", ["claude --model m", "/bin/zsh -c claude --model m", IN_AN_APP, "T3 Code"]],
+    ["several processes", [ASKED_ONCE, "python3 run.py", "/bin/bash run.sh", IN_AN_APP, "T3 Code"]],
+    ["a runner, from Codex", ["claude", "node /opt/routed/cli.js run", "zsh", "/opt/codex/codex-aarch64-apple-darwin app-server", "T3 Code"]],
+    ["a shell, from Codex by npm", ["claude", "zsh", "node /usr/lib/node_modules/@openai/codex/bin/codex.js", "zsh @"]],
+    ["a shell, from a version of its own", ["claude", "zsh", "/home/u/.local/share/claude/versions/2.1.299 --resume s1", "zsh @"]],
+    ["a shell, from the desktop app", ["claude", "zsh", "/Users/u/Library/Application Support/Claude/claude-code/2.1.299/4fa9/claude.app/Contents/MacOS/claude --verbose"]],
+  ])("has started it when %s stands between them", (_, lines) => {
+    expect(isProgram(...lines)).toBe(true);
+  });
+
+  it.each([
+    ["T3 Code", [IN_AN_APP, "node server.js", "/Applications/T3 Code.app/Contents/MacOS/T3 Code"]],
+    ["a terminal", ["claude @", "-zsh @", "login @"]],
+    ["a script of his own", ["claude @", "/bin/sh /Users/u/bin/claude-work @", "-zsh @"]],
+    ["a launcher", ["claude @", "node /usr/lib/node_modules/@anthropic-ai/claude-code/cli.js @", "zsh @"]],
+    ["the desktop app", ["/Users/u/Library/Application Support/Claude/claude-code/2.1.299/4fa9/claude.app/Contents/MacOS/claude --verbose", "/Applications/Claude.app/Contents/MacOS/Claude"]],
+  ])("is not there when a person begins it in %s", (_, lines) => {
+    expect(isProgram(...lines)).toBe(false);
+  });
+});
+
+describe("`claude -p` whose shell has ended", () => {
+  it("still tells by having no terminal", () => {
+    expect(isProgram(ASKED_ONCE)).toBe(true);
+    expect(isProgram("claude --model m --print Write the notes.")).toBe(true);
+  });
+
+  it.each([
+    ["in a terminal", `${ASKED_ONCE} @`],
+    ["for a program that sends one message after the other", "claude -p --input-format stream-json --verbose"],
+    ["only in the words of the message", "claude what does mkdir -p do"],
+    ["only in the words of a setting", "claude --append-system-prompt Never use mkdir -p here."],
+  ])("but not %s", (_, line) => {
+    expect(isProgram(line)).toBe(false);
+  });
+});
+
+it("what cannot be followed to an agent says nothing", () => {
+  expect(isStartedByProgram([], HOOK)).toBe(false);
+  expect(isStartedByProgram([{ pid: HOOK, ppid: 7, has_terminal: false, args: ["sh"] }], HOOK)).toBe(false);
+  const loop = [{ pid: HOOK, ppid: 101, has_terminal: false, args: ["sh"] }, { pid: 101, ppid: HOOK, has_terminal: false, args: ["sh"] }];
+  expect(isStartedByProgram(loop, HOOK)).toBe(false);
+});
+
+it("reads what `ps` prints on a Mac, where ?? is no terminal", () => {
+  const output = ["  100    99 ??       /bin/sh -c recall hook prompt", "   99     1 ??       claude -p Write it.", "98765 1 ttys003  -zsh", ""].join("\n");
+  expect(parsePs(output)).toEqual([
+    { pid: 100, ppid: 99, has_terminal: false, args: ["/bin/sh", "-c", "recall", "hook", "prompt"] },
+    { pid: 99, ppid: 1, has_terminal: false, args: ["claude", "-p", "Write", "it."] },
+    { pid: 98765, ppid: 1, has_terminal: true, args: ["-zsh"] },
+  ]);
+  expect(isStartedByProgram(parsePs(output), 100)).toBe(true);
+});
+
+it.skipIf(process.platform === "win32")("finds this process and a child of it among the real ones", () => {
+  const own = readProcesses()!.find(({ pid }) => pid === process.pid)!;
+  expect(own).toMatchObject({ ppid: process.ppid });
+  const script = `import(${JSON.stringify(new URL("../src/hooks/started-by.ts", import.meta.url).href)}).then(({ readProcesses }) => process.stdout.write(JSON.stringify(readProcesses().find(({ pid }) => pid === process.pid))))`;
+  const child = spawnSync(process.execPath, ["--import", "tsx", "-e", script, "a b"], { encoding: "utf-8" });
+  expect(JSON.parse(child.stdout)).toMatchObject({ ppid: process.pid, args: expect.arrayContaining(["--import", "tsx"]) });
+});
+
+describe("who writes in Claude Code", () => {
+  const writer = (start: string, ...lines: string[]) =>
+    claudePromptWriter({ CLAUDE_CODE_ENTRYPOINT: start }, () => [{ pid: process.ppid, ppid: HOOK, has_terminal: false, args: ["sh"] }, ...chain(...lines)]);
+
+  it("a program, when an agent started it and it only inherited the name of the app", () => {
+    expect(writer("t3-code", ASKED_ONCE, "zsh", IN_AN_APP)).toBe("program");
+    expect(writer("t3-code", IN_AN_APP, "node server.js")).toBe("person");
+  });
+
+  it("only the name tells when the processes cannot be read, and nothing else is looked at for the name of a program", () => {
+    expect(claudePromptWriter({ CLAUDE_CODE_ENTRYPOINT: "cli" }, () => null)).toBe("person");
+    for (const [start, who] of [["sdk-cli", "program"], ["sdk-ts", null]] as const) {
+      expect(claudePromptWriter({ CLAUDE_CODE_ENTRYPOINT: start }, () => { throw new Error("read"); })).toBe(who);
+    }
+  });
+});

@@ -1,4 +1,5 @@
 import { isAutomatedCodexSource, readCodexThread } from "../cli/codex-thread-origin.js";
+import { isStartedByProgram, readProcesses, type ProcessInfo } from "./started-by.js";
 
 /** Who writes the prompts of a session. Null when nobody knows. */
 export type PromptWriter = "person" | "program" | null;
@@ -8,11 +9,15 @@ const CLAUDE_OF_A_PERSON = new Set(["cli", "claude-vscode", "claude-jetbrains", 
 /** `claude -p`, its MCP server and its GitHub action. The SDKs ("sdk-ts", "sdk-py") stand behind scripts and behind apps. */
 const CLAUDE_OF_A_PROGRAM = new Set(["sdk-cli", "mcp", "claude-code-github-action"]);
 
-/** Nobody can come back to a session that is not saved, so no person types there. `claude -p` in an agent's shell inherits the name of the app. */
-export function claudePromptWriter(env: NodeJS.ProcessEnv): PromptWriter {
+/**
+ * Nobody can come back to a session that is not saved, so no person types there. A session that an agent starts in its
+ * shell inherits the name of the app, so for the name of a person the processes above it are looked at, too.
+ */
+export function claudePromptWriter(env: NodeJS.ProcessEnv, processes: () => readonly ProcessInfo[] | null = readProcesses): PromptWriter {
   const start = env.CLAUDE_CODE_ENTRYPOINT ?? "";
   if (env.CLAUDE_CODE_STARTER_SAVES_NOTHING === "1" || CLAUDE_OF_A_PROGRAM.has(start)) return "program";
-  return CLAUDE_OF_A_PERSON.has(start) ? "person" : null;
+  if (!CLAUDE_OF_A_PERSON.has(start)) return null;
+  return isStartedByProgram(processes() ?? [], process.ppid) ? "program" : "person";
 }
 
 /** The apps that show a Codex thread to a person. Any other program can call itself "vscode" too. */

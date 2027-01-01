@@ -68,15 +68,18 @@ function answerIn({ type, message, payload }: SessionRecord): string {
 
 const partsOf = (content: unknown): Part[] => (Array.isArray(content) ? content.filter(Boolean) : []);
 
-function endOf(path: string): string {
+const endOf = (path: string): string => lastBytesOf(path, MOST_BYTES).toString("utf-8");
+
+/** What an agent has written last into the file of its session. Nothing when it cannot be read. */
+export function lastBytesOf(path: string, most: number): Buffer {
   let file: number | undefined;
   try {
     file = openWithoutWaiting(path);
     const { size } = fstatSync(file);
-    const end = Buffer.alloc(Math.min(size, MOST_BYTES));
-    return end.toString("utf-8", 0, readSync(file, end, 0, end.length, size - end.length));
+    const end = Buffer.allocUnsafe(Math.min(size, most));
+    return end.subarray(0, readSync(file, end, 0, end.length, size - end.length));
   } catch {
-    return "";
+    return Buffer.alloc(0);
   } finally {
     if (file !== undefined) closeSync(file);
   }

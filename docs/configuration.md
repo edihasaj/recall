@@ -320,8 +320,10 @@ A model judges what lasts. The patterns of path B only decide who is asked:
    scaffolding, prompts of other programs, delegated results, Codex task-title,
    ambient-suggestion, ambient-safety judge, implementation-worker, and generated
    GitHub workorder prompts, and the notes T3 Code sends after a restart or a Stop.
-   When such a note or a context handoff stands in front of a message, the message
-   behind it is read.
+   When such a note, a context handoff or the text that begins a side chat stands in
+   front of a message, the message behind it is read. What T3 Code writes behind a
+   message is left out too: a thread that you attached, and sentences of the agent that
+   you marked. Your remark on a mark is yours, and your own model learns what you marked.
 2. Whose model it is decides which messages it reads:
 
    | Model | Reads |
@@ -343,6 +345,9 @@ A model judges what lasts. The patterns of path B only decide who is asked:
    typed answer to that question, in a session that you have begun or in which you typed last: an agent that hands work to
    another one can answer its cards. The hook for it comes with `recall setup`. A paid model does not get any of this text. Of 60 invented answers with something
    lasting, all came onto the list with it, and 34 without it.
+   Codex gives the answers on a card back as a message that holds the questions once more. Recall looks for the card in
+   the session file, reads only your answers, each with its question, and saves nothing of the message itself. Before,
+   the questions of the agent became your words: of 14 lines from four real cards none was right.
    The text waits in Recall's database together with your message, and leaves it when your model has answered or when
    Recall gives up on the message. A [daily backup](reliability.md#backup-guarantees) that is made in between holds it too, until a
    newer one takes its place.
