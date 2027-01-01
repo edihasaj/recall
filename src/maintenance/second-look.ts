@@ -4,6 +4,7 @@ import type { RecallDb } from "../db/client.js";
 import type { MaintenanceTask } from "../types.js";
 import { changeQuestion, linesAbout, readAboutLines, stemsOf, withAboutLines } from "./changed-line.js";
 import { buildPrompt, type Prompt } from "./dispatcher-prompts.js";
+import { onlyFinished } from "./finished-work.js";
 import { overWithTheWork } from "./still-holds.js";
 import type { ExtractedRule } from "./tasks.js";
 
@@ -45,6 +46,7 @@ export async function lookCloser(
   answer: unknown,
   ask: (question: Prompt, kind: string) => Promise<unknown>,
 ): Promise<unknown> {
+  if (task.kind === "note_finished_work") return onlyFinished(task, answer, ask);
   if (task.kind !== "extract_rules_from_prompt") return answer;
   const older = await linesAbout(db, task);
   const about = readAboutLines(task, older, older.length > 0 ? await ask(changeQuestion(task, older), "what_changed") : null);

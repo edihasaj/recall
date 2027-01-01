@@ -35,6 +35,8 @@ export interface OwnStub {
   aboutHisWords: StubRequest[];
   /** Whether each line that was found still holds when the work is done. */
   aboutLasting: StubRequest[];
+  /** Whether each note about finished work is finished by the text itself. */
+  aboutFinished: StubRequest[];
   /** What it answers to the question about secrets: always the same, or by the question. */
   named: unknown;
   /** What it answers to the question about changes. */
@@ -45,6 +47,8 @@ export interface OwnStub {
   said: unknown;
   /** What it answers to the question whether the lines still hold. */
   lasting: unknown;
+  /** What it answers to the question whether the notes are finished. */
+  finished: unknown;
   respond: (answer: (req: StubRequest) => StubAnswer) => void;
   close: () => Promise<void>;
 }
@@ -63,10 +67,11 @@ export async function startOwnStub(): Promise<OwnStub> {
   const aboutDecisions: StubRequest[] = [];
   const aboutHisWords: StubRequest[] = [];
   const aboutLasting: StubRequest[] = [];
+  const aboutFinished: StubRequest[] = [];
   const stub = {
-    requests, aboutSecrets, secondLooks, aboutChanges, aboutDecisions, aboutHisWords, aboutLasting,
+    requests, aboutSecrets, secondLooks, aboutChanges, aboutDecisions, aboutHisWords, aboutLasting, aboutFinished,
     named: { secrets: [] } as unknown, changed: { changed: [] } as unknown, decided: { decided: Array(9).fill(true) } as unknown, said: { notes: [] } as unknown,
-    lasting: { notes: [] } as unknown,
+    lasting: { notes: [] } as unknown, finished: { notes: [1, 2].map((note) => ({ note, verdict: "done" })) } as unknown,
   };
   const server: Server = createServer((req, res) => {
     let raw = "";
@@ -81,6 +86,7 @@ export async function startOwnStub(): Promise<OwnStub> {
         { words: "You check the notebook of a user", kept: aboutDecisions, says: () => stub.decided },
         { words: "Only what he himself has said goes into it.", kept: aboutHisWords, says: () => stub.said },
         { words: "You keep the page that an agent reads", kept: aboutLasting, says: () => stub.lasting },
+        { words: "Check each note against the whole text.", kept: aboutFinished, says: () => stub.finished },
         { words: "A first reader found nothing in this prompt.", kept: secondLooks },
       ];
       const other = others.find(({ words }) => raw.includes(words));

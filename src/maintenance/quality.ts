@@ -147,7 +147,7 @@ export function recordQualitySnapshot(
   const cmdRow = db.select({ n: sql<number>`count(*)` }).from(memories)
     .where(and(eq(memories.status, "active"), eq(memories.type, "command"))).get();
   const candRow = db.select({ n: sql<number>`count(*)` }).from(memories)
-    .where(and(eq(memories.status, "candidate"), eq(memories.source, "user_correction"))).get();
+    .where(and(eq(memories.status, "candidate"), eq(memories.source, "user_correction"), sql`json_extract(${memories.capture_context}, '$.finished_work') IS NULL`)).get();
 
   const row: QualitySnapshotRow = {
     id: randomUUID(),

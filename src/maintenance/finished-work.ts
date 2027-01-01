@@ -49,16 +49,60 @@ export function finishedWorkTarget(sessionId: string, answer: string): string {
   return createHash("sha256").update(`${sessionId}\n${answer}`).digest("hex").slice(0, 32);
 }
 
+// Agents write a lot that is not finished: what is only in the code, in review, started, found out or advised. Asked plainly
+// what is done, a small model took most of that as well. Measure again after a change, with real answers.
 const SYSTEM = [
-  "An agent has written this at the end of its turn. Note what is finished by it, so that another agent in a later session knows that it is done, and does not report it as missing, open or broken, and does not do it again.",
-  "At most two lines, none when nothing is finished.",
-  "One line is one English sentence that says what is done, for which product, repo, page or machine, the version, pull request or date when it is named, and the result in numbers when there is one.",
-  "Done means: released, deployed, merged, installed, fixed and checked, measured, sent, paid, booked, cancelled, deleted.",
-  "Not done: what is planned, proposed, started, running, waiting for somebody, only explained, or answered as a question.",
-  "When an important part of the same work is still open, the line says that too.",
-  "Names and numbers are copied exactly as written.",
-  "Return JSON only.",
-].join(" ");
+  "You keep a short page for agents: what is done. They read it at the beginning of later sessions, so that none of them reports it as missing, builds it a second time or looks for a fault that is repaired. An agent has written the text below at the end of its turn. Write down what it has brought to an end.",
+  "A line belongs there when something is different from now on and will still be so in a month: released, live, also on a test system, merged, installed, set up, running by itself every day, switched on or off, sent, paid, booked, cancelled, closed, or measured to the end with its result. 'Version 2.4.1 of the shop app is released; invoices can be split now.' 'PR 118 is merged: the importer no longer stops at 5,000 rows.' 'The reminder for the washing machine is live in Home Assistant; it has not been tried on a real wash yet.' 'The daily import of the prices runs by itself at 8:00.' It belongs there, too, when the user can still choose something about it, or when a try in real life or another part is still to come.",
+  "These do not belong there:",
+  "- what is not there yet: written or repaired in the code only, not merged, in review, being tested or built, started, nearly ready, planned, proposed, or waiting for somebody. Look through the whole text for that: one that calls a fault 'closed' or 'fixed' and says further down that it still has to be merged or put online has brought nothing to an end. An hour later such a line is wrong. When one part is finished and another one is not, write only the finished part.",
+  "- what was only found out, explained, compared, advised or answered, and what somebody else has to do.",
+  "- steps on the way and tidying up: tests passed, a review is done, notes are saved, test settings or folders are removed.",
+  "Write at most two lines, each one English sentence that is clear to somebody who has read nothing else: which product, page, machine or account, what is different now, and the version, pull request, date or number when the text names it. Put what belongs together into one line, but never say of one thing what the text says of another one. Copy names and numbers exactly. When nothing is different from now on, return {\"lines\": []}.",
+  "Respond with a single JSON object matching the required schema, no prose, no markdown fences.",
+].join("\n");
+
+// Of 90 real answers the first question brought a line for 30, and a few of these lines were still open or said of one
+// thing what the text says of another one. Asked about each line once more, with the words to copy first, the model left
+// 33 lines, and 32 of them were right.
+const CHECK = [
+  "An agent has written the text below at the end of its turn. Somebody took notes from it for a page with the title \"What is done\". Check each note against the whole text. Look first for what the text says about this very thing, and copy it. Look then whether it says further down that it still has to be merged, released, installed or put online. Then give a verdict:",
+  "'done': it is merged, released, live, installed, switched, sent or measured to the end, and what the note says stands in the text about the same thing. It is also 'done' when only a try in real life is still to come, and when the note is shorter than the text.",
+  "'open': it still waits, runs, is built, tested or reviewed, is repaired in the code only, or will only happen when something else has happened.",
+  "'other': the note says something else than the text. For example it says of one product, file or person what the text says of another one, or it has a number or a reason that the text does not have.",
+  "Respond with a single JSON object matching the required schema, no prose, no markdown fences.",
+].join("\n");
+
+/** At most this many lines from one answer. */
+const MOST_LINES = 2;
+
+/**
+ * Those of the noted lines that the answer itself calls finished. Without a usable verdict a line is left out: one that
+ * is wrong keeps the next agent from work that is still open, and one that is missing only costs it a look.
+ */
+export async function onlyFinished(
+  task: MaintenanceTask,
+  found: unknown,
+  ask: (question: Prompt, kind: string) => Promise<unknown>,
+): Promise<unknown> {
+  const { answer = "" } = task.payload as FinishedWorkPayload;
+  const noted = Object(found).lines;
+  if (!Array.isArray(noted)) return found;
+  const lines = keptFinishedWorkLines({ lines: noted }, answer);
+  if (lines.length === 0) return { lines };
+  const user = [
+    "WHAT THE AGENT WROTE:",
+    JSON.stringify(answer),
+    "",
+    "THE NOTES:",
+    ...lines.map(({ text }, at) => `${at + 1}. ${text}`),
+    "",
+    'Return JSON with one entry for each note: {"notes": [{"note": number, "says": string, "verdict": "done"|"open"|"other"}]}. "says" is what the text says about this very thing, copied word for word.',
+  ].join("\n");
+  const { notes } = Object(await ask({ system: CHECK, user, max_output_tokens: 900 }, "is_finished")) as { notes?: Array<{ note?: unknown; verdict?: unknown } | null> };
+  const done = (Array.isArray(notes) ? notes : []).filter((one) => one?.verdict === "done").map((one) => Number(one!.note));
+  return { lines: lines.filter((_, at) => done.includes(at + 1)) };
+}
 
 export function buildFinishedWorkPrompt(task: MaintenanceTask): Prompt {
   const payload = task.payload as FinishedWorkPayload;
@@ -93,7 +137,7 @@ function digitTokensStandInLine(line: string, answer: string): boolean {
 
 export function keptFinishedWorkLines(result: FinishedWorkResult | null | undefined, answer: string): FinishedWorkLine[] {
   if (!result || !Array.isArray(result.lines)) return [];
-  return result.lines.slice(0, 2).flatMap((line) => {
+  return result.lines.slice(0, MOST_LINES).flatMap((line) => {
     if (!line || typeof line.text !== "string" || typeof line.quote !== "string") return [];
     if (line.text.length > 300 || line.text.length === 0) return [];
     if (withoutSecret(line.text) === null) return [];

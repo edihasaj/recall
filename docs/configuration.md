@@ -214,14 +214,25 @@ to clear the saved setting.
 
 ### Finished work
 
-At the end of a turn, Recall may ask your own model what the agent says it
-finished. The hook hands the answer to the background service, which keeps
-at most two short lines, for 30 days. After 30 days the pruner rejects them.
-The lines stand behind the list of your words at the start of a session, and
-are marked as agent reports, not as your words. They travel to your other
-computers with Recall Cloud like every memory. Only your own model reads the
-answer. Set `RECALL_FINISHED_WORK=off` to keep none of it. The answer leaves
-the database when the job is done or given up.
+The next agent does not know what the one before it has finished, and reports it as missing or
+builds it once more. So with a model of your own, Recall keeps that as well. At the end of a turn
+the hook hands the last text of the agent to the background service, in Claude Code and in Codex,
+and only in a session in which you typed something yourself. Your model writes down what is
+different from now on, in at most two lines: what was released, merged, switched on, sent, paid
+or measured to the end. Then it checks each line against the text once more. What is only in the
+code, in review, started, planned or advised is left out.
+
+Later sessions see these lines behind the list of your words. A heading of their own says that
+agents reported them, and that they are to look there before they call something missing or
+broken: the last 8 of the project, or the last 12 of all projects outside of one, each with its
+time. After 30 days they are dropped. When a later text of the same session says more about the
+same thing, the new line takes the place of the old one.
+
+These lines are never your words: they set no rule, are never confirmed by themselves and wait for
+no answer of yours. They travel to your other computers with Recall Cloud like every memory. Only
+your own model reads the text of the agent, and it leaves the database when the job is done or
+given up. Set `RECALL_FINISHED_WORK=off` to keep none of it. When you choose the kinds of work for
+your model with `RECALL_DISPATCHER_KINDS`, name `note_finished_work` there, too.
 
 ## Delivery and pending preferences
 

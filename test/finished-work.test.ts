@@ -186,6 +186,33 @@ describe("finished work", () => {
     expect(db.select().from(memoryMaintenanceTasks).all().some((row) => JSON.stringify(row.payload).includes(ANSWER))).toBe(false);
   });
 
+  const two = { lines: [
+    { text: "Recall 1.4.0 was deployed to the MacBook.", quote: "I deployed Recall 1.4.0 to the MacBook", replaces: [] },
+    { text: "All 12 checks passed.", quote: "All 12 checks passed.", replaces: [] },
+  ] };
+  async function notes(verdicts: unknown): Promise<string[]> {
+    server = await startOwnStub();
+    useOwnEnv(server.url);
+    server.finished = verdicts;
+    server.respond(() => ({ status: 200, json: { choices: [{ message: { content: JSON.stringify(two) } }] } }));
+    typed("s1");
+    noteFinishedWorkFromAnswer(db, { session_id: "s1", agent: "claude-code", repo: "acme/cafe", last_assistant_message: ANSWER });
+    await dispatchPendingTasks(db, { provider: "own", maxTasks: 5 });
+    expect(listTasks(db, { kinds: ["note_finished_work"] })[0]!.status).toBe("completed");
+    return queryMemories(db, { repo: "acme/cafe" }).map(({ text }) => text);
+  }
+
+  it.each(["open", "other"])("keeps the note that the answer calls finished, and not the one that is '%s'", async (verdict) => {
+    expect(await notes({ notes: [{ note: 1, says: "I deployed Recall", verdict: "done" }, { note: 2, says: "All 12", verdict }] })).toEqual([two.lines[0]!.text]);
+    const asked = JSON.stringify(server!.aboutFinished[0]!.body);
+    for (const shown of [ANSWER, `1. ${two.lines[0]!.text}`, `2. ${two.lines[1]!.text}`]) expect(asked).toContain(shown);
+  });
+
+  it.each([["nothing", {}], ["no list", { notes: "done" }], ["notes that are none", { notes: [null, 3, { note: 9, verdict: "done" }] }], ["an answer that was cut off", "We have to look at"]])(
+    "keeps no note when the model says %s about it", async (_, verdicts) => {
+      expect(await notes(verdicts)).toEqual([]);
+    });
+
   it("hands the answer to the service over POST /hook/answer, and 400s without a session", async () => {
     server = await startOwnStub();
     useOwnEnv(server.url);
