@@ -5,8 +5,8 @@ import { signalOutcomeFallback } from "../mcp/fallback.js";
 import {
   listPendingMemoryInjections,
   toolCallTouchesMemory,
-  pathMatchesMemory,
 } from "../models/memory-injections.js";
+import { pathMatchesMemory } from "../models/path-scope.js";
 import { textMatches } from "../text/match.js";
 import { loadRecentToolCalls } from "./hook-shared.js";
 

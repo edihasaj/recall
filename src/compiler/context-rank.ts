@@ -1,26 +1,5 @@
 import type { MemoryItem } from "../types.js";
-
-// --- Path matching ---
-
-export function pathMatches(mem: MemoryItem, targetPath: string): boolean {
-  // Repo, team, and global memories always match
-  if (mem.scope === "repo" || mem.scope === "team" || mem.scope === "global") return true;
-  if (!mem.path_scope) return true;
-
-  // Simple glob-like matching
-  const pattern = mem.path_scope;
-  if (pattern.endsWith("**")) {
-    const prefix = pattern.slice(0, -2);
-    return targetPath.startsWith(prefix);
-  }
-  if (pattern.includes("*")) {
-    const regex = new RegExp(
-      "^" + pattern.replace(/\*/g, "[^/]*").replace(/\*\*/g, ".*") + "$",
-    );
-    return regex.test(targetPath);
-  }
-  return targetPath.startsWith(pattern);
-}
+import { pathMatchesMemory } from "../models/path-scope.js";
 
 export function scopeScore(mem: MemoryItem, targetPath?: string): number {
   if (!targetPath) {
@@ -31,7 +10,7 @@ export function scopeScore(mem: MemoryItem, targetPath?: string): number {
   if (mem.scope === "global") return 0.8;
   if (mem.scope === "path" && mem.path_scope) return 1;
   if (mem.scope === "repo" || mem.scope === "team") return 0.75;
-  return pathMatches(mem, targetPath) ? 0.6 : 0;
+  return pathMatchesMemory(mem, targetPath) ? 0.6 : 0;
 }
 
 export function freshnessScore(mem: MemoryItem): number {

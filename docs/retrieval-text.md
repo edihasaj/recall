@@ -2,10 +2,22 @@
 summary: How applicability notes and cloud diagnostic annotations affect memory retrieval.
 read_when:
   - Changing memory notes, keyword indexing, embeddings, or relevance scoring
+  - Changing path-scoped memory retrieval
   - Debugging retrieval after restoring a cloud-rejected memory
 ---
 
 # Memory retrieval text
+
+## Path-scoped memories
+
+When a query supplies a path, a literal scope such as `src/app` matches that
+path and its descendants. A query for `src/application/index.ts` skips that scope.
+`*` matches within one path segment, so `src/app/*.ts` matches
+`src/app/index.ts`. A whole `**` segment matches zero or more segments.
+`src/app/**` includes `src/app` itself, and `src/**/index.ts` includes both
+`src/index.ts` and `src/app/index.ts`.
+
+## Retrieval text
 
 Keyword indexing, document embeddings, and relevance scoring share the same
 retrieval text: the memory text followed by ` Affects: ` and its applicability
