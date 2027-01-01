@@ -233,12 +233,13 @@ function normalizeToken(token: string): string {
   if (/^es\d+$/.test(token)) return "es";
   if (token === "ran" || token === "running" || token === "runs") return "run";
   if (token === "using" || token === "used" || token === "uses") return "use";
+  if (token === "status" || token === "statuses") return "status";
   if (token.endsWith("ies") && token.length > 4) return `${token.slice(0, -3)}y`;
   if (/(?:ches|shes|sses|xes|zes)$/.test(token) && token.length > 4) {
     return token.slice(0, -2);
   }
   if (token.endsWith("ing") && token.length > 5) return token.slice(0, -3);
   if (token.endsWith("ed") && token.length > 4) return token.slice(0, -2);
-  if (token.endsWith("s") && token.length > 3) return token.slice(0, -1);
+  if (token.endsWith("s") && !token.endsWith("ss") && token.length > 3) return token.slice(0, -1);
   return token;
 }

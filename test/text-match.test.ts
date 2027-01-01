@@ -62,6 +62,18 @@ describe("text match normalization", () => {
     ).score).toBeGreaterThanOrEqual(0.45);
   });
 
+  it.each([
+    ["pass", "passes"],
+    ["class", "classes"],
+    ["status", "statuses"],
+    ["house", "houses"],
+  ])("normalizes %s and %s to the same intact singular", (singular, plural) => {
+    expect(matchTokens(singular)).toEqual([singular]);
+    expect(matchTokens(plural)).toEqual([singular]);
+    expect(retrievalMatchScore(singular, plural).score).toBe(1);
+    expect(retrievalMatchScore(plural, singular).score).toBe(1);
+  });
+
   it("splits camelCase identifiers for natural-language queries", () => {
     expect(textMatchScore(
       "kubernetes privileged security context",

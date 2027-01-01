@@ -23,10 +23,12 @@ applies only when the prompt itself has one content word, so a chat prompt that
 filler removal shrinks to one word ("ok thanks", "ok let's do that and verify")
 does not match every memory containing that word. The strong-match check that
 lets a lexical hit past the vector floor scores the full retrieval text, note
-included. The floor
-values are unchanged, and `textMatchScore` itself — used by correction
-matching, dedupe and contradiction logic, where negation words must count —
-is untouched.
+included. Correction matching, dedupe, and contradiction logic use
+`textMatchScore`, which counts negation words.
+
+Memory searches match `pass` and `passes`, `class` and `classes`, and `status`
+and `statuses` in either direction. Keyword search expands the status pair at
+query time, so existing memories are searchable without rebuilding the index.
 
 Cloud sync can attach a diagnostic segment to a rejected memory's note:
 
