@@ -53,7 +53,7 @@ export interface OwnStub {
   lasting: unknown;
   /** What it answers to the question whether the notes are finished. */
   finished: unknown;
-  /** What it answers when it proofreads the lines. A number is the status with which it refuses. */
+  /** What it answers when it proofreads the lines: always the same, or one after the other. A number is the status with which it refuses. */
   corrected: unknown;
   /** What it answers to the question about his taste: always the same, or one after the other. */
   taste: unknown;
@@ -100,7 +100,7 @@ export async function startOwnStub(): Promise<OwnStub> {
         { words: "Only what he himself has said goes into it.", kept: aboutHisWords, says: () => stub.said },
         { words: "You keep the page that an agent reads", kept: aboutLasting, says: () => stub.lasting },
         { words: "Check each note against the whole text.", kept: aboutFinished, says: () => stub.finished },
-        { words: "You proofread the notes of an agent", kept: proofread, says: () => stub.corrected },
+        { words: "You proofread the notes of an agent", kept: proofread, says: () => (Array.isArray(stub.corrected) ? stub.corrected[proofread.length - 1] : stub.corrected) },
         { words: "You know the taste of a user.", kept: aboutTaste, says: () => (Array.isArray(stub.taste) ? stub.taste[aboutTaste.length - 1] : stub.taste) },
         { words: "A first reader found nothing in this prompt.", kept: secondLooks },
       ];

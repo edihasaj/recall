@@ -45,6 +45,13 @@ describe("a line that does not say what he said", () => {
     expect(await saves([ORDER, NARROW])).toEqual([NARROW, HIS].sort());
   });
 
+  it("is compared once more when the model has written it, because nobody has done that yet", async () => {
+    const [again, right] = ["The user is one of two children.", "The user has two children."];
+    stub.corrected = [{ notes: [note(1, "who", again)] }, { notes: [note(1, "who", right)] }];
+    expect(await saves(["Have two children."])).toEqual([right]);
+    expect(stub.proofread.map(({ body }) => JSON.stringify(body).includes(again))).toEqual([false, true]);
+  });
+
   it("holds for more than one file when he said so, and else only there", async () => {
     stub.corrected = { notes: [note(1, "narrow", WIDE), note(2, "who", HIS)] };
     await saves([NARROW, ORDER], {}, { scope: "path", path_scope: "src/offers.ts" });
@@ -94,7 +101,7 @@ describe("a line that does not say what he said", () => {
     expect(stub.proofread).toHaveLength(0);
   });
 
-  it.each([["the one beside it is put right", [ORDER], [HIS], 1], ["alone it is not looked at", [], [], 0]])(
+  it.each([["the one beside it is put right", [ORDER], [HIS], 2], ["alone it is not looked at", [], [], 0]])(
     "stays when it changes an older one, because that holds what he said before, and %s", async (_, lines, right, times) => {
       createMemory(db, {
         type: "decision", text: "Arben decides on discounts, and he asks Nora first.", scope: "repo", repo, source: "user_correction", confidence: 0.5,

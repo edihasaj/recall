@@ -42,8 +42,15 @@ export async function proofread(
   ask: (question: Prompt, kind: string) => Promise<unknown>,
 ): Promise<ExtractedRule[]> {
   const message = String(task.payload.raw_prompt);
+  if (lines.every((line) => isNewVersion(about, line)) || hasFewWords(message) || message.length > LONGEST) return [...lines];
+  const read = await compare(task, lines, about, ask);
+  // What it has written itself nobody has compared yet.
+  return read.some((line) => !lines.includes(line)) ? compare(task, read, about, ask) : read;
+}
+
+async function compare(...[task, lines, about, ask]: Parameters<typeof proofread>): Promise<ExtractedRule[]> {
+  const message = String(task.payload.raw_prompt);
   const isChanged = (line: ExtractedRule): boolean => isNewVersion(about, line);
-  if (lines.every(isChanged) || hasFewWords(message) || message.length > LONGEST) return [...lines];
   const { notes, left_out } = Object(await ask(asked(task, lines), "proofread")) as { notes?: unknown; left_out?: unknown };
   const right = lines.map((line, at) => {
     const found = listed(notes).find((one) => Number(one?.note) === at + 1);

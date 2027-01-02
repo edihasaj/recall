@@ -27,7 +27,7 @@ describe("own model call limit and lease", () => {
   it("derives the dispatcher lease from the call limits: eleven calls, or eight and a thought, plus a margin", () => {
     expect(OWN_CALL_TIMEOUT_MS).toBe(120_000);
     expect(OWN_LEASE_SECONDS).toBeGreaterThanOrEqual((11 * OWN_CALL_TIMEOUT_MS) / 1000 + 60);
-    expect(OWN_LEASE_SECONDS).toBeGreaterThanOrEqual((8 * OWN_CALL_TIMEOUT_MS + OWN_THOUGHT_TIMEOUT_MS) / 1000 + 60);
+    expect(OWN_LEASE_SECONDS).toBeGreaterThanOrEqual((9 * OWN_CALL_TIMEOUT_MS + 2 * OWN_THOUGHT_TIMEOUT_MS) / 1000 + 60);
   });
 
   it("gives up a thought before Node gives up the request", () => {
