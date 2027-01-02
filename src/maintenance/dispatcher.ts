@@ -88,6 +88,11 @@ export function parseDispatcherKinds(raw?: string): MaintenanceTaskKind[] | unde
   return kinds;
 }
 
+/** Whether the background service does this kind of work: with `RECALL_DISPATCHER_KINDS` it does only what is named there. */
+export function dispatcherDoes(kind: MaintenanceTaskKind): boolean {
+  return parseDispatcherKinds(process.env.RECALL_DISPATCHER_KINDS)?.includes(kind) ?? true;
+}
+
 export async function dispatchPendingTasks(
   db: RecallDb,
   options: DispatchOptions = {},

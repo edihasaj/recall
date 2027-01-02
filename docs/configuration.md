@@ -243,7 +243,8 @@ shows them to no model, and deletes them after 45 days. A line that you throw ou
 goes on the others, too.
 
 Set `RECALL_FINISHED_WORK=off` to keep none of it. When you choose the kinds of work for your model
-with `RECALL_DISPATCHER_KINDS`, name `note_finished_work` there, too.
+with `RECALL_DISPATCHER_KINDS`, name `note_finished_work` there, too. Without it, Recall keeps no
+finished work and does not store the text of the agent.
 
 ## Delivery and pending preferences
 

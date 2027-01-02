@@ -1,5 +1,6 @@
 import type { RecallDb } from "../db/client.js";
 import { hasProviderConfigured } from "../credentials/keychain.js";
+import { dispatcherDoes } from "../maintenance/dispatcher.js";
 import { enqueueNoteFinishedWork } from "../maintenance/task-producers.js";
 import { withoutNamed } from "../security/named-secrets.js";
 import { redactSensitiveText } from "../security/redaction.js";
@@ -36,7 +37,8 @@ export function noteFinishedWorkFromAnswer(db: RecallDb, input: AnswerHookInput)
   try {
     if (process.env.RECALL_FINISHED_WORK === "off") return;
     if (process.env.RECALL_LLM_CAPTURE_DISABLED === "true") return;
-    if (!hasProviderConfigured("own")) return;
+    // Nobody else may read the answer, so without a worker it would only lie there.
+    if (!hasProviderConfigured("own") || !dispatcherDoes("note_finished_work")) return;
     if (!personTyped(db, input.session_id)) return;
     const answer = typeof input.last_assistant_message === "string" && input.last_assistant_message.trim()
       ? input.last_assistant_message

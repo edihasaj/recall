@@ -141,6 +141,19 @@ describe("finished work", () => {
     expect(peekTasks(db, { kinds: ["note_finished_work"] })).toHaveLength(1);
   });
 
+  it("stores no answer on a computer whose background service leaves this work out", async () => {
+    server = await startOwnStub();
+    useOwnEnv(server.url);
+    typed("s1");
+    const end = () => noteFinishedWorkFromAnswer(db, { session_id: "s1", agent: "claude-code", last_assistant_message: ANSWER });
+    vi.stubEnv("RECALL_DISPATCHER_KINDS", "extract_rules_from_prompt");
+    end();
+    expect(peekTasks(db, { kinds: ["note_finished_work"] })).toHaveLength(0);
+    vi.stubEnv("RECALL_DISPATCHER_KINDS", "extract_rules_from_prompt,note_finished_work");
+    end();
+    expect(peekTasks(db, { kinds: ["note_finished_work"] })).toHaveLength(1);
+  });
+
   it("gives the block as its own part, and as part one when the list is empty", async () => {
     createMemory(db, {
       type: "rule", text: "Always use pnpm.", scope: "repo", repo: "acme/cafe", source: "user_correction",
