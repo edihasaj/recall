@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearKeychainReadCache } from "../src/credentials/keychain.js";
+import { buildSessionList } from "../src/compiler/session-list.js";
 import { closeDb, type RecallDb } from "../src/db/client.js";
 import { dispatchPendingTasks } from "../src/maintenance/dispatcher.js";
 import { enqueueExtractRulesFromPrompt, listTasks } from "../src/maintenance/tasks.js";
@@ -72,11 +73,17 @@ describe("what he says about the form of an answer, a text or a page", () => {
     expect((await saves(["Cut the last paragraph."], {}, "ephemeral")).map(({ text }) => text)).toEqual([LINE]);
   });
 
-  it.each([["there is nothing that he could mean", { agent_said: undefined }], ["an agent wrote it", { reported_by_agent: true }], ["he picked it on a card", { picked: true }], ["he says only a few words", { raw_prompt: "two lines enough" }], ["it would hold in all his projects", { repo: null }]])(
+  it.each([["there is nothing that he could mean", { agent_said: undefined }], ["an agent wrote it", { reported_by_agent: true }], ["he picked it on a card", { picked: true }], ["he says only a few words", { raw_prompt: "two lines enough" }]])(
     "is not looked for when %s", async (_, over) => {
       expect(await saves([], over)).toEqual([]);
       expect(stub.aboutTaste).toHaveLength(0);
     });
+
+  it("holds only outside of projects when he says it there", async () => {
+    await saves([], { repo: null });
+    const list = (project: string | null): string => JSON.stringify(buildSessionList(db, { repo: project }).parts);
+    expect([list(null), list(repo)].map((text) => text.includes(LINE))).toEqual([true, false]);
+  });
 
   it("is not looked for when the first answer is not usable, because the message is read again", async () => {
     stub.respond(() => ({ status: 200, json: { choices: [{ message: { content: "{}" } }] } }));

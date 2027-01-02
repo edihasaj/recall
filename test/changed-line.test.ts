@@ -74,12 +74,11 @@ describe("a message that changes something in passing", () => {
     expect(queryMemories(db, { scope: "global" }).map(({ text }) => text)).not.toContain(NOW);
   });
 
-  it("leaves it open for which project that holds when nobody knows it of the older line either", async () => {
-    const unplaced = { scope_unresolved: true, scope_reason: "tool name" };
-    line(GYM, 9, { scope: "global", repo: null, capture_context: unplaced });
+  it.each([{ scope_reason: "tool name" }, {}])("leaves it open for which project that holds when nobody knows it of the older line either: %j", async (why) => {
+    line(GYM, 9, { scope: "global", repo: null, capture_context: { scope_unresolved: true, ...why } });
     changes(1, "gym: friday now", NOW);
     await type("the gym: friday now", { repo: null });
-    expect(queryMemories(db, {}).find(({ text }) => text === NOW)).toMatchObject({ repo: null, capture_context: unplaced });
+    expect(queryMemories(db, {}).find(({ text }) => text === NOW)).toMatchObject({ repo: null, capture_context: { scope_unresolved: true, ...why } });
     expect(buildSessionList(db, { repo: null }).parts[0]!.text).toContain(NOW);
     expect(buildSessionList(db, { repo }).parts).toEqual([]);
   });

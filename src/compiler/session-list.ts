@@ -209,9 +209,10 @@ export function endedOnList(db: RecallDb, repo: string | null, lines: readonly M
 function memoriesHere(db: RecallDb, req: ListRequest): ListedMemory[] {
   const here = namesHere(db, req.repo);
   const onList = memoriesOnList(db, req);
-  // What he also said in a project, or for all of them, has its place.
-  const placed = new Set(onList.filter((memory) => !isUnplaced(memory)).map(canonicalInjectionText));
-  const found = onList.filter((memory) => !isUnplaced(memory) || !placed.has(canonicalInjectionText(memory)))
+  // What he also said in a project, or for all of them, has its place. With his yes it holds everywhere.
+  const isOpen = (memory: MemoryItem): boolean => isUnplaced(memory) && groupOf(memory) === "waiting";
+  const placed = new Set(onList.filter((memory) => !isOpen(memory)).map(canonicalInjectionText));
+  const found = onList.filter((memory) => !isOpen(memory) || !placed.has(canonicalInjectionText(memory)))
     .map((memory) => toListedMemory(memory, groupOf(memory)!, otherProject(memory, here)));
   // The same words for the same place stand there once: as confirmed when one of them is, with the last time of all. Where
   // they hold here already, the same words for another project say nothing more, and change nothing.

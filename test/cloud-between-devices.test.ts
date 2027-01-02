@@ -65,6 +65,12 @@ describe("what the user says on one computer", () => {
     expect(queryMemories(studio, {})).toHaveLength(before);
   });
 
+  it("stands on no project's list of the other one either when nobody knows its project", () => {
+    says(mac, TEXT, { scope: "global", repo: null, capture_context: { scope_unresolved: true, scope_reason: "taste" } });
+    gets(studio, sent(mac));
+    for (const db of [mac, studio]) expect([list(db), buildSessionList(db, { repo: null }).parts.length]).toEqual(["", 1]);
+  });
+
   it("stays when a line with the same words was rejected in the cloud before, on both", () => {
     says(mac);
     const [record] = sent(mac);

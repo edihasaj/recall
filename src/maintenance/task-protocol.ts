@@ -68,11 +68,13 @@ const SynthesizeRepoResult = z.object({
 // less certain, more risky or not saved at all, and the others stay.
 const upTo = (most: number) => z.string().transform((text) => text.slice(0, most)).nullable().optional().catch(null);
 const durabilityOf = (value: unknown): unknown =>
-  (value == null ? undefined : /^d\w*able$/i.test(String(value)) ? "durable" : value === "ephemeral" ? value : "ambiguous");
+  (value === undefined || value === "ephemeral" ? value : /^du\w*able$/i.test(String(value)) ? "durable" : "ambiguous");
+/** "this_session", "seession", "current_task": all that is over soon is not saved. What else it makes up holds here. */
+const scopeOf = (value: unknown): unknown => (/se+s|task|turn|chat|conver|temp|now|once|today/i.test(String(value)) ? "session" : value);
 const ExtractedRule = z.object({
   text: z.string().min(1).max(2000),
   type: z.enum(["rule", "decision", "review_pattern", "command", "gotcha"]).catch("rule"),
-  scope: z.preprocess((value) => (/ses/i.test(String(value)) ? "session" : value), MemoryScope.catch("repo")),
+  scope: z.preprocess(scopeOf, MemoryScope.catch("repo")),
   path_scope: z.string().max(512).nullable().optional(),
   confidence: z.number().min(0).max(1).catch(0.5),
   // Optional for compatibility with already-queued tasks and older model
@@ -86,7 +88,7 @@ const ExtractedRule = z.object({
   affects: upTo(600),
   // The project of the older line that it changes, when there is one.
   repo: z.string().nullable().optional().catch(null),
-  // Why nobody knows the project of the older line that it changes.
+  // Why nobody knows whether it holds in a project, when he said it outside of any.
   scope_unresolved: z.string().optional().catch(undefined),
 });
 

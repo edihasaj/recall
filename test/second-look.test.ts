@@ -63,7 +63,7 @@ describe("the second look", () => {
     expect([stub.secondLooks.length, listTasks(db, { status: "pending" }).length]).toEqual([0, 0]);
   });
 
-  it.each([{ durability: "ephemral" }, { durability: "dont_know" }, { scope: "this_session" }])("saves nothing that was perhaps meant for now: %j", async (field) => {
+  it.each([{ durability: "ephemral" }, { durability: "disposable" }, { durability: null }, { scope: "seession" }, { scope: "current_task" }, { scope: "temporary" }])("saves nothing that was perhaps meant for now: %j", async (field) => {
     expect(await read({ rules: [{ ...found("Drita owns the support queue."), ...field }] }, { rules: [] })).toEqual([]);
     expect(listTasks(db, { status: "pending" })).toHaveLength(0);
   });

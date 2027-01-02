@@ -23,14 +23,14 @@ const SYSTEM = [
 /**
  * What he likes, behind a message that changes what he got. Only what an agent wrote or made before it can be that. Most
  * messages are something else, and that the model sees at once. What looks like taste it thinks about once more. "non
- * formatted" can be a wish or a complaint, so a few words are not enough. And without a project the line would hold in
- * all of them: "just text, no decoration" was about one draft, and his agents shall go on drawing tables.
+ * formatted" can be a wish or a complaint, so a few words are not enough. What he says outside of any project holds in
+ * such sessions, and in none of his projects before he says yes.
  */
 export async function tasteBehind(
   { payload: { raw_prompt: message, agent_said, picked, repo } }: MaintenanceTask,
   ask: (question: Prompt, kind: string) => Promise<unknown>,
 ): Promise<ExtractedRule[]> {
-  if (typeof agent_said !== "string" || picked === true || !repo || hasFewWords(String(message))) return [];
+  if (typeof agent_said !== "string" || picked === true || hasFewWords(String(message))) return [];
   const user = [
     "WHAT THE AGENT WROTE BEFORE HIS MESSAGE:",
     JSON.stringify(agent_said),
@@ -42,7 +42,7 @@ export async function tasteBehind(
   ].join("\n");
   const looksLikeIt = lineOf(message, await ask({ system: SYSTEM, user, max_output_tokens: 400 }, "taste"));
   const line = looksLikeIt && lineOf(message, await ask({ system: SYSTEM, user, think: true }, "taste"));
-  return line ? [line] : [];
+  return line ? [repo ? line : { ...line, scope_unresolved: "taste" }] : [];
 }
 
 function lineOf(message: unknown, answer: unknown): ExtractedRule | null {

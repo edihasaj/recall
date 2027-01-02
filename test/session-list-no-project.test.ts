@@ -5,9 +5,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { handlePromptHook, handleSessionListHook, handleSessionStartHook } from "../src/cli/hook.js";
 import { closeDb, initStandaloneDb } from "../src/db/client.js";
-import { createMemory, type CreateMemoryInput } from "../src/models/memory.js";
+import { confirmMemory, createMemory, queryMemories, type CreateMemoryInput } from "../src/models/memory.js";
 import { renderSaidAt } from "../src/compiler/context-render.js";
-import { SESSION_LIST_CONFIRMED_HEADING, SESSION_LIST_REMINDER, SESSION_LIST_WAITING_HEADING } from "../src/compiler/session-list.js";
+import { buildSessionList, SESSION_LIST_CONFIRMED_HEADING, SESSION_LIST_REMINDER, SESSION_LIST_WAITING_HEADING } from "../src/compiler/session-list.js";
 
 // A chat does not have to be about a project. What the user told agents about working with them holds there as well.
 
@@ -54,6 +54,13 @@ describe("a session outside of any project", () => {
     tell("Use tabs.", { capture_context: { scope_unresolved: true, scope_reason: "tool name" } });
     tell("Use tabs.", { scope: "repo", repo: "acme/shop" });
     expect((await start())!.split("\n").filter((line) => line.includes("Use tabs."))).toEqual([`${SAID_AT} (in the project acme/shop) Use tabs.`]);
+  });
+
+  it("gets what he confirmed for all of them as confirmed, like each project, also when one has the same words", () => {
+    tell("Use tabs.", { capture_context: { scope_unresolved: true } });
+    confirmMemory(db, queryMemories(db, {})[0]!.id);
+    tell("Use tabs.", { scope: "repo", repo: "acme/shop" });
+    for (const repo of [null, "acme/shop"]) expect(buildSessionList(db, { repo }).parts[0]!.text).toContain(SESSION_LIST_CONFIRMED_HEADING);
   });
 
   it("gets the line of a project, and the reminder of it, when nothing holds everywhere", async () => {

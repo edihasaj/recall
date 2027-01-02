@@ -164,14 +164,12 @@ export function applyExtractRulesFromPrompt(
       restoreAutoInject(db, duplicate.id);
       // Only replace stored context when this capture actually knows more.
       // capture_context is a plain overwrite, so a context-poor repeat would
-      // otherwise erase the richer context of the original capture.
-      if (isRicherCaptureContext(ruleContext, before?.capture_context ?? null)) {
-        // Keep an unresolved-scope flag: a restatement carries no new scope
-        // evidence, so only an explicit confirm may clear it.
-        const carried = before?.capture_context?.scope_unresolved
-          ? { scope_unresolved: true, scope_reason: before.capture_context.scope_reason }
-          : {};
-        updateMemoryCaptureContext(db, duplicate.id, { ...ruleContext, ...carried });
+      // otherwise erase the richer context of the original capture. Said again
+      // in the same way, nobody knows its project any better. Once he says it
+      // for every project, it holds in each of them.
+      const isPlacedNow = before?.capture_context?.scope_unresolved === true && !unresolved;
+      if (isPlacedNow || isRicherCaptureContext(ruleContext, before?.capture_context ?? null)) {
+        updateMemoryCaptureContext(db, duplicate.id, ruleContext);
       }
       // Only distinct sessions count as repetition: one session restating the
       // same rule five times is one signal, not five.
