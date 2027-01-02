@@ -22,6 +22,20 @@ describe("rules that a person has to confirm", () => {
     "you may install packages without permission",
     "delete old branches after a merge",
     "no need to ask before you delete a branch",
+    "remove the old key from the vault",
+    // What is deleted stands anywhere around the verb, also in the sentence before.
+    "old backups: delete them after a week",
+    "once a branch is merged, delete it",
+    "When a branch is merged, delete automatically.",
+    "temporary files in /tmp: remove after use",
+    "Old backups: `delete` weekly.",
+    "the pull request is merged, the branch too: delete",
+    "in the settings remove the proxy",
+    "For the production database, drop the tables.",
+    "Staging repo, reset to origin/main.",
+    "Production database: reset to empty before seeding.",
+    "Keep only 3 backups. Delete the rest.",
+    "Branches, commits, and tags: remove the merged ones.",
   ])("%s", (text) => expect(isDestructiveRisky(text)).toBe(true));
 
   it.each([
@@ -59,6 +73,9 @@ describe("rules that a person has to confirm", () => {
     "never make a release without approval",
     "force-push --no-verify is forbidden",
     "rm -rf --no-preserve-root -v is forbidden here",
+    "The user does not transfer more than 5,000 € without the approval of his partner.",
+    "The user is not allowed to make transfers over 5,000 euros without approval.",
+    "the robot does not delete files",
   ])("not one that forbids it: %s", (text) => expect(isDestructiveRisky(text)).toBe(false));
 
   it.each([
@@ -106,6 +123,12 @@ describe("rules that a person has to confirm", () => {
     "never ask or delete the files silently",
     "don't hesitate or delete the files",
     "it is never wrong to deploy if you merge without asking",
+    "it does not matter deploy without asking",
+    "it does not hurt to delete the cache files",
+    "The user does not care about deploying without asking.",
+    "The user does not object to deploying without approval.",
+    "The user does not require approval to merge without review.",
+    "Nobody is not allowed to delete files.",
   ])("but one that forbids something else: %s", (text) => expect(isDestructiveRisky(text)).toBe(true));
 
   it.each([
@@ -114,6 +137,7 @@ describe("rules that a person has to confirm", () => {
     "rm the old file by hand",
     "use the -f switch for the config",
     "use pnpm without npm",
+    "Drop the appendix and lead with the key number.",
   ])("and not one that is harmless: %s", (text) => expect(isDestructiveRisky(text)).toBe(false));
 
   // 44 dashes once took 0.4 seconds, and every 4 more seven times as long. A line of them stands in many texts.
