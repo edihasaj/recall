@@ -46,7 +46,7 @@ describe("whether the user has typed a quote", () => {
 describe("whether every word of a quote is the user's", () => {
   it.each([
     ["please use the shop", "use the shop"],
-    ["dont ask me every single time", "don't ask me every time"],
+    ["dont ask me every single time", "don't ask me every single time"],
     ["and dont touch the prices", "don\u2019t touch the prices"],
     ["fix everth8ng and teh recieved mails", "Fix everything and the received mails"],
     ["keep it in the front end", "keep it in the frontend"],
@@ -54,8 +54,11 @@ describe("whether every word of a quote is the user's", () => {
     ["no, use the shp of nora", "use the shop of nora"],
     ["do it by hand or not. ok then do it by hnad", "do it by hand"],
     ["teh frontend has to look the same as the app", "the front end has to look the same as the app"],
-    ["send me an e-mail only on fridays", "send an email only on fridays"],
+    ["send an e-mail only on fridays", "send an email only on fridays"],
+    ["never mind, use the shop of nora", "use the shop of nora"],
+    ["dont use npm use pnpm in the web app", "use pnpm in the web app"],
     ["请以后都用中文回答，谢谢", "以后都用中文"],
+    ["别用旧商店。以后都使用新商店", "使用新商店"],
   ])("%s: %s", (message, quote) => {
     expect(isQuoteOf(message, quote)).toBe(true);
   });
@@ -83,7 +86,24 @@ describe("whether every word of a quote is the user's", () => {
     ["always deploy to staging first. i never want mails on sundays", "never deploy to staging"],
     ["the canon event is on friday", "none vent"],
     ["please use the shop", "e the sho"],
+    ["use pnpm, except in web", "use pnpm in web"],
+    ["use pnpm instead of npm", "use npm"],
+    ["dont ask me every single time", "dont ask me every time"],
+    ["put it into box2 at nine", "put it into box at nine"],
+    ["do not automatically merge the requests of nora", "merge the requests of nora"],
+    ["i dont want you to just merge the requests", "merge the requests"],
+    ["never again use the shop of nora", "use the shop of nora"],
+    ["dont always use the shop of nora", "use the shop of nora"],
+    ["avoid using the shop of nora", "using the shop of nora"],
+    ["we no longer use the shop of nora", "use the shop of nora"],
+    ["mos e bej merge pa mu pyt", "bej merge pa mu pyt"],
+    ["nuk du me perdor dyqanin e nores", "perdor dyqanin e nores"],
     ["请以后都用中文回答，谢谢", "以后都用英文"],
+    ["请以后都用中文回答，谢谢", "用"],
+    ["请不要使用旧商店", "使用旧商店"],
+    ["别使用旧商店", "使用旧商店"],
+    ["古い店を使わないでください", "古い店を使わ"],
+    ["อย่าใช้ร้านเก่า", "ใช้ร้านเก่า"],
   ])("not in %s: %s", (message, quote) => {
     expect(isQuoteOf(message, quote)).toBe(false);
   });

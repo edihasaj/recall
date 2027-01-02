@@ -72,45 +72,51 @@ function standsInARow(typed: readonly string[], letters: string): boolean {
 
 /**
  * The same for words that an agent puts into the user's mouth. "Never use the shop" is no quote of "please use the shop",
- * though three of its four words stand there. Each word has to be his, in his order, at most with a mistake of typing put
- * right. He may have written something between two of them.
+ * though three of its four words stand there. Each word has to be his, one after the other, at most with a mistake of
+ * typing put right: of 96 real quotes none left out a word. "Use the shop" is no quote of "never use the shop" either.
  */
 export function isQuoteOf(message: string, quote: string): boolean {
   const [typed, words] = [plainWords(message), plainWords(quote)];
-  if (WITHOUT_SPACES.test(quote)) return standsInARow(typed, words.join(""));
-  // "Use the shop" is no quote of "never use the shop" either. But "no, use the shop" holds it.
+  if (WITHOUT_SPACES.test(quote)) return standsUnturned(typed.join(""), words.join(""));
   return words.length > 0 && typed.some((_, from) =>
-    (!TURNS_ROUND.test(typed[from - 1] ?? "") || /^(?:no|jo)$/.test(typed[from - 1]!)) && standsFrom(typed, from, words));
+    standsFrom(typed, from, words) && !TURNED_BEFORE.test(typed.slice(Math.max(0, from - 6), from).join(" ")));
 }
 
-/**
- * Whether all of these words stand there from this place on. Nothing that turns it round may be left out between them.
- * The first one has to stand at this very place, or a long message would be read once for each of its words.
- */
+/** Whether these words stand there one after the other from this place on. */
 function standsFrom(typed: readonly string[], from: number, words: readonly string[]): boolean {
-  let next = 0;
-  for (let at = from; at < typed.length && next < words.length; at++) {
-    const [his, word] = [typed[at]!, words[next]!];
+  for (let [at, next] = [from, 0]; next < words.length; at++, next++) {
+    const [his = "", word] = [typed[at], words[next]!];
     // "Frontend" is also "front end".
-    if (his === word + words[next + 1]) next += 2;
-    else if (word === his + typed[at + 1]) [next, at] = [next + 1, at + 1];
-    else if (word === his || isMistyped(his, word)) next += 1;
-    else if (next === 0 || TURNS_ROUND.test(his)) return false;
+    if (his === word + words[next + 1]) next += 1;
+    else if (word === his + typed[at + 1]) at += 1;
+    else if (word !== his && !isMistyped(his, word)) return false;
   }
-  return next === words.length;
+  return true;
 }
 
+const TURNING = "not|none|nor|nobody|nothing|n?ever|cannot|without|avoid|stop|skip|(?:ai|are|ca|could|did|do|does|had|has|have|is|must|should|was|were|wo|would)nt|nicht|nie|kein\\p{L}{0,2}|ohne|mos|nuk|kurre|asnje";
 /** One letter makes "done" of "dont", "ever" of "never", "agent" of "arent" and "skip" of "ship". */
-const TURNS_ROUND = /^(?:no|not|none|nor|nobody|nothing|n?ever|cannot|without|stop|skip|(?:ai|are|ca|could|did|do|does|had|has|have|is|must|should|was|were|wo|would)nt|nicht|nie|kein\p{L}{0,2}|ohne|mos|nuk|jo|kurre|asnje)$/u;
+const TURNS_ROUND = new RegExp(`^(?:no|jo|${TURNING})$`, "u");
+/** "Do not automatically merge it" and "I dont want you to merge it" hold no "merge it". But "no, merge it" does. */
+const TURNED_BEFORE = new RegExp(`(?:^| )(?:${TURNING}|no longer)(?: (?:\\p{L}+ly|again|always|just|e|i|ma|ta|(?:want|need|have|try|du|dua)(?: \\p{L}+)? (?:to|me|te)))*$`, "u");
+
+/** The same where no spaces are written. There a word that turns it round stands right before it, in Japanese behind it. Here without accents too. */
+function standsUnturned(typed: string, letters: string): boolean {
+  const around = letters.length > 1 ? typed.split(letters) : [];
+  return around.slice(1).some((after, at) =>
+    !/(?:[别別勿莫]|[不没沒無无][\u3400-\u9fff]?|禁止|อยา|ไม|หาม)$/u.test(around[at]!) && !/^(?:し|さ)?(?:ない|ません|禁止)/u.test(after));
+}
 
 /**
  * "teh" and "recieve", or a letter that is missing, too many or another one. In a longer word two: "everth8ng",
- * "tommorow". A number is only itself, and hardly anybody mistypes the first letter.
+ * "tommorow". Hardly anybody mistypes the first letter. A number is only itself: "box2" is no "box". But one between
+ * two letters can be a slip.
  */
 function isMistyped(his: string, word: string): boolean {
   const numberIn = (text: string): string => text.replace(/\P{N}+/gu, "");
   const letters = Math.min(his.length, word.length);
-  if (letters < 3 || Math.abs(his.length - word.length) > 2 || (numberIn(word) && numberIn(word) !== numberIn(his))) return false;
+  if (letters < 3 || Math.abs(his.length - word.length) > 2) return false;
+  if (numberIn(word) !== numberIn(his) && (numberIn(word) || !/^\p{L}+\p{N}\p{L}+$/u.test(his))) return false;
   const mistakes = mistakesIn(his, word);
   if (mistakes === 1 && his.length === word.length && [...his].sort().join("") === [...word].sort().join("")) return true;
   return his[0] === word[0] && mistakes <= (letters > 6 ? 2 : 1) && ![his, word].some((one) => TURNS_ROUND.test(one));
