@@ -72,7 +72,7 @@ describe("a program that checks the lines", () => {
     expect(await read()).toEqual([RIGHT]);
     expect(stub.proofread).toHaveLength(0);
     expect(asked()).toHaveLength(2);
-    expect(asked()[0]).toMatchObject({ agent: "claude-code", profile: "/Users/me/.claude-work", system: expect.stringContaining("You proofread the notes"), user: expect.stringContaining(MESSAGE) });
+    expect(asked()[0]).toMatchObject({ agent: "claude-code", profile: "/Users/me/.claude-work", repo: "acme/shop", system: expect.stringContaining("You proofread the notes"), user: expect.stringContaining(MESSAGE) });
     expect(lastCheck()).toEqual({ at: expect.any(String), error: null });
   });
 

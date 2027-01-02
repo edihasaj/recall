@@ -17,9 +17,10 @@ const PASSED_ON = ["PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "LC_ALL",
 export interface CheckQuestion {
   system: string;
   user: string;
-  /** In which agent he typed the message, and the folder of the account with which he did. */
+  /** In which agent he typed the message, the folder of the account with which he did, and the project. */
   agent: unknown;
   profile: unknown;
+  repo?: string;
 }
 
 /**

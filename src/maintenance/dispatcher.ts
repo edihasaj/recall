@@ -219,7 +219,8 @@ async function runSingle(
   });
   // What the lines say is compared with the message by a program of the user, when he has one. It can ask a stronger model.
   const check = (question: Prompt): Promise<unknown> => askCheckCommand(db, {
-    system: question.system, user: withKosovoWords(question.user, claimed.payload.raw_prompt), agent: claimed.payload.agent, profile: claimed.payload.profile,
+    system: question.system, user: withKosovoWords(question.user, claimed.payload.raw_prompt),
+    agent: claimed.payload.agent, profile: claimed.payload.profile, repo: claimed.repo ?? undefined,
   }, claimed, (text) => {
     const answer = parseJson(text);
     return Array.isArray(Object(answer).notes) ? answer : null;
