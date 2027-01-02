@@ -1,6 +1,7 @@
 import { queryMemories, getMemoryFeedbackSummaries, feedbackWeightedScore } from "../models/memory.js";
 import type { RecallDb } from "../db/client.js";
 import { recordMemoryInjections } from "../models/memory-injections.js";
+import { pathMatchesMemory } from "../models/path-scope.js";
 import { recordInjectionValueEvents } from "../models/memory-value.js";
 import { recordHistoryInjections } from "../models/history-injections.js";
 import type { MemoryItem } from "../types.js";
@@ -9,7 +10,7 @@ import { withCloudQueryEnrichment } from "../cloud/query-enrichment.js";
 import { hasNonDurableProvenance } from "../capture/provenance.js";
 import { memoryRepoAliases } from "../repo/aliases.js";
 import { CONFIDENCE_EPSILON, DEFAULT_CONFIG, collectNearMisses, normalizeQueryForRetrieval } from "./context-query.js";
-import { dedupeById, filterSessionScoped, pathMatches, typePriority } from "./context-rank.js";
+import { dedupeById, filterSessionScoped, typePriority } from "./context-rank.js";
 import { dedupeMemoriesForInjection, renderMemoryText, renderPack, selectRepoHistory } from "./context-render.js";
 import { compileContextHybridLocal } from "./context-hybrid.js";
 import type { CompileRequest, CompiledContext } from "./context-types.js";
@@ -48,7 +49,7 @@ export function compileContext(
 
   // 2. Filter by path scope if provided
   const scoped = req.path
-    ? sessionScoped.filter((m) => pathMatches(m, req.path!))
+    ? sessionScoped.filter((m) => pathMatchesMemory(m, req.path))
     : sessionScoped;
 
   // 3. Apply hard confidence threshold

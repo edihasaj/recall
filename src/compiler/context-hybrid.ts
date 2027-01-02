@@ -1,6 +1,7 @@
 import { queryMemories, getMemoryFeedbackSummaries, feedbackWeightedScore } from "../models/memory.js";
 import type { RecallDb } from "../db/client.js";
 import { recordMemoryInjections } from "../models/memory-injections.js";
+import { pathMatchesMemory } from "../models/path-scope.js";
 import { recordInjectionValueEvents } from "../models/memory-value.js";
 import { recordHistoryInjections } from "../models/history-injections.js";
 import type { MemoryItem } from "../types.js";
@@ -28,7 +29,6 @@ import {
   dedupeById,
   filterSessionScoped,
   freshnessScore,
-  pathMatches,
   scopeScore,
   typeScore,
 } from "./context-rank.js";
@@ -101,7 +101,7 @@ export async function compileContextHybridLocal(
 
   const sessionScoped = filterSessionScoped(allMemories, req.session_id);
   const scoped = req.path
-    ? sessionScoped.filter((memory) => pathMatches(memory, req.path!))
+    ? sessionScoped.filter((memory) => pathMatchesMemory(memory, req.path))
     : sessionScoped;
 
   const candidateConfidenceFloor = Math.min(config.confidence_threshold, 0.35);

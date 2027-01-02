@@ -4,6 +4,7 @@ import type { RecallDb } from "../db/client.js";
 import { memoryInjections } from "../db/schema.js";
 import type { FeedbackOutcome, MemoryInjection, MemoryItem } from "../types.js";
 import { getMemory } from "./memory.js";
+import { pathMatchesMemory } from "./path-scope.js";
 import type { RecentToolCall } from "../agents/types.js";
 import { textMatchScore } from "../text/match.js";
 
@@ -105,27 +106,6 @@ export function listToolCallsSince(
     .all();
   void rows;
   return [];
-}
-
-export function pathMatchesMemory(mem: MemoryItem, targetPath?: string): boolean {
-  // Keep in sync with compiler/context.ts pathMatches(): repo, team, and
-  // global memories are path-independent. Omitting global here meant global
-  // rules could never resolve as followed/relevant after injection.
-  if (!targetPath) return mem.scope === "repo" || mem.scope === "team" || mem.scope === "global";
-  if (mem.scope === "repo" || mem.scope === "team" || mem.scope === "global") return true;
-  if (!mem.path_scope) return true;
-
-  const pattern = mem.path_scope;
-  if (pattern.endsWith("**")) {
-    return targetPath.startsWith(pattern.slice(0, -2));
-  }
-  if (pattern.includes("*")) {
-    const regex = new RegExp(
-      "^" + pattern.replace(/\*/g, "[^/]*").replace(/\*\*/g, ".*") + "$",
-    );
-    return regex.test(targetPath);
-  }
-  return targetPath.startsWith(pattern);
 }
 
 export function toolCallTouchesMemory(
