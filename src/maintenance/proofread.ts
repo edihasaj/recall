@@ -33,7 +33,7 @@ const SYSTEM = [
 const NO_NOTES =
   "None. A first reader found nothing that lasts, and mostly he is right. Put only into 'left_out' what he himself settles, wants or refuses in this message, also in passing, and what an agent would do wrong next month without it. What he only asks or mentions, what he offers for this work, and what only the agent wrote are none.";
 /** They only take what the agent has named. */
-export const TAKING = stemsOf("yes yep yeah ok okay sure fine thanks thx pls use take keep go one");
+export const TAKING = stemsOf("yes yep yeah ok okay alright sure fine good great perfect nice cool sounds agreed exactly ahead thanks thx pls please use take keep go one ja mire vazhdo");
 
 const FAULTS: readonly unknown[] = ["who", "narrow", "wide", "turned", "unclear", "added", "bare"];
 
@@ -53,11 +53,12 @@ export async function proofread(
   const message = String(task.payload.raw_prompt);
   if (hasFewWords(message) || message.length > LONGEST || (lines.length > 0 && lines.every((line) => isNewVersion(about, line)))) return [...lines];
   // What it has written itself nobody has compared yet, and it thinks anew each time, so it finds what it overlooked.
-  const once = await compare(task, lines, about, ask);
-  return once.length > 0 ? compare(task, once, about, ask) : once;
+  const isAlone = lines.length === 0;
+  const once = await compare(task, lines, about, ask, isAlone);
+  return once.length > 0 ? compare(task, once, about, ask, isAlone) : once;
 }
 
-async function compare(...[task, lines, about, ask]: Parameters<typeof proofread>): Promise<ExtractedRule[]> {
+async function compare(...[task, lines, about, ask, isAlone]: [...Parameters<typeof proofread>, isAlone: boolean]): Promise<ExtractedRule[]> {
   const message = String(task.payload.raw_prompt);
   const isChanged = (line: ExtractedRule): boolean => isNewVersion(about, line);
   const { notes, left_out } = Object(await ask(asked(task, lines), "proofread")) as { notes?: unknown; left_out?: unknown };
@@ -71,8 +72,8 @@ async function compare(...[task, lines, about, ask]: Parameters<typeof proofread
   const added: ExtractedRule[] = [];
   for (const one of listed(left_out)) {
     const [text, words] = [sentence(one?.text), String(one?.words ?? "")];
-    // Where nobody has found anything, "ok" says only what the agent said.
-    if (lines.length === 0 && stemsOf(words).every((word) => TAKING.includes(word))) continue;
+    // Where nobody had found anything, "ok" says only what the agent said.
+    if (isAlone && stemsOf(words).every((word) => TAKING.includes(word))) continue;
     if (!text || !isTypedIn(message, words) || [...right, ...added].some((line) => holds(line, { text }))) continue;
     added.push({ text, type: "decision", scope: "repo", confidence: 0.8, durability: "durable", durability_evidence: words.slice(0, 500) });
   }

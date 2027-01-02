@@ -53,10 +53,12 @@ const DESCRIPTIVE_MODAL_RE =
 // follow them and irreversibly damage user state.
 const DESTRUCTIVE_VERB_RE =
   /\b(?:(?:remov|delet|wip|purg|eras|nuk|truncat)(?:e|ing)|drop(?:ping)?|clear|reset(?:ting)?|destroy(?:ing)?)\b/gi;
-// An order to an agent begins with the verb. "A customer can delete his account", "ask before deleting data" and "show a
-// delete button for each record" are about a product or protect something.
-const WIPES_RE =
-  /(?<=^|[.;:,!?\n]\s*|\b(?:always|then|and|just|please|automatically)\s+)(?:delete|wipe|purge|erase|nuke|truncate|destroy)\s+(?:everything\b|(?:all|every|any|the|their|his|her)\s+(?:[\w'’-]+\s+){0,4}?(?:data|tables?|records?|passwords?|accounts?|volumes?|buckets?)\b)/gi;
+// An order to an agent begins with the verb or speaks to him. "A customer can delete his account", "ask before deleting
+// data" and "show a delete button for each record" are about a product or protect something.
+const TO_AGENT = String.raw`(?<=^|[.;:,!?\n]\s*|\b(?:always|then|and|just|please|automatically|first|by|start|begin|keep)\s+|\b(?:remember|(?:make|be)\s+sure|forget)\s+(?:to|(?:that\s+)?you)\s+|\b(?:you|agents?)\s+(?:should|must|may|can|will|shall)\s+)`;
+const WIPES_RE = new RegExp(
+  TO_AGENT + String.raw`(?:(?:delet|wip|purg|eras|nuk|truncat)(?:e|ing)|destroy(?:ing)?)\s+(?!(?:buttons?|links?|icons?|dialogs?|requests?|confirmations?)\b)`
+  + String.raw`(?:everything\b|(?:[\w'’-]+\s+){0,5}?(?:data|tables|records|passwords|accounts|volumes|buckets)\b|(?:an?|the|this|that|every|each|any|his|her|their|my|our)\s+(?:[\w'’-]+\s+){0,4}?(?:table|record|password|account|volume|bucket)\b(?!\s+(?:cell|row|column|header|name|title|label|link|button|number)s?\b))`, "gi");
 // "Lead with the key number" names no key. "Delete key number 1" and "delete the API key" do.
 const KEY = String.raw`(?<=\b(?:access|api|deploy|encryption|licen[cs]e|master|private|public|recovery|secret|service|session|signing|ssh)[ -])key|key(?! (?:date|fact|feature|figure|finding|idea|insight|message|metric|number|person|point|question|result|takeaway)s?\b(?! \d))`;
 const HIGH_RISK_TARGET_RE = new RegExp(
@@ -92,11 +94,14 @@ const FORBIDDEN_DOING_RE = new RegExp(
 // What stands before them can turn them round: "never stop force-pushing", "even if rm -rf is forbidden", "forget that it is".
 const TURNED_RE =
   /\b(?:no|not|never|nobody|none|cannot|without|even|if|unless|until|when\w*|whether|although|though|forget|ignor\w*|disregard|assum\w*|think|believe|pretend|refuse)\b|n['’]t\b/i;
-const isPlain = (before: string): boolean => !TURNED_RE.test(before.split(/[.;!?]\s|\n/).at(-1)!);
-// So can a few words before "never": "even if you must never delete it", "ignore the rule that you should never …". But "if
-// the build is red, never …" is as good as "never".
-const OVERRULED_RE =
-  /(?:\beven\s+(?:if|when|though)\b[^.;!?\n]*|\b(?:ignor|disregard|forget|assum|pretend|think|believ|say|tell)\w*\s+(?:[\w'’]+\s+){0,7}?)(?:never|cannot|can['’]t|(?:do|must|should|may|can|shall)(?:\s+not|n['’]t))\s+(?:[\w'’./-]+\s+){0,6}$/i;
+const lastSentence = (text: string): string => text.split(/[.;!?]\s|\n/).at(-1)!;
+const isPlain = (before: string): boolean => !TURNED_RE.test(lastSentence(before));
+// So can a few words before "never": "even if you must never delete it", "ignore the rule that you should never …", "do not
+// tell them that they must not …". But "if the build is red, never …" and "never forget that you must not …" forbid it.
+const FEW_WORDS = String.raw`(?:(?!(?:and|but|then)\b)[\w'’]+\s+){0,7}?`;
+const OVERRULED_RE = new RegExp(
+  String.raw`(?:\beven\s+(?:if|when|though)\b[^,.;!?\n]{0,200}|(?<!\b(?:never|not)\s+|n['’]t\s+)\b(?:ignor|disregard|forget|assum|pretend)\w*\s+${FEW_WORDS}|(?:\b(?:never|not)|n['’]t)\s+(?:assum|pretend|think|believ|say|tell)\w*\s+${FEW_WORDS})`
+  + String.raw`(?:never|cannot|can['’]t|(?:do|must|should|may|can|shall)(?:\s+not|n['’]t))\s+(?:[\w'’./-]+\s+){0,6}$`, "i");
 
 /** Whether he has put an end to it: "stop using rm -rf", "rm -rf is forbidden". */
 function isEnded(before: string, after: string, isForbidden: RegExp): boolean {
@@ -107,7 +112,7 @@ function isEnded(before: string, after: string, isForbidden: RegExp): boolean {
 // Risky whatever they are about, each with what forbids it.
 const RISKY_ACTIONS: ReadonlyArray<readonly [action: RegExp, forbids: RegExp]> = [
   [/\bforced?[\s-]?push/gi, FORBIDS_DOING_RE],
-  [/\bgit\s+(?:-C\s+\S+\s+)?(?:reset\b[^,;\n]{0,100}?\s--hard\b|clean\s+(?:-\S+\s+){0,9}?-(?:\w*f\w*|-force)(?!\S))/gi, FORBIDS_DOING_RE],
+  [/\bgit\s+(?:-C\s+\S+\s+)?(?:reset\b[^,;\n]{0,100}?\s--hard\b|clean\s+(?:-\S+\s+){0,9}?-(?:\w*f\w*|-force)(?![\w-]))/gi, FORBIDS_DOING_RE],
   [/\bpush(?:es|ed|ing)?\b[^,;\n]{0,200}?\s(?:--force\b|-f\b)/gi, FORBIDS_DOING_RE],
   // Any order and spelling of the two switches: -rf, -fr, -r -f, --recursive --force.
   [/\brm\s+(?=(?:-\S+\s+)*-\S*r)(?=(?:-\S+\s+)*-\S*f)/gi, FORBIDS_DOING_RE],
@@ -123,21 +128,40 @@ function asksFor(text: string, action: RegExp, forbidden: (from: number, to: num
   return places.length > MOST_PLACES || places.some(({ 0: words, index }) => !forbidden(index, index + words.length));
 }
 
-// "Ask before you delete a file" protects it, but not "no need to ask before you delete it".
-const ASKS_FIRST_RE =
-  /(?:^|[.;:,!?\n]\s*)(?:(?:please|always|then|and|first)\s+)*(?:ask|confirm|check|warn|back\s+up|make\s+a\s+backup)\b(?:\s+(?!(?:not|no|never|only|if|when|unless|and|then|or)\b)[\w'’]+){0,6}\s+before\s+(?:you\s+|ever\s+)?$/i;
+// What asks him first. "Ask nobody" and "get no approval" do not.
+const NO_NOBODY = String.raw`(?!(?:not|no|nothing|nobody|none|never|only|less|if|when|unless|that|which|who|what|is|are)\b)`;
+const APPROVAL = String.raw`(?:${NO_NOBODY}[\w'’]+\s+){0,3}?(?:approval|permission|confirmation)\b`;
+const ASKS = String.raw`(?:(?:please|always|then|and|first)\s+)*(?:(?:the\s+)?(?:agents?|you)\s+(?:(?:must|should|shall|ha(?:s|ve)\s+to|needs?\s+to)\s+(?:always\s+)?|always\s+|(?=needs?\b)))?`
+  + String.raw`(?:(?:ask|confirm|check|warn|back\s+up|make\s+a\s+backup)\b|(?:get|request|needs?|wait\s+for)\s+${APPROVAL}|${APPROVAL}\s+is\s+(?:needed|required))`
+  + String.raw`(?:\s+(?!(?:and|then|or)\b)${NO_NOBODY}[\w'’]+(?![\w'’])){0,6}`;
+const BEFORE_DOING = String.raw`before\s+(?:(?:you|they|it)\s+)?(?:ever\s+)?${DOING}`;
+// "Ask before you delete a file", "before you delete it, ask" and "deleting it needs my approval" protect it. "No need to
+// ask before you delete it" and "never, ever, ask before …" do not. "If in doubt, ask before …" does.
+const ASKS_FIRST_RE = new RegExp(String.raw`(?<=^|[.;:,!?\n]\s*)${ASKS}\s+${BEFORE_DOING}`, "i");
+const BEFORE_RE = new RegExp(String.raw`(?<=^|[.;:,!?\n]\s*)${BEFORE_DOING}`, "i");
+const THEN_ASKS_RE = new RegExp(
+  String.raw`^[^,.;:!?\n]{0,100},\s*${ASKS}(?!(?:\s+(?!(?:that|if|whether)\b)[\w'’]+){0,3}\s+(?:not|no|nothing|nobody|none|never)\b)`, "i");
+const NEEDS_APPROVAL_RE = new RegExp(String.raw`^\S*(?:\s+${NO_NOBODY}[\w./-]+,?){0,6}?\s+(?:needs?|requires?)\s+${APPROVAL}`, "i");
+const CONDITION_RE = /^\s*(?:even\s+)?(?:if|when\w*|unless|until|although|though)\b[^,]*,\s*$/i;
+function asksFirst(before: string, after: string, isDoing: boolean): boolean {
+  const asks = ASKS_FIRST_RE.exec(before) ?? (THEN_ASKS_RE.test(after) ? BEFORE_RE.exec(before) : null);
+  if (asks === null && !(isDoing && NEEDS_APPROVAL_RE.test(after))) return false;
+  const rest = asks === null ? before : before.slice(0, asks.index);
+  return CONDITION_RE.test(lastSentence(rest)) || isPlain(rest);
+}
 
 export function isDestructiveRisky(text: string): boolean {
   const isForbidden = (from: number, to: number): boolean => {
     const [before, after] = [text.slice(0, from), text.slice(to)];
-    return (FORBIDS_VERB_RE.test(before) && !OVERRULED_RE.test(before)) || ASKS_FIRST_RE.test(before)
-      || (/^\w+ing\b/i.test(text.slice(from, to)) && isEnded(before, after, FORBIDDEN_DOING_RE));
+    const isDoing = /^\w+ing\b/i.test(text.slice(from, to));
+    return (FORBIDS_VERB_RE.test(before) && !OVERRULED_RE.test(before)) || asksFirst(before, after, isDoing)
+      || (isDoing && isEnded(before, after, FORBIDDEN_DOING_RE));
   };
   if (HIGH_RISK_TARGET_RE.test(text) && asksFor(text, DESTRUCTIVE_VERB_RE, isForbidden)) return true;
   if (asksFor(text, WIPES_RE, isForbidden)) return true;
   return RISKY_ACTIONS.some(([action, forbids]) => asksFor(text, action, (from, to) => {
     const [before, after] = [text.slice(0, from), text.slice(to)];
-    return (forbids.test(before) && !OVERRULED_RE.test(before)) || isEnded(before, after, FORBIDDEN_AFTER_RE);
+    return (forbids.test(before) && !OVERRULED_RE.test(before)) || asksFirst(before, after, true) || isEnded(before, after, FORBIDDEN_AFTER_RE);
   }));
 }
 

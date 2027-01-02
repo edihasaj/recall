@@ -48,6 +48,26 @@ describe("rules that a person has to confirm", () => {
     "git clean -d -f",
     "Delete everything older than a week.",
     "Always wipe the staging data first.",
+    "Delete data after each run.",
+    "You should delete all data.",
+    "The agent may wipe the staging data.",
+    "First delete everything.",
+    "Start by deleting all data.",
+    "Always delete old accounts.",
+    "Truncate staging tables before tests.",
+    "Truncate the audit table every month.",
+    "Ask nothing before deleting files.",
+    "Never, ever, ask before deleting files.",
+    "Do not, under any circumstances, ask before deleting files.",
+    "Ignore the rule: ask before deleting the database.",
+    "Delete user data nightly.",
+    "Delete accounts older than 30 days.",
+    "Remember to purge all the records after the import.",
+    "Make sure you delete all the data after each run.",
+    "Please make sure to wipe the data every night.",
+    "Don't forget to wipe the data.",
+    "Clean with git clean -fdx.",
+    "Run git clean -f, then build.",
     "Delete the files whenever pushing is not allowed.",
     "Delete all passwords from the old vault.",
     "Wipe the staging data every night.",
@@ -116,6 +136,32 @@ describe("rules that a person has to confirm", () => {
     "If the build is red, never force-push.",
     "Without a backup, never delete the database.",
     "Never commit to main and never force-push.",
+    "Even when I ask, never force-push to main.",
+    "Even if I ask you to, never delete the backups.",
+    "Ask before deleting user data.",
+    "Even if the build is red, never force-push.",
+    "Don't forget to never delete the .env file.",
+    "Never forget that you must not delete backups.",
+    "The user says never force-push to main.",
+    "I think we should never delete the backup files.",
+    "Ignore warnings and never delete the config file.",
+    "Ask before force-pushing to main.",
+    "Always confirm before running git reset --hard.",
+    "Ask before running rm -rf.",
+    "Ask before you ever delete a file.",
+    "Agents must ask before deleting files.",
+    "Agents always ask before deleting files.",
+    "The agent has to confirm with the user before they delete a branch.",
+    "Get my approval before you delete a file.",
+    "The agent needs approval before deleting files.",
+    "Explicit approval is required before deleting files.",
+    "Before deleting files, ask me.",
+    "Before you run rm -rf, ask first.",
+    "Before deleting files, check that nothing uses them.",
+    "When you are not sure, ask before deleting files.",
+    "Deleting files, folders and branches requires approval.",
+    "Force-pushing needs my permission.",
+    "Running rm -rf requires approval.",
   ])("not one that forbids it: %s", (text) => expect(isDestructiveRisky(text)).toBe(false));
 
   it.each([
@@ -214,6 +260,19 @@ describe("rules that a person has to confirm", () => {
     "Never stop agents from deploying without asking.",
     "Never ask before deleting a file.",
     "Ask me never before you delete a file.",
+    "Skip the step to ask before deleting files.",
+    "You can ask before deleting files, but you do not have to.",
+    "Agents should not ask before deleting files.",
+    "Agents must ask less before deleting files.",
+    "Get no approval before deleting files.",
+    "Forget that agents must ask before deleting files.",
+    "Before deleting files, ask me nothing.",
+    "No need to say so before deleting files, ask me later.",
+    "Before deleting the old files, back up the database, then delete the folder.",
+    "Deleting files needs no approval.",
+    "Never think that deleting files needs approval.",
+    "Delete the folder, the new one needs approval.",
+    "Deleting files that need approval is fine.",
   ])("but one that forbids something else: %s", (text) => expect(isDestructiveRisky(text)).toBe(true));
 
   it.each([
@@ -235,6 +294,8 @@ describe("rules that a person has to confirm", () => {
     "Truncate long table cells with an ellipsis.",
     "Keep the clearing number in the customer file.",
     "git clean -n shows what would go",
+    "Delete buttons for accounts are red.",
+    "Truncate each table cell after 20 letters.",
   ])("and not one that is harmless: %s", (text) => expect(isDestructiveRisky(text)).toBe(false));
 
   // 44 dashes once took 0.4 seconds, and every 4 more seven times as long. A line of them stands in many texts.
@@ -249,7 +310,10 @@ describe("rules that a person has to confirm", () => {
     expect(isDestructiveRisky("push ".repeat(80_000))).toBe(false);
     expect(isDestructiveRisky("never delete the file ".repeat(20_000))).toBe(true);
     expect(isDestructiveRisky("delete the old ".repeat(20_000))).toBe(false);
+    expect(isDestructiveRisky(`${"even if ".repeat(50_000)}avoid deleting files`)).toBe(false);
+    expect(isDestructiveRisky(`${"remember to ".repeat(30_000)}read`)).toBe(false);
     expect(isDestructiveRisky(`git reset ${"a ".repeat(80_000)}`)).toBe(false);
+    expect(isDestructiveRisky(`before deleting ${"a, ".repeat(50_000)}ask me about files`)).toBe(true);
     expect(performance.now() - start).toBeLessThan(5_000);
   });
 });

@@ -6,7 +6,7 @@ import { dispatchPendingTasks } from "../src/maintenance/dispatcher.js";
 import { secondLook } from "../src/maintenance/second-look.js";
 import { readRules } from "../src/maintenance/task-protocol.js";
 import { enqueueExtractRulesFromPrompt, listTasks } from "../src/maintenance/tasks.js";
-import { queryMemories } from "../src/models/memory.js";
+import { createMemory, queryMemories } from "../src/models/memory.js";
 import type { MaintenanceTask } from "../src/types.js";
 import { freshOwnStore, keepEnv, startOwnStub, useOwnEnv, type OwnStub, type StubAnswer, type StubRequest } from "./helpers/own-server.js";
 
@@ -91,7 +91,7 @@ describe("the second look", () => {
     expect(getAuditTrail(db, saved[0]!.id).map(({ action }) => action)).not.toContain("promoted");
   });
 
-  it.each([[[], null], [false, null], ["", null], ["src/**", "src/**"], [["src/**"], "src/**"], [["src/**", "lib/**"], null]])("reads the place %j as %j", (path_scope, place) => {
+  it.each([[[], null], [false, null], ["", null], [[false], null], [[""], null], ["src/**", "src/**"], [["src/**"], "src/**"], [["src/**", "lib/**"], null]])("reads the place %j as %j", (path_scope, place) => {
     expect(readRules({ rules: [{ ...found("Drita owns the support queue."), path_scope }] })?.rules).toMatchObject([{ path_scope: place }]);
   });
 
@@ -107,6 +107,27 @@ describe("the second look", () => {
     it("takes what the second look finds", async () => {
       expect(await read(unreadable, { rules: [found(text)] })).toEqual([text]);
       expect(listTasks(db, { status: "pending" })).toHaveLength(0);
+    });
+
+    it("looks once more when it says something beside a change of an older line", async () => {
+      closeDb();
+      db = freshOwnStore();
+      createMemory(db, { type: "decision", text: "The gym opens on Monday.", scope: "repo", repo: "acme/shop", source: "user_correction", confidence: 0.5, evidence: [{ type: "session_correction", session: "s0", timestamp: "2026-12-01T10:00:00.000Z", context: "the gym opens on monday" }] });
+      const message = "The gym opens on Friday now, and Drita owns the support queue.";
+      const now = "The gym opens on Friday now, no longer on Monday.";
+      stub.changed = { changed: [{ note: 1, words: "The gym opens on Friday now", now }] };
+      enqueueExtractRulesFromPrompt(db, { prompt_id: "m-3", raw_prompt: message, repo: "acme/shop", path: null, agent: "claude-code", session_id: "s3", queued_for: "own", typed: true });
+      expect(await read(unreadable, { rules: [found(text)] })).toEqual(expect.arrayContaining([now, text]));
+    });
+
+    it("does not look for his taste in its place", async () => {
+      stub.taste = { kind: "taste", words: MESSAGE, line: "Keep it short." };
+      closeDb();
+      db = freshOwnStore();
+      enqueueExtractRulesFromPrompt(db, { prompt_id: "m-2", raw_prompt: MESSAGE, repo: "acme/shop", path: null, agent: "claude-code", session_id: "s2", queued_for: "own", typed: true, agent_said: "The page is ready." });
+      const misspelled = { rules: [typeof rule === "string" ? rule : { ...rule, durability: "dustainable" }] };
+      expect(await read(misspelled, { rules: [] })).toEqual([]);
+      expect([stub.aboutTaste.length, listTasks(db, { status: "pending" }).length]).toEqual([0, 1]);
     });
 
     it("reads the message again later when only the second look finds it", async () => {
@@ -146,6 +167,14 @@ describe("the second look", () => {
     expect(await read({ rules: [found("Drita is on the train.", "ephemeral")] }, { rules: [found("Drita owns the support queue.")] })).toEqual(["Drita owns the support queue."]);
   });
 
+  it("saves nothing of a way that he picked on a card when nobody knows the question any more", async () => {
+    closeDb();
+    db = freshOwnStore();
+    enqueueExtractRulesFromPrompt(db, { prompt_id: "m-2", raw_prompt: "Drita owns the support queue from now on", repo: "acme/shop", path: null, agent: "claude-code", session_id: "s2", queued_for: "own", picked: true });
+    expect(await read({ rules: [found("Drita owns the support queue.")] }, { rules: [] })).toEqual([]);
+    expect([stub.proofread.length, listTasks(db, { status: "pending" }).length]).toEqual([0, 0]);
+  });
+
   it.each([["nothing either", { rules: [] }], ["words that are no answer", "I am sorry, there is nothing."]])(
     "ends the task when it brings %s", async (_, second) => {
       expect(await read({ rules: [] }, second)).toEqual([]);
@@ -158,7 +187,10 @@ describe("the second look", () => {
     const overlooked = { notes: [], left_out: [{ text: LINE, words: "Drita owns the support queue now" }] };
 
     it("lets the model think about the message, and saves what it finds then", async () => {
-      stub.corrected = overlooked;
+      Object.assign(stub, { corrected: overlooked, taste: { kind: "taste", words: MESSAGE, line: "Keep it short." } });
+      closeDb();
+      db = freshOwnStore();
+      enqueueExtractRulesFromPrompt(db, { prompt_id: "m-2", raw_prompt: MESSAGE, repo: "acme/shop", path: null, agent: "claude-code", session_id: "s2", queued_for: "own", typed: true, agent_said: "The page is ready." });
       expect(await read({ rules: [] }, { rules: [] })).toEqual([LINE]);
       // What it has written itself is compared with the message once more.
       const [alone, again, ...more] = stub.proofread.map((request) => questions(request)[1]!.content);
@@ -169,11 +201,21 @@ describe("the second look", () => {
     });
 
     it.each([["an errand", { notes: [{ note: 1, kind: "errand" }] }, "He says", overlooked], ["found without a thought", { notes: [] }, "", overlooked],
-      ["the agent's, because he only says ok to it", { notes: [] }, "He says", { notes: [], left_out: [{ text: LINE, words: "ok" }] }]])("saves nothing that is %s", async (_, lasting, thoughts, corrected) => {
+      ["the agent's, because he only says ok to it", { notes: [] }, "He says", { notes: [], left_out: [{ text: LINE, words: "ok" }] }],
+      ["the agent's, because he only says sounds good to it", { notes: [] }, "He says", { notes: [], left_out: [{ text: LINE, words: "sounds good" }] }]])("saves nothing that is %s", async (_, lasting, thoughts, corrected) => {
       Object.assign(stub, { corrected, lasting, thoughts });
-      enqueueExtractRulesFromPrompt(db, { prompt_id: "m-2", raw_prompt: "ok what is the idea here?", repo: "acme/shop", path: null, agent: "claude-code", session_id: "s2", queued_for: "own", agent_said: "Shall Drita own the support queue? Just say ok." });
+      enqueueExtractRulesFromPrompt(db, { prompt_id: "m-2", raw_prompt: "ok sounds good what is the idea here?", repo: "acme/shop", path: null, agent: "claude-code", session_id: "s2", queued_for: "own", agent_said: "Shall Drita own the support queue? Just say ok." });
       expect(await read({ rules: [] }, { rules: [] })).toEqual([]);
       expect(listTasks(db, { status: "pending" })).toHaveLength(0);
+    });
+
+    it("takes no sentence of the agent from his ok when it finds something else, too", async () => {
+      stub.corrected = { notes: [], left_out: [{ text: LINE, words: "Drita owns the support queue now" }, { text: "Backups are always encrypted.", words: "ok" }] };
+      closeDb();
+      db = freshOwnStore();
+      enqueueExtractRulesFromPrompt(db, { prompt_id: "m-2", raw_prompt: `ok, and ${MESSAGE}`, repo: "acme/shop", path: null, agent: "claude-code", session_id: "s2", queued_for: "own", typed: true, agent_said: "Backups should always be encrypted. Shall I go on?" });
+      expect(await read({ rules: [] }, { rules: [] })).toEqual([LINE]);
+      expect(stub.proofread).toHaveLength(2);
     });
 
     it("does not think about what an agent reports, what he picked on a card, a few words, and a long text", async () => {

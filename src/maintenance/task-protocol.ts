@@ -78,7 +78,7 @@ const ExtractedRule = z.object({
   type: z.enum(["rule", "decision", "review_pattern", "command", "gotcha"]).catch("rule"),
   scope: z.preprocess(scopeOf, MemoryScope.catch("repo")),
   // Two places at once are none, and the line holds in the project. Its text names them.
-  path_scope: z.preprocess((value) => (Array.isArray(value) ? (value.length === 1 ? value[0] : null) : value || null), z.string().max(512).nullable()).optional(),
+  path_scope: z.preprocess((value) => (Array.isArray(value) ? value.length === 1 && value[0] : value) || null, z.string().max(512).nullable()).optional(),
   confidence: z.number().min(0).max(1).catch(0.5),
   // Optional for compatibility with already-queued tasks and older model
   // responses. New extraction prompts require this semantic judgment.

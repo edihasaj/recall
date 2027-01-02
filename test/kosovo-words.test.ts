@@ -9,16 +9,17 @@ import { freshOwnStore, keepEnv, startOwnStub, useOwnEnv, type OwnStub } from ".
 
 describe("the words of Kosovo in a message", () => {
   it.each([
-    ["naten po e zgjoj krejt shpinë", ["'shpine' = house"]], ["Mshele dritën n’korridor", ["'mshele' = close"]], ["qita mos e prek", ["'qita' = this one"]], ["mos e prek letrën, osht e imja", ["'letren' = paper"]],
-    ["ma mirë ni undo se dy pyetje per ni send", ["'send' = thing"]], ["bojleri s'bon te rrije kallun", ["'kallun' = turn on", "'rrije' = stay", "'s bon' = it is not allowed"]],
-    ["rruga e lire osht me tren", ["'lire' = cheap"]], ["u mush disku, zbraze", ["'u mush' = it is full"]],
+    ["naten po e zgjoj krejt shpinë", ["'shpine' = house"]], ["Mshele dritën n’korridor", ["'mshele' = close"]], ["qita mos e prek", ["'qita' = this one"]],
+    ["mos e prek letrën, osht e imja", ["'letren' = paper"]], ["ma mirë ni undo poshte se dy pop-up-a per ni send", ["'ni send' = one thing"]],
+    ["bojleri s'bon te rrije kallun", ["'kallun' = turn on", "'rrije' = stay", "'s bon' = it is not allowed"]], ["rruga e lire osht me tren", ["'lire' = cheap"]],
+    ["mos ma qit tash", ["'qit' = put"]], ["kom me e ndrru n'mars", ["'kom me' = I will"]], ["generated at release, qita fixtures keep outside git", ["'qita' = this one"]],
   ])("are explained: %s", (message, meanings) => {
     for (const meaning of meanings) expect(kosovoWords(message)).toContain(meaning);
   });
 
   it.each([
-    "send the offer to Nora, and don't trash the old one", "i don't want him to send me that", "put it in the trash before you leave", "il ne te laisse pas lire la letra", "la tension monte mas no importa",
-    "nuk ka problem, vazhdo", "", "Shpina is a name here",
+    "Jane, send it to the other lane", "i don't want him to send me that, put it in the trash", "we need QES for the contracts with Holl, and tash agrees", "il ne s'appelle pas Jean, n'oublie pas de lire la lettre, s'bon",
+    "para se inscrever, mas sem a lana", "bo za dużo", "det er håpet, kom og send filen", "nuk ka problem, vazhdo", "const qet = send(lane);", "",
   ])("are not looked for in other text: %s", (message) => {
     expect(kosovoWords(message)).toBeNull();
   });

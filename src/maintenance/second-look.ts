@@ -46,7 +46,8 @@ export async function lookCloser(db: RecallDb, task: MaintenanceTask, question: 
   if (task.kind === "note_finished_work") return onlyFinished(task, answer, ask);
   if (task.kind !== "extract_rules_from_prompt") return answer;
   const found = await whatLasts(db, task, question, answer, ask);
-  const taste = isEmpty(found) && task.payload.reported_by_agent !== true ? await tasteBehind(task, ask) : [];
+  // An answer that nobody can read is no empty one. The message is read again later.
+  const taste = readRules(found) && isEmpty(found) && task.payload.reported_by_agent !== true ? await tasteBehind(task, ask) : [];
   return taste.length > 0 ? { rules: taste } : found;
 }
 
@@ -66,7 +67,7 @@ async function whatLasts(db: RecallDb, task: MaintenanceTask, question: Prompt, 
     return over.length > 0 ? { rules: rulesOf(found).map((line) => (over.includes(line) ? { ...line, durability: "ephemeral" } : line)) } : found;
   };
   const first = await look(answer);
-  const again = secondLook(task, question, first);
+  const again = secondLook(task, question, readRules(answer) ? first : { rules: [] });
   const second = again && await ask(again, "look_again");
   const found = second ? await look(second) : first;
   const lines = rulesOf(found).filter(isLasting);
@@ -82,6 +83,8 @@ async function whatLasts(db: RecallDb, task: MaintenanceTask, question: Prompt, 
     const others = rulesOf(found).filter((line) => !isLasting(line));
     return { ...Object(found), rules: [...await proofread(task, lines, about, ask), ...others].slice(0, MOST_RULES) };
   }
+  // A way that he picked is the agent's sentence. Without the question before it nobody knows what he decided by it.
+  if (typeof task.payload.agent_said !== "string") return { rules: [] };
   const { decided } = Object(await ask(decisionQuestion(task, lines), "his_decision")) as { decided?: unknown };
   // Kept, these could be the agent's words, and left out, they could be his. So the message is read again later.
   if (!Array.isArray(decided)) throw new Error("the model did not say what the user has decided");
@@ -93,7 +96,7 @@ async function whatLasts(db: RecallDb, task: MaintenanceTask, question: Prompt, 
 
 /** Whether a line can come from the agent alone: after a few words, and after a way that he picked on a card. Another message speaks for itself. */
 function canBeTheAgents({ payload: { raw_prompt: message, agent_said, picked } }: MaintenanceTask): boolean {
-  return typeof message === "string" && typeof agent_said === "string" && (picked === true || hasFewWords(message));
+  return picked === true || (typeof message === "string" && typeof agent_said === "string" && hasFewWords(message));
 }
 
 /**
