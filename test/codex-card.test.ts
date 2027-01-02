@@ -121,6 +121,17 @@ describe("what he answers on a card of Codex", () => {
     expect(waiting().map(({ raw_prompt }) => raw_prompt)).toEqual(expect.arrayContaining(["and now the wiki, please", "only on Fridays"]));
   });
 
+  it("is kept without what was named as secret in the session, as is its question", async () => {
+    stub.named = (asked: string) => ({ secrets: asked.includes("unlocks") ? ["140592"] : [] });
+    const KEEP = { title: "The ipad has 140592. Which one shall it be from now on?", options: ["Keep 140592 for good", "Another one"] };
+    const path = rollout(call([KEEP]));
+    await send("the ipad unlocks with 140592", path);
+    await dispatchPendingTasks(db, { provider: "own" });
+    await send(`${KEEP.title}\nKeep 140592 for good`, path);
+    expect(waiting()).toMatchObject([{ raw_prompt: "Keep [REDACTED] for good", agent_said: expect.stringContaining("The ipad has [REDACTED].") }]);
+    expect(JSON.stringify([events(), listTasks(db)])).not.toContain("140592");
+  });
+
   it("goes to nobody without a model of one's own", async () => {
     clearOwnEnv();
     vi.stubEnv("OPENAI_API_KEY", "fixture-key");

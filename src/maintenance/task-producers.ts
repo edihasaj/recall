@@ -333,6 +333,8 @@ export function produceNoteMemoryTasks(
     .where(and(
       inArray(memories.status, ["active", "candidate"]),
       isNull(memories.note),
+      // What an agent finished is for nobody but the next agent, and no paid model gets to see it.
+      sql`json_extract(${memories.capture_context}, '$.finished_work') IS NULL`,
     ))
     .orderBy(desc(memories.injection_count), desc(memories.confidence))
     .limit(config.max_per_kind)

@@ -1,4 +1,5 @@
 import { and, desc, gte, inArray, isNotNull, lt, ne, sql } from "drizzle-orm";
+import { isFinishedWork } from "../capture/provenance.js";
 import type { RecallDb } from "../db/client.js";
 import { memories } from "../db/schema.js";
 import { rowToMemory } from "./memory-row.js";
@@ -6,18 +7,6 @@ import type { MemoryItem } from "../types.js";
 
 const MARKED_AT = sql`json_extract(${memories.capture_context}, '$.finished_work.at')`;
 const MARKED_SESSION = sql`json_extract(${memories.capture_context}, '$.finished_work.session')`;
-
-/** Whether a capture_context carries the finished-work marker. Works on stored rows and decoded memories. */
-export function isFinishedWorkCaptureContext(context: unknown): boolean {
-  if (typeof context === "string") {
-    try { context = JSON.parse(context); } catch { return false; }
-  }
-  return Boolean(context && typeof context === "object" && !Array.isArray(context)
-    && (context as { finished_work?: unknown }).finished_work && typeof (context as { finished_work?: unknown }).finished_work === "object");
-}
-
-export const isFinishedWorkMemory = (memory: Pick<MemoryItem, "capture_context">): boolean =>
-  isFinishedWorkCaptureContext(memory.capture_context);
 
 export interface FinishedWorkQuery {
   /** Only lines noted in this session. */
@@ -43,5 +32,6 @@ export function finishedWorkMemories(db: RecallDb, query: FinishedWorkQuery = {}
     .orderBy(desc(MARKED_AT))
     .limit(query.limit ?? 1000)
     .all()
-    .map(rowToMemory);
+    .map(rowToMemory)
+    .filter(isFinishedWork);
 }

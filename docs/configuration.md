@@ -197,7 +197,8 @@ memories and 20,000 characters in total. The limit includes headings and
 the count of omitted memories. Each part still fits in 9,000 characters.
 When there is no room for all, lines of other projects go first, then what
 you said once, and of each the oldest first. The last line says how many are
-left out.
+left out. [What agents finished](#finished-work) comes beside it, with at most
+3,000 characters more.
 
 Omitted memories stay eligible for search and later prompt matches.
 Retention and the full list at `/told` are unchanged.
@@ -220,12 +221,14 @@ the hook hands the last text of the agent to the background service, in Claude C
 and only in a session in which you typed something yourself. Your model writes down what is
 different from now on, in at most two lines: what was released, merged, switched on, sent, paid
 or measured to the end. Then it checks each line against the text once more. What is only in the
-code, in review, started, planned or advised is left out.
+code, in review, started, planned or advised is left out, and so is a line that tells a reader
+nothing, such as "PR 401 is merged". Of 86 lines from one week of real work a strong model found 80
+done, two still open and four with a wrong detail.
 
 Later sessions see these lines behind the list of your words. A heading of their own says that
 agents reported them, and that they are to look there before they call something missing or
-broken: the last 8 of the project, or the last 12 of all projects outside of one, each with its
-time. After 30 days they are dropped. When a later text of the same session says more about the
+broken: the last 12 of the project, also those that an agent finished for it in another folder, or
+the last 12 of all outside of a project, each with its time. After 30 days they are dropped. When a later text of the same session says more about the
 same thing, the new line takes the place of the old one.
 
 These lines are never your words: they set no rule, are never confirmed by themselves and wait for
@@ -381,7 +384,7 @@ A model judges what lasts. The patterns of path B only decide who is asked:
    - Whether the message changes one of the lines on the list that are nearest to it. People often do that in passing, beside an order or a question ("the gym: friday now"), and alone such a message holds nothing that lasts. The new line keeps all else that the older one says, and names what is over. Of 100 invented changes it found 98, and it took none of 60 messages for one that only looked like it: a question, an idea, an exception for today, what somebody else wants.
    - Whether the message reports a fault of what a line says ("the door sign says 9, repair that"). Then the line stays as it is, and what the message says about the fault is not saved as a fact. Of 40 invented reports 4 still counted as a change.
    - Whether each line still holds when the work of the message is done. "Fix the failing login and send the orders with the new courier" settles one thing: the courier. Over are also what you say about this one session, how a server or a page is right now, what you only ask, and what stands only in a text that you pasted. Of 203 right lines it kept 202, and of 31 wrong ones it refused 28. On a real list of 72 lines it refused four, all of them from pasted text.
-   - To look once more, when nothing is left of what it found: what you settle in passing, mostly as an order ("use Resend for that instead", "don't write to them again, they never answered"). Of 21 real messages that settled something, both questions together found 20.
+   - To look once more, when nothing is left of what it found: what you settle in passing, mostly as an order ("use Resend for that instead", "don't write to them again, they never answered"). Of 21 real messages that settled something, both questions together found 20, and 18 were left after the question above.
    - After an answer of fewer than four words ("yes", "the second one") and after a way that you pick on a card, whether you have decided each line by it. All that such a line says comes from the agent, and "it should always be on top, I think. Shall I print them now?" is no question about the top. Of 110 invented lines that misread such an answer it refused all, and of 46 right ones it kept 45. In place of a line that it refuses, Recall saves what your message says by itself about the same thing, read without the agent's text: after "The gallery branch is rebased. Shall I open the pull request now?" your "never force-push" becomes "Never force-push.", and not a line about that branch. It does so only when you say "never" or "from now on", or something else that the agent did not name at the end of its text or on the card, and never for a way that you pick, because the agent has written it. "english notes" after "Shall I write these notes in English or in German?" picks one of the two for now.
    - After an agent's report, whether [you said it yourself](#what-an-agent-reports).
 6. The applier creates one candidate memory per rule, unless a similar one of the same repo already says the same. It counts as said again only when it has the same words. Another name, number, day, place or tool, "may" instead of "must", "need not" instead of "do not", "they" instead of "we", a condition that is gone, or a direction turned round ("A depends on B", "B depends on A") makes a memory of its own. Only a whole part ("before pushing, run the tests") or an adverb such as "directly" may stand at another place. So a sentence that only looks alike never disappears. When two memories say the same after all, a [merge](#merging-near-duplicates) can join them later. If the new rule contradicts the similar one, for example because it endorses a host, account, path or tool that the other one excludes, the contradiction is recorded for `recall contradictions` review. Duplicate hook deliveries for the same prompt share one extraction task, and a high-risk rule that is said again is recognised even when the LLM varies the rule type. Promotion still flows through repetition or explicit confirm — the LLM judges, never auto-activates.
@@ -405,7 +408,8 @@ line counts as your word. It stands on the list, with your message and its time 
 says no more than you did: a number, a reason or a condition that only the agent wrote is left out.
 The words that the model names have to stand in your message, otherwise the line stays a
 report. So does one that you never said, and one that was only an order for the moment. When your
-message has brought the same line already, no second one is made. Of 119 real reports, 57 had such a
+message has brought the same line already, no second one is made. And no report ends a line of yours:
+only your own word does that. Of 119 real reports, 57 had such a
 message behind them.
 
 ### Path B — Regex fallback (no provider configured, or LLM explicitly disabled)

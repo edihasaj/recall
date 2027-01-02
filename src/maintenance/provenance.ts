@@ -7,7 +7,7 @@ import type { MemoryItem } from "../types.js";
 import {
   hasNonDurableProvenance,
   isMisattributedCorrection,
-  isUmpSourceRecord,
+  standsApart,
 } from "../capture/provenance.js";
 import { recordAuditWithSnapshot } from "../audit/trail.js";
 import { queueMemoryEmbeddingSync } from "../embeddings/embeddings.js";
@@ -124,7 +124,7 @@ export function quarantineGeneratedMemories(db: RecallDb, apply = false): string
 
 function isEligibleForQuarantine(memory: MemoryItem, selection: QuarantineSelection): boolean {
   if (memory.status === "rejected") return false;
-  if (isUmpSourceRecord(memory)) return false;
+  if (standsApart(memory)) return false;
   if (selection === "misattributed") {
     // The revertable cleanup action leaves transient rows to their own
     // retention; only the legacy command keeps its original reach.

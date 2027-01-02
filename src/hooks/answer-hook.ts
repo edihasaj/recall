@@ -1,6 +1,7 @@
 import type { RecallDb } from "../db/client.js";
 import { hasProviderConfigured } from "../credentials/keychain.js";
 import { enqueueNoteFinishedWork } from "../maintenance/task-producers.js";
+import { withoutNamed } from "../security/named-secrets.js";
 import { redactSensitiveText } from "../security/redaction.js";
 import { lastAnswerIn } from "./last-answer.js";
 import { resolveRepo } from "./hook-shared.js";
@@ -16,16 +17,14 @@ export interface AnswerHookInput {
   stop_hook_active?: boolean;
 }
 
-/** What the hook may read: a prompt the person typed in this session. */
+/** Whether a person has typed something in this session. A program whose name nobody knows is not taken for one. */
 function personTyped(db: RecallDb, sessionId: string): boolean {
-  const rows = db.$client.prepare(
+  return db.$client.prepare(
     `SELECT 1 FROM activity_events
-     WHERE session_id = ? AND json_extract(request, '$.name') = 'prompt_submitted'
-       AND (json_extract(result, '$.capture_skipped') IS NULL
-            OR json_extract(result, '$.capture_skipped') NOT IN ('automated', 'agent_authored', 'not_user_text'))
+     WHERE session_id = ? AND json_extract(request, '$.name') = 'prompt_submitted' AND json_extract(request, '$.typed') = 1
+       AND COALESCE(json_extract(result, '$.capture_skipped'), '') NOT IN ('automated', 'agent_authored', 'not_user_text', 'card_answer')
      LIMIT 1`,
-  ).get(sessionId);
-  return Boolean(rows);
+  ).get(sessionId) !== undefined;
 }
 
 /**
@@ -48,7 +47,7 @@ export function noteFinishedWorkFromAnswer(db: RecallDb, input: AnswerHookInput)
       repo: resolveRepo(input.repo, input.repo_path),
       agent: input.agent ?? null,
       at: new Date().toISOString(),
-      answer: redactSensitiveText(answer),
+      answer: withoutNamed(input.session_id, { answer: redactSensitiveText(answer) }, "answer").answer,
     });
     if (queued) wakeDispatcherBestEffort();
   } catch {

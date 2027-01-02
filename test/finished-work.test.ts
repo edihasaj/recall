@@ -43,7 +43,7 @@ function fresh() { db = freshOwnStore(); }
 function typed(session_id: string, skipped?: string) {
   createActivityEvent(db, {
     session_id, source: "hook", event_type: "session_event", repo: "acme/cafe",
-    request: { name: "prompt_submitted" },
+    request: { name: "prompt_submitted", typed: true },
     result: skipped ? { capture_skipped: skipped } : {},
   });
 }
@@ -204,7 +204,7 @@ describe("finished work", () => {
     return queryMemories(db, { repo: "acme/cafe" }).map(({ text }) => text);
   }
 
-  it.each(["open", "other"])("keeps the note that the answer calls finished, and not the one that is '%s'", async (verdict) => {
+  it.each(["open", "other", "empty"])("keeps the note that the answer calls finished, and not the one that is '%s'", async (verdict) => {
     expect(await notes({ notes: [{ note: 1, says: "I deployed Recall", verdict: "done" }, { note: 2, says: "All 12", verdict }] })).toEqual([two.lines[0]!.text]);
     const asked = JSON.stringify(server!.aboutFinished[0]!.body);
     for (const shown of [ANSWER, `1. ${two.lines[0]!.text}`, `2. ${two.lines[1]!.text}`]) expect(asked).toContain(shown);
@@ -284,7 +284,7 @@ describe("finished work", () => {
     const block = finishedWorkBlock(db, "acme/menu")!;
     for (const shown of ["The billing page", "The menu project"]) expect(block).toContain(shown);
     for (const other of ["Recall 1.4.0", "The price list"]) expect(block).not.toContain(other);
-    expect(finishedWorkBlock(db, null)!).toContain("acme/cafe: The price list");
+    expect(finishedWorkBlock(db, null)!).toContain("The price list is sent to the printer. (from a session in acme/cafe)");
     expect(finishedWorkBlock(db, "other/shop")).toBeNull();
   });
 
@@ -310,11 +310,12 @@ describe("finished work", () => {
 
   it("other makers leave marked memories alone: dedupe and promotion", () => {
     const text = "Recall 1.4.0 was deployed to the MacBook.";
-    apply(ANSWER, text);
-    createMemory(db, { type: "decision", text, scope: "repo", repo: "acme/cafe", source: "user_correction", confidence: 0.9, evidence: [{ type: "session_correction", session: "u1", timestamp: "2027-01-01T09:00:00.000Z", typed: true }] });
+    const [noted] = apply(ANSWER, text).memory_ids!;
+    const his = createMemory(db, { type: "decision", text, scope: "repo", repo: "acme/cafe", source: "user_correction", confidence: 0.9, evidence: [{ type: "session_correction", session: "u1", timestamp: "2027-01-01T09:00:00.000Z", typed: true }] });
+    expect(his).not.toBe(noted);
     expect(planDedupeExact(db)).toHaveLength(0);
     db.update(memories).set({ repetition_count: 2 }).where(eq(memories.repo, "acme/cafe")).run();
-    expect(planPromotions(db, { fragmentReasons: () => [] })).toHaveLength(0);
+    expect(planPromotions(db, { fragmentReasons: () => [] }).map(({ memory_id }) => memory_id)).not.toContain(noted);
   });
 
   it("handleSessionEndHook notes only with a last assistant turn, never from a transcript", async () => {

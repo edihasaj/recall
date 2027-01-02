@@ -122,7 +122,7 @@ export function pruneMemories(
   // Finished work lasts 30 days, then it is rejected. The display already
   // leaves older lines out; this removes the rows.
   const finishedCutoff = new Date(now - 30 * dayMs).toISOString();
-  for (const mem of finishedWorkMemories(db, { before: finishedCutoff, limit: 10_000 })) {
+  for (const mem of finishedWorkMemories(db, { repos: cfg.repo ? [cfg.repo] : undefined, before: finishedCutoff, limit: 10_000 })) {
     if (!cfg.dry_run) {
       const before = getMemory(db, mem.id);
       db.update(memories)

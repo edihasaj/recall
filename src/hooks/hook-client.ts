@@ -24,6 +24,9 @@ import {
 import { initDb } from "../db/client.js";
 import { noteFinishedWorkFromAnswer, type AnswerHookInput } from "./answer-hook.js";
 
+/** Nobody waits for a note. The answer to a message does, so there the hooks wait longer for a busy service. */
+const ANSWER_TIMEOUT_MS = 2_000;
+
 /** End of a turn: queue a note of what the agent finished. Prints nothing. */
 export async function executeAnswerHook(input: AnswerHookInput, opts: HookExecutionOptions = {}): Promise<void> {
   const sent: AnswerHookInput = typeof input.last_assistant_message === "string"
@@ -35,7 +38,7 @@ export async function executeAnswerHook(input: AnswerHookInput, opts: HookExecut
   }
   // An older service answers 404 here: then do nothing, do not fall back to
   // the hook process, whose environment has no own-model settings.
-  const daemonResult = await postHookToDaemon<{ status: string }>("/hook/answer", sent, opts, { status: "ok" });
+  const daemonResult = await postHookToDaemon<{ status: string }>("/hook/answer", sent, { daemonTimeoutMs: ANSWER_TIMEOUT_MS, ...opts }, { status: "ok" });
   if (daemonResult) return;
   noteFinishedWorkFromAnswer(opts.db ?? initDb(), sent);
 }

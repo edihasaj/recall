@@ -82,23 +82,18 @@ export async function blankSecrets(db: RecallDb, task: MaintenanceTask, ask: (qu
   return next;
 }
 
-/** The answer at the end of a turn goes to the own model only, and only with secrets blanked first. */
+/** The same for what an agent wrote at the end of a turn. It is no word of the user, so nothing of it stays secret in what he types later. */
 async function blankFinishedWorkSecrets(db: RecallDb, task: MaintenanceTask, ask: (question: Prompt) => Promise<unknown>): Promise<MaintenanceTask | null> {
-  const { answer, secrets_checked: isChecked, ...others } = task.payload;
+  const { answer, secrets_checked: isChecked } = task.payload;
   if (isChecked || typeof answer !== "string" || !mayHoldSecret(answer)) return task;
-  const named = namedIn([answer], await ask(questionAbout(answer)).catch(unlessServerIsAway));
-  if (!named) return null;
-  const values = named[0] ?? [];
-  if (values.length === 0) {
-    const payload = { ...others, answer, secrets_checked: true };
-    db.update(memoryMaintenanceTasks).set({ payload }).where(eq(memoryMaintenanceTasks.id, task.id)).run();
-    return { ...task, payload };
-  }
-  blankInSession(db, task, answer, values, values);
-  const blankedAnswer = longestFirst(values).reduce((text, value) => text.replaceAll(value, REDACTED), answer);
-  const payload = { ...others, answer: blankedAnswer, secrets_checked: true };
-  db.update(memoryMaintenanceTasks).set({ payload }).where(eq(memoryMaintenanceTasks.id, task.id)).run();
-  return { ...task, payload };
+  const values = namedIn([answer], await ask(questionAbout(answer)))?.[0];
+  if (!values) return null;
+  if (values.length > 0) blankInSession(db, task, answer, values, []);
+  const payload = { ...blankFields(task.payload, values), secrets_checked: true };
+  // Its key was made of the text as it was.
+  const next = { ...task, payload, ...(values.length > 0 ? { target_key: targetKey(task.kind, randomUUID()) } : {}) };
+  db.update(memoryMaintenanceTasks).set({ payload: next.payload, target_key: next.target_key }).where(eq(memoryMaintenanceTasks.id, task.id)).run();
+  return next;
 }
 
 function unlessServerIsAway(err: unknown): null {

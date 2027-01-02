@@ -50,7 +50,7 @@ export function isTaskLimitedRule(text: string): boolean {
 }
 
 export function hasNonDurableProvenance(memory: MemoryItem): boolean {
-  return isUmpSourceRecord(memory)
+  return standsApart(memory)
     || isTaskLimitedRule(memory.text)
     || isFixedReplyInstruction(memory.text)
     || hasOnlyTaskLimitedEvidence(memory);
@@ -91,7 +91,7 @@ export function hasOnlyAgentAuthoredEvidence(memory: MemoryItem): boolean {
  * correction always clears it.
  */
 export function isMisattributedCorrection(memory: MemoryItem): boolean {
-  if (memory.source !== "user_correction" || isUmpSourceRecord(memory)) return false;
+  if (memory.source !== "user_correction" || standsApart(memory)) return false;
   const contexts = correctionEvidenceContexts(memory);
   return contexts.length > 0 && contexts.every((context) =>
     isGeneratedCaptureContext(context) || isAgentAuthoredEvidenceContext(context),
@@ -123,6 +123,22 @@ export function isUmpSourceCaptureContext(context: unknown): boolean {
 export function isUmpSourceRecord(memory: MemoryItem): boolean {
   return isUmpSourceCaptureContext(memory.capture_context);
 }
+
+/** Whether an agent has reported it as finished work. Takes a stored row as it is. */
+export function isFinishedWorkCaptureContext(context: unknown): boolean {
+  const marker = (context as { finished_work?: unknown } | null | undefined)?.finished_work;
+  return marker != null && typeof marker === "object" && !Array.isArray(marker);
+}
+
+/** What an agent finished. What the user has said himself is a line of his, whatever else stands on it. */
+export const isFinishedWork = (memory: MemoryItem): boolean =>
+  isFinishedWorkCaptureContext(memory.capture_context) && !isUsersOwn(memory);
+
+/**
+ * Kept beside the user's lines and never one of them: a source record of UMP and a note of finished work. No message of
+ * his is added to it, and neither a repetition nor a yes makes it a rule.
+ */
+export const standsApart = (memory: MemoryItem): boolean => isUmpSourceRecord(memory) || isFinishedWork(memory);
 
 export const EXPLICIT_CONFIRM_CONTEXT = "user explicitly confirmed";
 /** What the user typed into the app as a memory. */

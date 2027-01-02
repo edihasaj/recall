@@ -4,6 +4,7 @@ import { markedIn, typedPart } from "../src/capture/attached.js";
 import { clearKeychainReadCache } from "../src/credentials/keychain.js";
 import { closeDb } from "../src/db/client.js";
 import { handlePromptHook } from "../src/hooks/hook-handlers.js";
+import { dispatchPendingTasks } from "../src/maintenance/dispatcher.js";
 import { listTasks } from "../src/maintenance/tasks.js";
 import { listActivityEvents } from "../src/models/activity.js";
 import { clearOwnEnv, freshOwnStore, startOwnStub, useOwnEnv, type OwnStub } from "./helpers/own-server.js";
@@ -53,6 +54,23 @@ describe("a typed message with more behind it", () => {
     await handlePromptHook({ text, repo: "acme/shop", session_id: "s1", agent: "claude-code", typed: true }, { db });
     expect(listTasks(db, { status: "pending" }).map(({ payload }) => payload)).toEqual(read ? [expect.objectContaining(read)] : []);
     if (read) expect(JSON.stringify(listActivityEvents(db, { session_id: "s1" }))).not.toMatch(/the old shop|always be CSV/);
+  });
+
+  it("is kept without what was named as secret in the session, also where it is marked", async () => {
+    stub = await startOwnStub();
+    useOwnEnv(stub.url);
+    vi.stubEnv("RECALL_EMBEDDINGS_DISABLED", "true");
+    vi.stubEnv("RECALL_LLM_CAPTURE_DISABLED", undefined);
+    vi.stubEnv("PATH", "/nonexistent");
+    clearKeychainReadCache();
+    const db = freshOwnStore();
+    const types = (text: string) => handlePromptHook({ text, repo: "acme/shop", session_id: "s1", agent: "claude-code", typed: true }, { db });
+    stub.named = (asked: string) => ({ secrets: asked.includes("unlocks") ? ["140592"] : [] });
+    await types("the ipad unlocks with 140592");
+    await dispatchPendingTasks(db, { provider: "own" });
+    await types(`[assistant-quote-1] \n\nyes${marks({ text: "Shall the ipad always have 140592?" })}`);
+    expect(listTasks(db, { status: "pending" }).map(({ payload }) => payload)).toMatchObject([{ raw_prompt: "yes", agent_said: "Shall the ipad always have [REDACTED]?" }]);
+    expect(JSON.stringify([listTasks(db), listActivityEvents(db, { session_id: "s1" })])).not.toContain("140592");
   });
 });
 

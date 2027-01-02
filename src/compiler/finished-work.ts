@@ -9,9 +9,8 @@ export const FINISHED_WORK_HEADING =
   "Finished lately, as agents reported it at the end of their work. These are not the user's words. Before you say that something is missing, still open or broken, or start to build it, look here first. Check a detail in the project itself before you rely on it:";
 
 const MAX_AGE_DAYS = 30;
-const MAX_IN_PROJECT = 8;
-const MAX_EVERYWHERE = 12;
-const MAX_CHARS = 2_500;
+const MAX_LINES = 12;
+const MAX_CHARS = 3_000;
 
 export function finishedWorkOf(memory: Pick<MemoryItem, "capture_context">): { at: string; session: string } | null {
   const marker = memory.capture_context?.finished_work;
@@ -27,11 +26,12 @@ export function finishedWorkBlock(db: RecallDb, repo: string | null, now = new D
   const here = repo ? memoryRepoAliases(db, repo) : null;
   const found = finishedWorkMemories(db, { since })
     .filter((memory) => !here || here.includes(memory.repo ?? "") || mentionsRepoName(memory.text, here))
-    .slice(0, here ? MAX_IN_PROJECT : MAX_EVERYWHERE);
+    .slice(0, MAX_LINES);
   if (found.length === 0) return null;
+  // The folder of the session and not always the project of the line: one session often works for several.
   const lines = found.reverse().map((memory) => {
-    const name = !here && memory.repo ? `${memory.repo}: ` : "";
-    return `${renderSaidAt(Date.parse(finishedWorkOf(memory)!.at))} ${name}${memory.text}`;
+    const where = !here && memory.repo ? ` (from a session in ${memory.repo})` : "";
+    return `${renderSaidAt(Date.parse(finishedWorkOf(memory)!.at))} ${memory.text}${where}`;
   });
   let kept = lines;
   while (kept.length > 0 && `${FINISHED_WORK_HEADING}\n${kept.join("\n")}`.length > MAX_CHARS) kept = kept.slice(1);

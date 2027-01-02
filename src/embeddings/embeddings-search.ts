@@ -14,7 +14,7 @@ import { isRerankerEnabled, rerankCandidateMinSimilarity, rerankerTopK, rerankFt
 import { retrievalText } from "../models/retrieval-text.js";
 import { rowToMemory } from "../models/memory-row.js";
 import { deserializeEmbedding, projectEmbeddingToIndex, shouldEmbedMemory } from "./embeddings-store.js";
-import { isFinishedWorkCaptureContext } from "../models/finished-work.js";
+import { isFinishedWorkCaptureContext } from "../capture/provenance.js";
 import { generateEmbedding } from "./embeddings-generate.js";
 
 const MIN_HYBRID_VECTOR_SIMILARITY = (() => {

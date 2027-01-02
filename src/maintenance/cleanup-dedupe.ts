@@ -8,8 +8,7 @@ import {
   memoryInjections,
 } from "../db/schema.js";
 import { appendEvidence, getMemory } from "../models/memory.js";
-import { hasNonDurableProvenance, isUmpSourceCaptureContext, isUserWritten, isUsersOwn } from "../capture/provenance.js";
-import { isFinishedWorkCaptureContext } from "../models/finished-work.js";
+import { hasNonDurableProvenance, isFinishedWorkCaptureContext, isUmpSourceCaptureContext, isUserWritten, isUsersOwn } from "../capture/provenance.js";
 import { recordAuditWithSnapshot } from "../audit/trail.js";
 import { DEFAULT_ACTOR, type DedupeExactPlan } from "./cleanup-types.js";
 

@@ -6,8 +6,7 @@ import {
   loadEmbeddingConfigFromEnv,
   loadStoredVectors,
 } from "../embeddings/embeddings.js";
-import { isUmpSourceCaptureContext } from "../capture/provenance.js";
-import { isFinishedWorkCaptureContext } from "../models/finished-work.js";
+import { isFinishedWorkCaptureContext, isUmpSourceCaptureContext } from "../capture/provenance.js";
 import { mergeConflict } from "../capture/merge-guard.js";
 import { insertTaskIdempotent } from "./task-queue.js";
 import type { EnqueueConfig } from "./task-queue.js";

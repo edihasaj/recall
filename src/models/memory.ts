@@ -4,7 +4,7 @@ import {
   EXPLICIT_CONFIRM_CONTEXT,
   hasNonDurableProvenance,
   hasUsersYes,
-  isUmpSourceRecord,
+  standsApart,
   isUserWritten,
 } from "../capture/provenance.js";
 import { isHighRiskRule } from "../capture/correction-detect.js";
@@ -39,8 +39,8 @@ export function promoteMemory(
   if (!mem) return false;
   if (mem.status === "rejected") return false; // must use reactivate
   // Full UMP records are source assertions. Confirming their evidence must not
-  // silently turn them into automatic coding instructions.
-  if (isUmpSourceRecord(mem)) return false;
+  // silently turn them into automatic coding instructions. Neither is a note of finished work a rule.
+  if (standsApart(mem)) return false;
   if (reason !== "explicit_confirm" && hasNonDurableProvenance(mem)) return false;
   if (reason !== "explicit_confirm" && mem.status !== "active" && waitsForTheUser(mem)) return false;
 

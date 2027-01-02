@@ -1,8 +1,10 @@
 import { createHash } from "node:crypto";
 import type { RecallDb } from "../db/client.js";
 import { createMemory, getMemory, listRepos, rejectMemory } from "../models/memory.js";
-import { finishedWorkMemories, isFinishedWorkMemory } from "../models/finished-work.js";
+import { normalizeDedupeText } from "../models/dedupe.js";
+import { finishedWorkMemories } from "../models/finished-work.js";
 import { isTypedIn } from "../capture/own-words.js";
+import { isFinishedWork } from "../capture/provenance.js";
 import { decideCaptureScope } from "../capture/scope.js";
 import { withoutSecret } from "../security/redaction.js";
 import type { MaintenanceTask } from "../types.js";
@@ -62,14 +64,16 @@ const SYSTEM = [
   "Respond with a single JSON object matching the required schema, no prose, no markdown fences.",
 ].join("\n");
 
-// Of 90 real answers the first question brought a line for 30, and a few of these lines were still open or said of one
-// thing what the text says of another one. Asked about each line once more, with the words to copy first, the model left
-// 33 lines, and 32 of them were right.
+// A few lines of the first question were still open, or said of one thing what the text says of another one. So each line
+// is asked about once more, with the words to copy first. Of 236 real answers of one week 64 brought 86 lines in the end.
+// A strong model found 80 of them done, two still open and four with a detail that the text does not have. 15 of the 80
+// told a reader nothing. "empty" came for those, and all the others stayed.
 const CHECK = [
-  "An agent has written the text below at the end of its turn. Somebody took notes from it for a page with the title \"What is done\". Check each note against the whole text. Look first for what the text says about this very thing, and copy it. Look then whether it says further down that it still has to be merged, released, installed or put online. Then give a verdict:",
+  "An agent has written the text below at the end of its turn. Somebody took notes from it for a page with the title \"What is done\". Later agents read only this page and not the text. Check each note against the whole text. Look first for what the text says about this very thing, and copy it. Look then whether it says further down that it still has to be merged, released, installed or put online. Then give a verdict:",
   "'done': it is merged, released, live, installed, switched, sent or measured to the end, and what the note says stands in the text about the same thing. It is also 'done' when only a try in real life is still to come, and when the note is shorter than the text.",
   "'open': it still waits, runs, is built, tested or reviewed, is repaired in the code only, or will only happen when something else has happened.",
   "'other': the note says something else than the text. For example it says of one product, file or person what the text says of another one, or it has a number or a reason that the text does not have.",
+  "'empty': it is done, but the note does not say what is different now, so a reader of the page learns nothing from it: 'PR 401 is merged.', 'The fix is live.', 'The change is pushed to the tools project.', 'The corrected notes are online.', 'The merge is confirmed.'",
   "Respond with a single JSON object matching the required schema, no prose, no markdown fences.",
 ].join("\n");
 
@@ -97,7 +101,7 @@ export async function onlyFinished(
     "THE NOTES:",
     ...lines.map(({ text }, at) => `${at + 1}. ${text}`),
     "",
-    'Return JSON with one entry for each note: {"notes": [{"note": number, "says": string, "verdict": "done"|"open"|"other"}]}. "says" is what the text says about this very thing, copied word for word.',
+    'Return JSON with one entry for each note: {"notes": [{"note": number, "says": string, "verdict": "done"|"open"|"other"|"empty"}]}. "says" is what the text says about this very thing, copied word for word.',
   ].join("\n");
   const { notes } = Object(await ask({ system: CHECK, user, max_output_tokens: 900 }, "is_finished")) as { notes?: Array<{ note?: unknown; verdict?: unknown } | null> };
   const done = (Array.isArray(notes) ? notes : []).filter((one) => one?.verdict === "done").map((one) => Number(one!.note));
@@ -162,7 +166,7 @@ function replacePrior(db: RecallDb, sessionId: string, prior: readonly FinishedW
     const old = prior[at - 1];
     if (!old) continue;
     const memory = getMemory(db, old.id);
-    if (memory && isFinishedWorkMemory(memory) && memory.capture_context?.finished_work?.session === sessionId) {
+    if (memory && isFinishedWork(memory) && memory.capture_context?.finished_work?.session === sessionId) {
       rejectMemory(db, old.id, "finished_work_replaced");
     }
   }
@@ -184,6 +188,8 @@ export function applyNoteFinishedWork(db: RecallDb, task: MaintenanceTask, resul
     if (!text) continue;
     replacePrior(db, sessionId, Array.isArray(payload.prior) ? payload.prior : [], line.replaces);
     const decision = decideCaptureScope(knownRepos, repo, text, repo ? "repo" : "global", null);
+    const words = normalizeDedupeText(text);
+    if (finishedWorkMemories(db).some((memory) => memory.repo === decision.repo && normalizeDedupeText(memory.text) === words)) continue;
     const id = createMemory(db, {
       type: "decision",
       text,
@@ -193,6 +199,8 @@ export function applyNoteFinishedWork(db: RecallDb, task: MaintenanceTask, resul
       source: "user_correction",
       confidence: 0.35,
       auto_inject: false,
+      // With a key, the same words of the user would end in this note and go with it after 30 days.
+      dedupe: false,
       evidence: [{
         type: "session_correction",
         session: sessionId,

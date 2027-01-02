@@ -6,8 +6,7 @@ import { normalizeDedupeText } from "../models/dedupe.js";
 import { storedPlace, type CreateMemoryInput } from "../models/memory-create.js";
 import { queryMemories } from "../models/memory.js";
 import { closestStatement, mayRepeat, type ClosestStatement } from "./merge-guard.js";
-import { isUmpSourceRecord } from "./provenance.js";
-import { isFinishedWorkMemory } from "../models/finished-work.js";
+import { isFinishedWorkCaptureContext, standsApart } from "./provenance.js";
 
 // --- Text similarity (simple word overlap) ---
 
@@ -69,7 +68,7 @@ export function isSimilarToRejectedFragment(
   threshold = REJECTED_EXEMPLAR_THRESHOLD,
 ): boolean {
   const rejected = queryMemories(db, { status: "rejected" })
-    .filter((m) => (m.source === "user_correction" || m.source === "user_reported_review") && !isFinishedWorkMemory(m));
+    .filter((m) => (m.source === "user_correction" || m.source === "user_reported_review") && !isFinishedWorkCaptureContext(m.capture_context));
   for (const exemplar of rejected) {
     if (textSimilarity(text, exemplar.text) < threshold) continue;
     if (!isHumanRejection(db, exemplar.id)) continue;
@@ -121,7 +120,7 @@ export async function findDuplicateMemory(
     .filter((m) => m.status !== "rejected" && mayRepeat(m, { type, path_scope: place.path_scope }))
     // A UMP source record is a protocol assertion, not a capture target:
     // merging a correction into it would overwrite its stored record.
-    .filter((m) => !isUmpSourceRecord(m));
+    .filter((m) => !standsApart(m));
 
   // createMemory returns the existing memory when only case, spaces or the final
   // punctuation differ. That is a repeat too, and it has to be counted as one.

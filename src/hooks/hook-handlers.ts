@@ -209,9 +209,10 @@ export async function handlePromptHook(
       });
     }
 
-    // The list at the start of a session is soon forgotten. One line brings an agent back to it.
+    // The list at the start of a session is soon forgotten. One line brings an agent back to it. What agents finished is
+    // nothing to follow, so alone it needs none.
     const remind = promptInjectionEnabled && !generated && sessionListEnabled()
-      && sessionListParts(db, sessionId).length > 0;
+      && sessionListParts(db, sessionId).some(({ memory_ids }) => memory_ids.length > 0);
     const promptInjection = remind ? withReminder(injection) : injection;
 
     return {
