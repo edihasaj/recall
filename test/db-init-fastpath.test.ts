@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import Database from "better-sqlite3";
+import { spawn } from "node:child_process";
 import { mkdtempSync, readFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { tmpdir } from "node:os";
@@ -48,6 +49,26 @@ describe("initDb fast path", () => {
       blocker.close();
     }
   });
+
+  it("is brought up to date once when several processes open it at the same moment", async () => {
+    const path = join(mkdtempSync(join(tmpdir(), "recall-fastpath-together-")), "test.db");
+    const old = initStandaloneDb(path);
+    old.$client.exec("drop table finished_work");
+    old.$client.exec("delete from __drizzle_migrations where created_at = (select max(created_at) from __drizzle_migrations)");
+    old.$client.pragma(`user_version = ${RECALL_DB_USER_VERSION - 1}`);
+    old.$client.close();
+    const client = new URL("../src/db/client.ts", import.meta.url).href;
+    const script = `const { initStandaloneDb } = await import(${JSON.stringify(client)});
+      while (Date.now() < ${Date.now() + 2_000});
+      process.stdout.write(String(initStandaloneDb(${JSON.stringify(path)}).$client.pragma("user_version", { simple: true })));`;
+    const open = () => new Promise<string>((resolve) => {
+      const child = spawn(process.execPath, ["--import", "tsx", "--input-type=module", "-e", script]);
+      let said = "";
+      for (const stream of [child.stdout, child.stderr]) stream.on("data", (part) => { said += part; });
+      child.on("close", () => resolve(said));
+    });
+    expect(await Promise.all([open(), open(), open(), open()])).toEqual(Array(4).fill(String(RECALL_DB_USER_VERSION)));
+  }, 30_000);
 
   it("does not downgrade user_version when an older binary opens a newer DB", () => {
     process.env.RECALL_EMBEDDINGS_DISABLED = "true";
