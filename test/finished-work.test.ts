@@ -287,7 +287,7 @@ describe("finished work", () => {
     expect(pruneMemories(db).finished_work_deleted).toEqual([]);
     atDay(31);
     expect(pruneMemories(db, { dry_run: true })).toMatchObject({ finished_work_deleted: [id], total: 1 });
-    expect(texts()).toHaveLength(1);
+    expect(db.select().from(finishedWork).all()).toHaveLength(1);
     expect(pruneMemories(db).finished_work_deleted).toEqual([id]);
     expect(db.select().from(finishedWork).all()).toEqual([]);
   });

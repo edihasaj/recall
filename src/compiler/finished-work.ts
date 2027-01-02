@@ -1,6 +1,6 @@
 import { mentionsRepoName } from "../capture/scope.js";
 import type { RecallDb } from "../db/client.js";
-import { FINISHED_WORK_DAYS, finishedWorkNotes } from "../models/finished-work.js";
+import { finishedWorkNotes } from "../models/finished-work.js";
 import { isSameProject, memoryRepoAliases } from "../repo/aliases.js";
 import { renderSaidAt } from "./context-render.js";
 
@@ -15,9 +15,8 @@ const MAX_CHARS = 3_000;
  * it works in another folder, so what names this project belongs here too. Outside of any project, that of all.
  */
 export function finishedWorkBlock(db: RecallDb, repo: string | null, now = new Date()): string | null {
-  const since = new Date(now.getTime() - FINISHED_WORK_DAYS * 86_400_000).toISOString();
   const names = repo ? memoryRepoAliases(db, repo) : [];
-  const found = finishedWorkNotes(db, { since })
+  const found = finishedWorkNotes(db, { now: now.getTime() })
     .filter((note) => !repo || (note.repo && isSameProject(note.repo, repo)) || mentionsRepoName(note.text, names))
     .slice(0, MAX_LINES);
   if (found.length === 0) return null;

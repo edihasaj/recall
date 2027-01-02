@@ -87,7 +87,7 @@ prompts. The prompt event is recorded with `automated: true`.
 | Codex `exec`, a subagent, `codex mcp-server` | A program. Codex says so in the first line of the rollout |
 | `claude -p`, Claude Code's MCP server and GitHub action | A program. Claude Code says so in `CLAUDE_CODE_ENTRYPOINT`. In the [Mac App Store edition](mac-app-store.md#agent-connections) the hook passes it on only when its command names `X-Claude-Code-Entrypoint` |
 | One that is not saved, such as `codex exec --ephemeral`, `claude -p --no-session-persistence`, or what the Codex app asks by itself | A program, because nobody can come back to it |
-| Claude Code that another agent has started, whatever name it carries | A program. Another agent stands above it, with a shell or a script between them, or it is a `claude -p` without a terminal |
+| Claude Code that another agent has started, whatever name it carries | A program. Another agent stands above it, with a shell or a script between them, or nobody can type to it: it has no terminal and gets no stream of messages from an app |
 | The terminal, VS Code and JetBrains, the desktop apps of Claude and Codex, T3 Code | You. T3 Code marks what other agents send, and those messages are left out |
 | The Agent SDKs, any other agent or app, an unreadable rollout, everything that an older version saved | Nobody knows |
 

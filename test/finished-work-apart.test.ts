@@ -97,12 +97,18 @@ describe("a note", () => {
     expect(finishedWorkBlock(db, repo)).not.toContain(NOTE);
   });
 
-  it("goes after 30 days only in the project that is cleaned up", () => {
+  it("goes after 30 days only in the project that is cleaned up, whatever name it has there", () => {
     const long_ago = new Date(Date.now() - 40 * 86_400_000).toISOString();
-    note(NOTE, repo, long_ago);
+    note(NOTE, "cafe", long_ago);
     note(NOTE, "acme/other", long_ago);
     expect(pruneMemories(db, { repo }).finished_work_deleted).toHaveLength(1);
-    expect(finishedWorkNotes(db)).toMatchObject([{ repo: "acme/other" }]);
+    expect(db.select().from(finishedWork).all()).toMatchObject([{ repo: "acme/other" }]);
+  });
+
+  it("can be written down again when the one with the same words is over", () => {
+    note(NOTE, repo, new Date(Date.now() - 31 * 86_400_000).toISOString());
+    note();
+    expect(finishedWorkNotes(db)).toMatchObject([{ text: NOTE, at: AN_HOUR_AGO }]);
   });
 
   it("is listed and thrown out by a command", async () => {
@@ -183,6 +189,19 @@ describe("the text at the end of a turn", () => {
     expect(db.select().from(finishedWork).all()).toMatchObject([{ text: "The door of the store opens with [REDACTED] now.", quote: "The door of the store opens with [REDACTED] now." }]);
     // Whoever knows the rest of the text could find the number with the old key.
     expect(listTasks(db, { kinds: ["note_finished_work"] })[0]!.target_key).not.toBe(before);
+  });
+
+  it("loses it also when its task is over and holds no text any more", async () => {
+    queue("The new lock is set up, and the door of the store opens now with 140592 every day.");
+    says({ lines: [] });
+    await dispatch();
+    const over = () => listTasks(db, { kinds: ["note_finished_work"] })[0]!;
+    const before = over();
+    expect(JSON.stringify(before)).not.toContain("140592");
+    await types("the door of the store opens with 140592, tell nobody");
+    stub.named = { secrets: ["140592"] };
+    await dispatchPendingTasks(db, { provider: "own", kinds: ["extract_rules_from_prompt"] });
+    expect([before.status, over().target_key === before.target_key]).toEqual(["completed", false]);
   });
 
   it("holds no agent up when the service is busy", async () => {

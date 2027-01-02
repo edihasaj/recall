@@ -219,9 +219,9 @@ function blankInSession(db: RecallDb, task: MaintenanceTask, message: string, va
   const others = and(ne(memoryMaintenanceTasks.id, task.id), sql`json_extract(${memoryMaintenanceTasks.payload}, '$.session_id') = ${session}`);
   for (const { id, kind, payload } of db.select().from(memoryMaintenanceTasks).where(others).all()) {
     const next = blanked(payload as MaintenanceTask["payload"]);
-    if (next === payload) continue;
+    // A task that is over has lost its text, and its key still tells it.
     const isOfText = kind === "extract_rules_from_prompt" || kind === "note_finished_work";
-    db.update(memoryMaintenanceTasks).set(isOfText ? withNewKey(kind, next) : { payload: next }).where(eq(memoryMaintenanceTasks.id, id)).run();
+    if (isOfText || next !== payload) db.update(memoryMaintenanceTasks).set(isOfText ? withNewKey(kind, next) : { payload: next }).where(eq(memoryMaintenanceTasks.id, id)).run();
   }
   for (const { id, text, quote } of db.select().from(finishedWork).where(eq(finishedWork.session, session)).all()) {
     const said = { text, quote };
