@@ -24,9 +24,9 @@ afterEach(async () => {
 });
 
 describe("own model call limit and lease", () => {
-  it("derives the dispatcher lease from the call limit: nine calls plus a margin", () => {
+  it("derives the dispatcher lease from the call limit: eleven calls plus a margin", () => {
     expect(OWN_CALL_TIMEOUT_MS).toBe(120_000);
-    expect(OWN_LEASE_SECONDS).toBeGreaterThanOrEqual((9 * OWN_CALL_TIMEOUT_MS) / 1000 + 60);
+    expect(OWN_LEASE_SECONDS).toBeGreaterThanOrEqual((11 * OWN_CALL_TIMEOUT_MS) / 1000 + 60);
   });
 
   it("ends a call at timeout_ms when the server never answers", async () => {

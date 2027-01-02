@@ -86,7 +86,7 @@ describe("own client", () => {
       return [(stub.requests.at(-1)!.body.messages as Array<{ content: string }>)[2]!.content, text];
     };
     // The server goes on with it, or it does not know how to and begins anew.
-    for (const content of [whole.slice(2), whole]) expect(await ask(without, content)).toEqual([`${without}{"`, whole]);
+    for (const content of [whole.slice(2), `\n${whole.slice(2)}`, whole]) expect(await ask(without, content)).toEqual([`${without}{"`, whole]);
     // The setting opens its thoughts, or no JSON is wanted.
     expect(await ask("<think>", `He wants it.</think>${whole}`)).toEqual(["<think>", whole]);
     expect(await ask(without, "A text", "stop", false)).toEqual([without, "A text"]);

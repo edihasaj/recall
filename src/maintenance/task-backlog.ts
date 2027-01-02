@@ -6,9 +6,9 @@ import type { EnqueueConfig } from "./task-queue.js";
 
 // Pending work that waits: expiry, the backlog caps and the wait after a failed call.
 
-/** A task that is over. What the agent wrote before a message was only for the question about it, so it goes now. */
+/** A task that is over. What an agent wrote, and the messages behind its report, were only for the questions about it, so they go now. */
 export const over = (status: "completed" | "abandoned", completed_at = new Date().toISOString()) => ({
-  status, completed_at, payload: sql`json_remove(${memoryMaintenanceTasks.payload}, '$.agent_said', '$.answer')`,
+  status, completed_at, payload: sql`json_remove(${memoryMaintenanceTasks.payload}, '$.agent_said', '$.answer', '$.his_words')`,
 });
 
 /** Tasks queued for the own model wait 14 days at most, whatever the summary window says. */

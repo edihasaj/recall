@@ -53,6 +53,16 @@ describe("a line that was found in a message", () => {
       expect(await saves([ERRAND, LASTING])).toEqual([ERRAND, LASTING]);
     });
 
+  it("does not come back when the second look has no usable answer", async () => {
+    stub.lasting = kinds("errand");
+    stub.respond(({ body }) => (isSecond(body) ? { status: 200, json: { choices: [{ message: { content: "We have to look at" }, finish_reason: "length" }] } }
+      : { status: 200, json: { choices: [{ message: { content: JSON.stringify(found(ERRAND)) } }] } }));
+    enqueueExtractRulesFromPrompt(db, { prompt_id: "m-1", raw_prompt: MESSAGE, repo, path: null, agent: "claude-code", session_id: "s1", queued_for: "own", typed: true });
+    await dispatchPendingTasks(db, { provider: "own" });
+    expect([stub.secondLooks.length, stub.aboutLasting.length]).toEqual([1, 1]);
+    expect(queryMemories(db, { repo })).toEqual([]);
+  });
+
   it("makes the model look once more when none of them holds, and what it finds then is asked about, too", async () => {
     stub.lasting = kinds("errand", "holds");
     expect(await saves([ERRAND], ["Check the login first.", LASTING])).toEqual([LASTING]);

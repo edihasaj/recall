@@ -43,12 +43,30 @@ export function ownWordsBehind(line: string, message: string, quotes: readonly s
   return said.length <= MOST_CHARS ? said : `${said.slice(0, MOST_CHARS - 1)}…`;
 }
 
+const plainWords = (text: string): string[] => wordsOf(text.replaceAll(REDACTED, " ").normalize("NFD").replace(/\p{M}/gu, ""));
+
 /** Whether the user has typed the words on which a model bases a line, in this order, and not the agent before him. */
 export function isTypedIn(message: string, quote: string): boolean {
-  const [typed, words] = [message, quote].map((text) => wordsOf(text.replaceAll(REDACTED, " ").normalize("NFD").replace(/\p{M}/gu, ""))) as [string[], string[]];
+  const [typed, words] = [plainWords(message), plainWords(quote)];
   if (words.length === 0) return false;
-  // "e-mail" is also "email", and some languages write no spaces.
-  return typed.join("").includes(words.join("")) || inOrder(words, typed) >= words.length * MOST_OF_A_QUOTE;
+  // "e-mail" is also "email", and some languages write no spaces. But "an order" holds no "no".
+  const joined = words.join("");
+  const isLong = joined.length >= (WITHOUT_SPACES.test(joined) ? 2 : 5);
+  return (isLong && typed.join("").includes(joined)) || inOrder(words, typed) >= words.length * MOST_OF_A_QUOTE;
+}
+
+/** Chinese, Japanese and Thai. */
+const WITHOUT_SPACES = /[\u0e00-\u0e7f\u3040-\u30ff\u3400-\u9fff]/;
+
+/**
+ * The same for words that an agent puts into the user's mouth. "Never use the shop" is no quote of "please use the shop",
+ * though three of its four words stand there. Each word has to be his, at most with a mistake of typing put right.
+ */
+export function isQuoteOf(message: string, quote: string): boolean {
+  const [typed, words] = [plainWords(message), plainWords(quote)];
+  const isHis = (word: string): boolean => typed.some((his) => his === word
+    || (Math.min(his.length, word.length) > 3 && his.slice(0, 3) === word.slice(0, 3) && Math.abs(his.length - word.length) <= 2));
+  return isTypedIn(message, quote) && (words.every(isHis) || typed.join("").includes(words.join("")));
 }
 
 /** How many of these words stand in the other text in the same order, whatever stands between them. */

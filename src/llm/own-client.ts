@@ -26,7 +26,8 @@ function answerStart(config: OwnLlmConfig, input: LlmCallInput): string | undefi
 
 /** The whole answer. A server that does not go on with the beginning that it got sends one of its own. */
 function wholeAnswer(start: string | undefined, content: string): string {
-  return start?.endsWith(OBJECT_START) && /^\s*\w+"\s*:/.test(content) ? `${OBJECT_START}${content}` : content;
+  const rest = content.trimStart();
+  return start?.endsWith(OBJECT_START) && /^\w+"\s*:/.test(rest) ? `${OBJECT_START}${rest}` : content;
 }
 
 export function buildOwnRequestBody(

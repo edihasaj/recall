@@ -4,8 +4,10 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearKeychainReadCache } from "../src/credentials/keychain.js";
 import { closeDb, type RecallDb } from "../src/db/client.js";
+import { memoryMaintenanceTasks } from "../src/db/schema.js";
 import { handlePromptHook } from "../src/hooks/hook-handlers.js";
 import { dispatchPendingTasks } from "../src/maintenance/dispatcher.js";
+import { listTasks } from "../src/maintenance/tasks.js";
 import { createMemory, queryMemories } from "../src/models/memory.js";
 import { clearOwnEnv, freshOwnStore, startOwnStub, useOwnEnv, type OwnStub, type StubRequest } from "./helpers/own-server.js";
 
@@ -85,6 +87,23 @@ describe("the question whether he has decided it", () => {
     }
     expect(stub.aboutDecisions).toHaveLength(6);
     expect(texts()).toEqual([]);
+  });
+
+  it("is asked again later when nobody answers it, so that what he decided is not lost", async () => {
+    const answers = (status: number) => stub.respond(({ body }) => (JSON.stringify(body).includes("You check the notebook")
+      ? { status, json: { error: "too long" } }
+      : { status: 200, json: { choices: [{ message: { content: JSON.stringify({ rules: [{ type: "decision", scope: "repo", confidence: 0.9, ...top }] }) } }] } }));
+    answers(400);
+    for (const [asked, decided] of [["Shall it?", {}], ["Shall it be so?", null]] as const) {
+      stub.decided = decided;
+      await type("yes", session(`The order number could always be on top. ${asked}`));
+      await dispatch();
+    }
+    expect([texts(), listTasks(db, { status: "pending" }).map(({ attempts }) => attempts)]).toEqual([[], [1, 1]]);
+    stub.decided = { decided: [true] };
+    db.update(memoryMaintenanceTasks).set({ not_before: null }).run();
+    await dispatch();
+    expect([texts(), listTasks(db, { status: "pending" })]).toEqual([["The order number is on top."], []]);
   });
 
   it("holds for a line that changes as well", async () => {

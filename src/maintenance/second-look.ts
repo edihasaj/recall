@@ -48,7 +48,8 @@ export async function lookCloser(
 ): Promise<unknown> {
   if (task.kind === "note_finished_work") return onlyFinished(task, answer, ask);
   if (task.kind !== "extract_rules_from_prompt") return answer;
-  const older = await linesAbout(db, task);
+  // What an agent reports ends no line of his. Only a word of his own does that.
+  const older = task.payload.reported_by_agent === true ? [] : await linesAbout(db, task);
   const about = readAboutLines(task, older, older.length > 0 ? await ask(changeQuestion(task, older), "what_changed") : null);
   const look = async (said: unknown): Promise<unknown> => {
     const found = about.changed.length + about.faults.length > 0 ? { rules: withAboutLines(task, rulesOf(said), about) } : said;
@@ -60,11 +61,14 @@ export async function lookCloser(
   };
   const first = await look(answer);
   const again = secondLook(task, question, first);
-  const found = again ? await look((await ask(again, "look_again")) ?? answer) : first;
+  const second = again && await ask(again, "look_again");
+  const found = second ? await look(second) : first;
   const lines = rulesOf(found).filter(isLasting);
   if (lines.length === 0 || !canBeTheAgents(task)) return found;
   const { decided } = Object(await ask(decisionQuestion(task, lines), "his_decision")) as { decided?: unknown };
-  const kept = lines.filter((_, place) => Array.isArray(decided) && decided[place] === true);
+  // Kept, these could be the agent's words, and left out, they could be his. So the message is read again later.
+  if (!Array.isArray(decided)) throw new Error("the model did not say what the user has decided");
+  const kept = lines.filter((_, place) => decided[place] === true);
   const refused = lines.filter((line) => !kept.includes(line));
   const his = refused.length > 0 ? await saidAlone(db, task, ask) : [];
   return { rules: [...kept, ...his.filter((one) => refused.some((line) => holds(line, one)) && !kept.some((line) => holds(line, one)))] };

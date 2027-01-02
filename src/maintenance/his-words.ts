@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import { hasFewWords } from "../capture/own-capture.js";
-import { isTypedIn } from "../capture/own-words.js";
+import { isQuoteOf } from "../capture/own-words.js";
 import { isUserWritten } from "../capture/provenance.js";
 import type { RecallDb } from "../db/client.js";
 import { memoryMaintenanceTasks } from "../db/schema.js";
@@ -20,6 +20,9 @@ const MOST_MESSAGES = 20;
 const MOST_CHARS = 12_000;
 /** What is longer is mostly a pasted text, and he says what he wants with it at its beginning or at its end. */
 const LONGEST = 1_500;
+
+/** One sentence. What is longer is no line for a list. */
+const LONGEST_LINE = 500;
 
 /** A message that he has typed, as Recall keeps it in the record of a session. */
 export interface TypedMessage {
@@ -45,7 +48,11 @@ const SYSTEM = [
   "Respond with a single JSON object matching the required schema, no prose, no markdown fences.",
 ].join(" ");
 
-/** His messages before this report, the last one at the end: those of its session first when there is no room for all. */
+/**
+ * His messages before this report, the last one at the end: those of its session first when there is no room for all.
+ * Also those from other projects, because he often speaks about one in the session of another: of 84 real lines 30 came
+ * from there. One that waits to be read itself is left out. It brings its own line, and its passwords still stand in it.
+ */
 export function typedBefore(db: RecallDb, task: MaintenanceTask): TypedMessage[] {
   const since = new Date(Date.parse(task.created_at) - HOURS_BEFORE * 3_600_000).toISOString();
   const rows = db.$client.prepare(
@@ -56,11 +63,17 @@ export function typedBefore(db: RecallDb, task: MaintenanceTask): TypedMessage[]
        AND COALESCE(json_extract(result, '$.capture_skipped'), '') NOT IN ('automated', 'agent_authored', 'not_user_text', 'card_answer')
      ORDER BY session_id = ? DESC, created_at DESC LIMIT 200`,
   ).all(since, task.created_at, String(task.payload.session_id ?? "")) as Array<{ session: string; at: string; text: string | null; typed: number }>;
+  const waiting = db.$client.prepare(
+    `SELECT json_extract(payload, '$.session_id') AS session, json_extract(payload, '$.raw_prompt') AS text FROM memory_maintenance_tasks
+     WHERE kind = 'extract_rules_from_prompt' AND status IN ('pending', 'claimed') AND id <> ?`,
+  ).all(task.id) as Array<{ session: string | null; text: string | null }>;
+  const isWaiting = (session: string, text: string): boolean =>
+    waiting.some((one) => one.session === session && one.text && (one.text.includes(text) || text.includes(one.text)));
   const kept: TypedMessage[] = [];
   let chars = 0;
   for (const { text, typed, ...row } of rows) {
     // "yes" says nothing without the question before it, and that is not kept.
-    if (!text || hasFewWords(text) || !isHis({ ...row, text, typed: typed === 1 })) continue;
+    if (!text || hasFewWords(text) || !isHis({ ...row, text, typed: typed === 1 }) || isWaiting(row.session, text)) continue;
     chars += Math.min(text.length, LONGEST);
     if (kept.length === MOST_MESSAGES || chars > MOST_CHARS) break;
     kept.push({ ...row, text, typed: typed === 1 });
@@ -124,13 +137,13 @@ export async function withHisWords(db: RecallDb, task: MaintenanceTask, answer: 
     const found = Array.isArray(notes) ? notes.find((one) => Number(one?.note) === at + 1) : undefined;
     const message = messages[Number(found?.message) - 1];
     const [words, line] = [String(found?.words ?? "").trim(), String(found?.line ?? "").trim()];
-    if (!message || !words || !line || !isTypedIn(message.text, words)) return [rule];
-    if (known[Number(found?.known) - 1]) return [];
-    if (found?.for_good !== true) return [rule];
+    if (message && known[Number(found?.known) - 1]) return [];
+    if (!message || !line || line.length > LONGEST_LINE || found?.for_good !== true || !isQuoteOf(message.text, words)) return [rule];
     his.push({ line, message });
     return [{ ...rule, text: line, durability: "durable", durability_evidence: words.slice(0, 500) }];
   });
-  if (his.length > 0) db.update(memoryMaintenanceTasks).set({ payload: { ...task.payload, his_words: his } }).where(eq(memoryMaintenanceTasks.id, task.id)).run();
+  // Also when there are none: an earlier try of this task may have found some.
+  db.update(memoryMaintenanceTasks).set({ payload: { ...task.payload, his_words: his } }).where(eq(memoryMaintenanceTasks.id, task.id)).run();
   return { rules: lines };
 }
 

@@ -6,7 +6,7 @@ import { handlePromptHook } from "../src/hooks/hook-handlers.js";
 import { dispatchPendingTasks } from "../src/maintenance/dispatcher.js";
 import { claimTask, submitTask, listTasks } from "../src/maintenance/tasks.js";
 import { captureCorrectionFallback } from "../src/mcp/fallback.js";
-import { queryMemories } from "../src/models/memory.js";
+import { createMemory, queryMemories } from "../src/models/memory.js";
 import { clearOwnEnv, freshOwnStore, startOwnStub, useOwnEnv, type OwnStub } from "./helpers/own-server.js";
 
 // An agent reports what lasts in better words than any message holds. It is the user's word only when he has said it.
@@ -70,6 +70,9 @@ describe("what an agent reports", () => {
     ["no message says it", { message: null, words: null, line: null }],
     ["it was only an order for now", { for_good: false }],
     ["the quote stands in no message", { words: "workplaces are never created" }],
+    ["the quote holds a word that turns it into its opposite", { words: "never do them by hand" }],
+    ["the quote is a piece of another word", { words: "set" }],
+    ["the line is a whole text", { line: "Never create a workplace. ".repeat(30) }],
     ["the message does not exist", { message: 7 }],
     ["there is no line", { line: " " }],
   ])("stays a report when %s", async (_, over) => {
@@ -95,6 +98,23 @@ describe("what an agent reports", () => {
     await reports();
     expect(lines()).toEqual(["Workplaces are made by hand."]);
     expect(JSON.stringify(stub.aboutHisWords[0]!.body)).toContain("1. (message 1) Workplaces are made by hand.");
+  });
+
+  it("makes none either when the model only says which one it is", async () => {
+    await handlePromptHook({ text: MESSAGE, repo, session_id: "s1", agent: "claude-code", typed: true }, { db });
+    finds("Workplaces are made by hand.");
+    await read();
+    stub.said = goesBackTo({ known: 1, line: null, words: null });
+    await reports();
+    expect(lines()).toEqual(["Workplaces are made by hand."]);
+  });
+
+  it("ends no line of his: only his own word does that", async () => {
+    createMemory(db, { type: "rule", text: "Workplaces are made on Mondays.", scope: "repo", repo, source: "user_correction", confidence: 0.9, evidence: [{ type: "session_correction", session: "s0", timestamp: "2026-12-01T00:00:00.000Z", context: "workplaces are made on mondays" }] });
+    stub.changed = { changed: [{ note: 1, text: "Workplaces are made on Fridays now, no longer on Mondays.", quote: "on fridays", over: true }] };
+    await reports("Workplaces are made on Fridays.");
+    expect(stub.aboutChanges).toEqual([]);
+    expect(lines()).toEqual(["Workplaces are made on Mondays.", "Workplaces are made on Fridays."]);
   });
 
   it("counts as said once, also when the message has brought the same line", async () => {
@@ -141,6 +161,19 @@ describe("the messages that are looked at", () => {
     await reports();
     expect(shown()[0]!.length).toBeLessThan(1_600);
     expect(shown()[0]).toMatch(/^always two decimals .* … .* never three$/);
+  });
+
+  it("are not those that wait to be read themselves: their passwords still stand in them", async () => {
+    await handlePromptHook({ text: `${MESSAGE} and the door opens with 140592`, repo, session_id: "s1", agent: "claude-code", typed: true }, { db });
+    await captureCorrectionFallback(db, { text: REPORT, repo }, "mcp:claude-code");
+    const [message, report] = listTasks(db, { status: "pending" }).sort((a, b) => Number(a.payload.reported_by_agent === true) - Number(b.payload.reported_by_agent === true));
+    finds(REPORT);
+    db.$client.prepare("update memory_maintenance_tasks set not_before = '2099-01-01T00:00:00.000Z' where id = ?").run(message!.id);
+    stub.said = goesBackTo();
+    await read();
+    expect(listTasks(db, { status: "completed" }).map(({ id }) => id)).toEqual([report!.id]);
+    expect(stub.aboutHisWords).toEqual([]);
+    expect(JSON.stringify(queryMemories(db, { repo }))).not.toContain("140592");
   });
 
   it("are not looked at without any, and not when nothing was found in the report", async () => {
