@@ -13,16 +13,19 @@ const isProgram = (...lines: string[]) => isStartedByProgram(chain("/bin/sh -c r
 // As T3 Code and a person start it, and as an agent does in its shell.
 const IN_AN_APP = "/Users/u/.local/bin/claude --output-format stream-json --verbose --input-format stream-json --model m --resume s1";
 const ASKED_ONCE = "claude -p --model m Write the release notes of the shop.";
+/** It gets its messages like the one in an app, so only what stands above it tells. */
+const FOR_A_SCRIPT = "claude --input-format stream-json --output-format stream-json";
 
 describe("an agent above another one", () => {
   it.each([
-    ["a shell", ["claude --model m", "/bin/zsh -c claude --model m", IN_AN_APP, "T3 Code"]],
-    ["several processes", [ASKED_ONCE, "python3 run.py", "/bin/bash run.sh", IN_AN_APP, "T3 Code"]],
-    ["a runner, from Codex", ["claude", "node /opt/routed/cli.js run", "zsh", "/opt/codex/codex-aarch64-apple-darwin app-server", "T3 Code"]],
-    ["a shell, from Codex by npm", ["claude", "zsh", "node /usr/lib/node_modules/@openai/codex/bin/codex.js", "zsh @"]],
-    ["a shell, from Node with an option of its own", ["claude", "zsh", "node --no-warnings --max-old-space-size=8192 /usr/lib/node_modules/@anthropic-ai/claude-code/cli.js --resume s1", "zsh @"]],
-    ["a shell, from a version of its own", ["claude", "zsh", "/home/u/.local/share/claude/versions/2.1.299 --resume s1", "zsh @"]],
-    ["a shell, from the desktop app", ["claude", "zsh", "/Users/u/Library/Application Support/Claude/claude-code/2.1.299/4fa9/claude.app/Contents/MacOS/claude --verbose"]],
+    ["a shell", [FOR_A_SCRIPT, "/bin/zsh -c claude --model m", IN_AN_APP, "T3 Code"]],
+    ["several processes", [FOR_A_SCRIPT, "python3 run.py", "/bin/bash run.sh", IN_AN_APP, "T3 Code"]],
+    ["a runner, from Codex", [FOR_A_SCRIPT, "node /opt/routed/cli.js run", "zsh", "/opt/codex/codex-aarch64-apple-darwin app-server", "T3 Code"]],
+    ["a shell, from Codex by npm", [FOR_A_SCRIPT, "zsh", "node /usr/lib/node_modules/@openai/codex/bin/codex.js", "zsh @"]],
+    ["a shell, from Node with an option of its own", [FOR_A_SCRIPT, "zsh", "node --no-warnings --max-old-space-size=8192 /usr/lib/node_modules/@anthropic-ai/claude-code/cli.js --resume s1", "zsh @"]],
+    ["a shell, from a version of its own", [FOR_A_SCRIPT, "zsh", "/home/u/.local/share/claude/versions/2.1.299 --resume s1", "zsh @"]],
+    ["a shell that calls the script itself", [FOR_A_SCRIPT, "/bin/sh -c /usr/lib/node_modules/@anthropic-ai/claude-code/cli.js --resume s1", IN_AN_APP, "T3 Code"]],
+    ["a shell, from the desktop app", [FOR_A_SCRIPT, "zsh", "/Users/u/Library/Application Support/Claude/claude-code/2.1.299/4fa9/claude.app/Contents/MacOS/claude --verbose"]],
   ])("has started it when %s stands between them", (_, lines) => {
     expect(isProgram(...lines)).toBe(true);
   });
@@ -31,6 +34,7 @@ describe("an agent above another one", () => {
     ["T3 Code", [IN_AN_APP, "node server.js", "/Applications/T3 Code.app/Contents/MacOS/T3 Code"]],
     ["a terminal", ["claude @", "-zsh @", "login @"]],
     ["a script of his own", ["claude @", "/bin/sh /Users/u/bin/claude-work @", "-zsh @"]],
+    ["a window of the service that keeps the sessions of Claude", ["claude --resume s1 @", "claude daemon run"]],
     ["a launcher", ["claude @", "node /usr/lib/node_modules/@anthropic-ai/claude-code/cli.js @", "zsh @"]],
     ["the desktop app", ["/Users/u/Library/Application Support/Claude/claude-code/2.1.299/4fa9/claude.app/Contents/MacOS/claude --output-format stream-json --verbose --input-format stream-json", "/Applications/Claude.app/Contents/MacOS/Claude"]],
   ])("is not there when a person begins it in %s", (_, lines) => {

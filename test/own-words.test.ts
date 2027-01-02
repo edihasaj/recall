@@ -50,6 +50,7 @@ describe("whether every word of a quote is the user's", () => {
     ["and dont touch the prices", "don\u2019t touch the prices"],
     ["fix everth8ng and teh recieved mails", "Fix everything and the received mails"],
     ["keep it in the front end", "keep it in the frontend"],
+    ["teh frontend has to look the same as the app", "the front end has to look the same as the app"],
     ["send me an e-mail only on fridays", "send an email only on fridays"],
     ["请以后都用中文回答，谢谢", "以后都用中文"],
   ])("%s: %s", (message, quote) => {
@@ -69,6 +70,7 @@ describe("whether every word of a quote is the user's", () => {
     ["check the format of this file", "check the force of this file"],
     ["we pay 4500 for the year in all", "we pay 4600 for the year in all"],
     ["put it on the list for me", "put it no the list for me"],
+    ["nora pays the shop", "the shop pays nora"],
     ["the canon event is on friday", "none vent"],
     ["please use the shop", "e the sho"],
     ["请以后都用中文回答，谢谢", "以后都用英文"],

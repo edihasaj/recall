@@ -165,8 +165,8 @@ describe("the messages that are looked at", () => {
     expect(shown()[0]).toMatch(/^always two decimals .* … .* never three$/);
   });
 
-  it("are not those that wait to be read themselves: their passwords still stand in them", async () => {
-    await handlePromptHook({ text: `${MESSAGE} and the door opens with 140592`, repo, session_id: "s1", agent: "claude-code", typed: true }, { db });
+  it.each([["they bring their own lines", ""], ["their passwords still stand in them", " and the door opens with 140592"]])("are not those that wait to be read themselves: %s", async (_, more) => {
+    await handlePromptHook({ text: `${MESSAGE}${more}`, repo, session_id: "s1", agent: "claude-code", typed: true }, { db });
     await captureCorrectionFallback(db, { text: REPORT, repo }, "mcp:claude-code");
     const [message, report] = listTasks(db, { status: "pending" }).sort((a, b) => Number(a.payload.reported_by_agent === true) - Number(b.payload.reported_by_agent === true));
     finds(REPORT);
@@ -186,12 +186,13 @@ describe("the messages that are looked at", () => {
     expect(shown()).toEqual(["we make all of the 120 workplaces by hand"]);
   });
 
-  it("are also those beside which a short one or a report waits", async () => {
+  it("are also those beside which a short one waits, or a report in the same words", async () => {
     await types(MESSAGE);
     await handlePromptHook({ text: "settings", repo, session_id: "s1", agent: "claude-code", typed: true }, { db });
-    await captureCorrectionFallback(db, { text: MESSAGE, repo, session_id: "s1" }, "mcp:claude-code");
     db.$client.prepare("update memory_maintenance_tasks set not_before = '2099-01-01T00:00:00.000Z' where status = 'pending'").run();
-    await reports();
+    finds(MESSAGE);
+    await captureCorrectionFallback(db, { text: MESSAGE, repo: "shop", session_id: "s1" }, "mcp:claude-code");
+    await read();
     expect(shown()).toEqual([MESSAGE]);
   });
 

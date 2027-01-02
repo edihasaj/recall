@@ -90,8 +90,7 @@ async function saidAlone(db: RecallDb, task: MaintenanceTask, ask: (question: Pr
   const alone = { ...task, payload };
   // A way that he picked is a sentence of the agent, whatever it says by itself.
   const question = payload.picked !== true && isEligibleForOwnCapture(String(payload.raw_prompt)) && saysMore(task) ? buildPrompt(alone) : null;
-  const said = question && await ask(question, "read_alone");
-  return said ? rulesOf(await lookCloser(db, alone, question, said, ask)) : [];
+  return question ? rulesOf(await lookCloser(db, alone, question, await ask(question, "read_alone"), ask)) : [];
 }
 
 /** They only take what the agent has named. */

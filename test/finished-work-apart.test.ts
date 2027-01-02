@@ -90,6 +90,13 @@ describe("a note", () => {
     expect(finishedWorkNotes(db)).toHaveLength(2);
   });
 
+  it("is shown for 30 days, also when nobody has cleaned up", () => {
+    note(NOTE, repo, new Date(Date.now() - 31 * 86_400_000).toISOString());
+    note("The shop takes cards now.", repo, new Date(Date.now() - 29 * 86_400_000).toISOString());
+    expect(finishedWorkBlock(db, repo)).toContain("cards");
+    expect(finishedWorkBlock(db, repo)).not.toContain(NOTE);
+  });
+
   it("goes after 30 days only in the project that is cleaned up", () => {
     const long_ago = new Date(Date.now() - 40 * 86_400_000).toISOString();
     note(NOTE, repo, long_ago);
@@ -118,9 +125,9 @@ describe("a note", () => {
     expect(await runs()).toMatch(/acme\/shop {2}The shop takes cards now\.\n.*acme\/cafe {2}The price list/);
     expect(await runs("--repo", "cafe")).not.toContain("shop");
     await expect(runs("--remove", "none")).rejects.toThrow("exit");
-    await expect(runs("--remove", "")).rejects.toThrow("exit");
     expect(refused.mock.calls.join()).toContain("Note not found: none");
     await runs("--remove", shop!.slice(0, 8));
+    await expect(runs("--remove", "")).rejects.toThrow("exit");
     expect(finishedWorkNotes(db).map(({ id }) => id)).toEqual([cafe]);
     vi.restoreAllMocks();
   });
