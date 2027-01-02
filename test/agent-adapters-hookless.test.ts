@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { cursorAdapter, cursorGlobalMcpPath, cursorProjectMcpPath, cursorRulesPath } from "../src/agents/cursor.js";
@@ -121,6 +121,19 @@ describe("MCP JSON registration dialects", () => {
     expect(parsed.mcp.other).toEqual({ type: "local", command: ["other"] });
     expect(parsed.mcp.recall).toBeDefined();
     expect(readdirSync(dir).some((f) => f.includes(".recall.bak."))).toBe(true);
+  });
+
+  it("follows a link to a shared file and keeps its rights", () => {
+    const dir = workdir("linked");
+    const shared = join(dir, "dotfiles.json");
+    const configPath = join(dir, "mcp.json");
+    writeFileSync(shared, JSON.stringify({ mcpServers: { other: { command: "other" } } }));
+    chmodSync(shared, 0o600);
+    symlinkSync(shared, configPath);
+    expect(cursorAdapter.writeMcpFallback({ configPath, nodePath: NODE_PATH, mcpPath: MCP_PATH }).changed).toBe(true);
+    expect(lstatSync(configPath).isSymbolicLink()).toBe(true);
+    expect(Object.keys(readJson(shared).mcpServers)).toEqual(["other", "recall"]);
+    expect(statSync(shared).mode & 0o777).toBe(0o600);
   });
 
   it("is idempotent — a second write reports no change", () => {
