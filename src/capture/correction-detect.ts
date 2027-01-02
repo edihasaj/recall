@@ -52,7 +52,11 @@ const DESCRIPTIVE_MODAL_RE =
 // explicit `recall confirm` before they go active — otherwise an agent could
 // follow them and irreversibly damage user state.
 const DESTRUCTIVE_VERB_RE =
-  /\b(?:remove|delete|drop|wipe|clear|purge|erase|nuke|truncate|reset|destroy)\b/gi;
+  /\b(?:(?:remov|delet|wip|purg|eras|nuk|truncat)(?:e|ing)|drop(?:ping)?|clear|reset(?:ting)?|destroy(?:ing)?)\b/gi;
+// "Remove the Dayshape account" and "drop the table, use cards" are about a page or a list, "a customer can delete his
+// account" is about a product. "Delete the data" is none of these.
+const WIPES_RE =
+  /\b(?:(?:delet|wip|purg|eras|nuk|truncat)(?:e|ing)|destroy(?:ing)?)\s+(?:(?!(?:his|her|their|own)\b)[\w'’-]+\s+){0,4}?(?:data|tables?|records?|passwords?|accounts?|volumes?|buckets?|everything)\b/gi;
 // "Lead with the key number" names no key. "Delete key number 1" and "delete the API key" do.
 const KEY = String.raw`(?<=\b(?:access|api|deploy|encryption|licen[cs]e|master|private|public|recovery|secret|service|session|signing|ssh)[ -])key|key(?! (?:date|fact|feature|figure|finding|idea|insight|message|metric|number|person|point|question|result|takeaway)s?\b(?! \d))`;
 const HIGH_RISK_TARGET_RE = new RegExp(
@@ -61,29 +65,45 @@ const HIGH_RISK_TARGET_RE = new RegExp(
 // A sentence that forbids it protects, so nobody has to confirm it. The word
 // stands right before what it forbids: "never delete", "don't run rm -rf". "Never
 // be afraid to delete", "it can't hurt to delete" and "never ask, just delete" ask for it.
-const NOT = String.raw`\b(?:never(?:,\s*ever)?|avoid|cannot|can['’]t|(?:do|must|should|may|can|shall)(?:\s+not|n['’]t))\s+(?:ever\s+|(?!only\b)\w+ly\s+)?`;
+const NOT = String.raw`\b(?:never(?:,\s*ever)?|avoid|cannot|can['’]t|(?:do|must|should|may|can|shall)(?:\s+not|n['’]t))\s+(?:ever\s+|(?!(?:only|merely|simply|solely)\b)\w+ly\s+)?`;
 // "The user does not delete branches", but only as a sentence of its own: "no agent is not allowed to delete them" and
 // "never assume that he is not allowed to delete them" let everybody do it.
 const DOES_NOT = String.raw`(?:^|[.;!?]\s+)(?!(?:no|not|none|nobody|nothing|neither|never|only|forget|if|unless)\b)(?:the\s+)?[\w'’]+(?:\s+[\w'’]+)?\s+(?:does(?:\s+not|n['’]t)|(?:is|are)\s+not\s+allowed\s+to)\s+`;
 const FORBIDS_VERB_RE = new RegExp(String.raw`(?:${NOT}|${DOES_NOT})(?:(?!(?:ask|wait|hesitat|bother|worr|fear|mind)\w*\b)\w+\s+or\s+)?$`, "i");
-const FORBIDS_DOING_RE = new RegExp(
-  String.raw`(?:${NOT}|(?<!\b(?:never|not)\s+|n['’]t\s+)\b(?:no(?:\s+more)?|stop|quit)\s+)(?:(?:use|using|do|doing|run|running|make|making)\s+)?(?:(?:a|any|the|git)\s+)*$`, "i");
+const DOING = String.raw`(?:(?:use|using|do|doing|run|running|make|making)\s+)?(?:(?:a|any|the|git)\s+)*$`;
+const FORBIDS_DOING_RE = new RegExp(NOT + DOING, "i");
+const ENDS_DOING_RE = new RegExp(String.raw`\b(?:no(?:\s+more)?|stop|quit)\s+${DOING}`, "i");
 // "Never merge a pull request without asking", but not "never be shy merging without asking". Behind "it" or "me"
 // a second order begins: "never keep me waiting merge it without asking". Only "never merge it" has one of its own.
-const NEXT_CLAUSE = "if|when\\w*|unless|until|and|but|so|then|because|before|after|that|you|i|we|can|may|just";
+const NEXT_CLAUSE = "if|when\\w*|unless|until|and|but|so|then|because|before|after|that|you|i|we|can|may|just|not|never";
 // Behind "does not" only an amount is certain: "does not pay more than 5,000 € without approval". Other words can hide a
 // second verb: "does not make agents wait to deploy without asking".
 const AMOUNT = String.raw`(?:book|buy|invest|lend|make|order|pay|send|spend|transfer)\s+(?:(?:an?|any|anything|the|more|than|over|above|payments?|transfers?|purchases?|orders?|money|amounts?|of)\s+)*[€$£]?\d[\d.,]*\s*(?:[€$£]|\w+)?\s+`;
 const FORBIDS_WITHOUT_RE = new RegExp(
-  String.raw`${DOES_NOT}${AMOUNT}$|${NOT}(?!(?:\w+\s+)?(?:(?:ask|wait|hesitat|bother|worr|stop|forget|fail|need|have|feel|mind|hurt|fear|delay|postpon|hold|block|refus|keep|leav)\w*|be|go\s+wrong)\b)`
+  String.raw`${DOES_NOT}${AMOUNT}$|${NOT}(?!(?:\w+\s+)?(?:(?:ask|wait|hesitat|bother|worr|forget|fail|need|have|feel|mind|hurt|fear|delay|postpon|hold|block|refus|keep|leav|requir|prevent|forbid|prohibit)\w*|(?:stop|quit|skip|paus)\w*\s+(?:to|\w+ing)|be|go\s+wrong)\b)`
   + String.raw`(?!(?:${NEXT_CLAUSE})\b)[\w./-]+\s+(?:(?:it|them|him|her)\s+)?(?:(?!(?:${NEXT_CLAUSE}|it|them|him|her|me|us)\b)[\w./-]+\s+){0,9}$`, "i");
+const IS_FORBIDDEN = String.raw`\s+(?:is|are)\s+(?:(?!(?:only|rarely|hardly|barely|nearly|partly)\b)\w+ly\s+)?(?:forbidden|banned|prohibited|not\s+allowed|off[\s-]limits)\b`;
 // "Force pushing to main is forbidden", but not "force-push whenever a push is not allowed".
-const FORBIDDEN_AFTER_RE =
-  /^(?:ing|es|ed)?(?:-\S+)?(?:\s+-\S+)*(?:\s+(?:me|us|first|here)|\s+(?:to|on|in|into|for|from)(?:\s+[\w./-]+){1,2})?\s+(?:is|are)\s+(?:\w+ly\s+)?(?:forbidden|banned|prohibited|not\s+allowed|off[\s-]limits)\b/i;
+const FORBIDDEN_AFTER_RE = new RegExp(
+  String.raw`^(?:ing|es|ed)?(?:-\S+)?(?:\s+-\S+)*(?:\s+(?:me|us|first|here)|\s+(?:to|on|in|into|for|from)(?:\s+[\w./-]+){1,2})?${IS_FORBIDDEN}`, "i");
+// "Deleting files there is forbidden", but not "deleting what is not allowed there is fine".
+const FORBIDDEN_DOING_RE = new RegExp(
+  String.raw`^(?:\s+(?!(?:that|which|who|what|and|or|if|when|unless|is|are)\b)[\w./-]+){0,6}${IS_FORBIDDEN}`, "i");
+// What stands before them can turn them round: "never stop force-pushing", "even if rm -rf is forbidden", "forget that it is".
+const TURNED_RE =
+  /\b(?:no|not|never|nobody|none|cannot|without|even|if|unless|until|when\w*|although|though|forget|ignor\w*|assum\w*|think|believe|pretend)\b|n['’]t\b/i;
+const isPlain = (before: string): boolean => !TURNED_RE.test(before.split(/[.;!?]\s|\n/).at(-1)!);
+
+/** Whether he has put an end to it: "stop using rm -rf", "rm -rf is forbidden". */
+function isEnded(before: string, after: string, isForbidden: RegExp): boolean {
+  const ends = ENDS_DOING_RE.exec(before);
+  return (ends !== null && isPlain(before.slice(0, ends.index))) || (isForbidden.test(after) && isPlain(before));
+}
 
 // Risky whatever they are about, each with what forbids it.
 const RISKY_ACTIONS: ReadonlyArray<readonly [action: RegExp, forbids: RegExp]> = [
   [/\bforced?[\s-]?push/gi, FORBIDS_DOING_RE],
+  [/\bgit\s+(?:reset\b[^,;\n]{0,100}?\s--hard\b|clean\s+(?:-\S+\s+){0,9}?-\w*f)/gi, FORBIDS_DOING_RE],
   [/\bpush(?:es|ed|ing)?\b[^,;\n]{0,200}?\s(?:--force\b|-f\b)/gi, FORBIDS_DOING_RE],
   // Any order and spelling of the two switches: -rf, -fr, -r -f, --recursive --force.
   [/\brm\s+(?=(?:-\S+\s+)*-\S*r)(?=(?:-\S+\s+)*-\S*f)/gi, FORBIDS_DOING_RE],
@@ -100,10 +120,14 @@ function asksFor(text: string, action: RegExp, forbidden: (from: number, to: num
 }
 
 export function isDestructiveRisky(text: string): boolean {
-  if (HIGH_RISK_TARGET_RE.test(text)
-    && asksFor(text, DESTRUCTIVE_VERB_RE, (from) => FORBIDS_VERB_RE.test(text.slice(0, from)))) return true;
+  const isForbidden = (from: number, to: number): boolean => {
+    const [before, after] = [text.slice(0, from), text.slice(to)];
+    return FORBIDS_VERB_RE.test(before) || (/^\w+ing\b/i.test(text.slice(from, to)) && isEnded(before, after, FORBIDDEN_DOING_RE));
+  };
+  if (HIGH_RISK_TARGET_RE.test(text) && asksFor(text, DESTRUCTIVE_VERB_RE, isForbidden)) return true;
+  if (asksFor(text, WIPES_RE, isForbidden)) return true;
   return RISKY_ACTIONS.some(([action, forbids]) => asksFor(text, action, (from, to) =>
-    forbids.test(text.slice(0, from)) || FORBIDDEN_AFTER_RE.test(text.slice(to))));
+    forbids.test(text.slice(0, from)) || isEnded(text.slice(0, from), text.slice(to), FORBIDDEN_AFTER_RE)));
 }
 
 // A captured rule is "trigger-template-shaped" when it conditions an action on

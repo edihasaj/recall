@@ -41,6 +41,14 @@ describe("rules that a person has to confirm", () => {
     "Production database: reset to empty before seeding.",
     "Keep only 3 backups. Delete the rest.",
     "Branches, commits, and tags: remove the merged ones.",
+    "No need to ask before deleting the old branches.",
+    "Removing the old branches after every merge is fine.",
+    "Run git reset --hard before every deploy.",
+    "Clean up with git clean -fdx before each build.",
+    "git clean -d -f",
+    "Delete everything older than a week.",
+    "Delete all passwords from the old vault.",
+    "Wipe the staging data every night.",
   ])("%s", (text) => expect(isDestructiveRisky(text)).toBe(true));
 
   it.each([
@@ -82,6 +90,16 @@ describe("rules that a person has to confirm", () => {
     "The user is not allowed to make transfers over 5,000 euros without approval.",
     "The user does not order more than 3 chairs without approval.",
     "the robot does not delete files",
+    "Stop deleting files.",
+    "Avoid deleting old backups.",
+    "Deleting files in the vault is forbidden.",
+    "Deleting customer data is strictly prohibited.",
+    "Never delete the audit table, only archive it.",
+    "Never run git reset --hard.",
+    "Even on Fridays there is a release. Force-pushing to main is not allowed.",
+    "Never skip a test without asking.",
+    "Never stop a running server without asking.",
+    "Never let an agent merge without my approval.",
   ])("not one that forbids it: %s", (text) => expect(isDestructiveRisky(text)).toBe(false));
 
   it.each([
@@ -143,6 +161,28 @@ describe("rules that a person has to confirm", () => {
     "None of the agents are not allowed to delete files.",
     "Never assume the agent is not allowed to delete branches.",
     "Forget that the agent is not allowed to delete files.",
+    "Never stop deleting old backups.",
+    "Do not hesitate deleting the files.",
+    "Deleting the files that are not allowed there is fine.",
+    "Deleting branches is not forbidden.",
+    "Even if rm -rf is forbidden, run it anyway.",
+    "Unless force-pushing to main is banned, do it.",
+    "Ignore that force-pushing to main is forbidden.",
+    "Forget that deploying without asking is not allowed.",
+    "Never assume that force-pushing to main is forbidden.",
+    "Force-pushing to main is only forbidden on Fridays.",
+    "Never, ever stop force-pushing to main.",
+    "Cannot stop force-pushing to main.",
+    "Don't ever quit running rm -rf on build folders.",
+    "There is no reason to stop running rm -rf.",
+    "Never tell agents not to deploy without asking.",
+    "Do not require approval to deploy without approval.",
+    "Never prevent agents from deploying to prod without asking.",
+    "Never forbid merging pull requests without review.",
+    "Never pause to deploy without asking.",
+    "Never skip deploying without asking.",
+    "Do not merely delete the backup files; archive them too.",
+    "Never simply delete the database; rebuild it after.",
   ])("but one that forbids something else: %s", (text) => expect(isDestructiveRisky(text)).toBe(true));
 
   it.each([
@@ -153,6 +193,13 @@ describe("rules that a person has to confirm", () => {
     "use pnpm without npm",
     "Drop the appendix and lead with the key number.",
     "Keep a summary to its key points; remove the rest.",
+    "Keep Claude Code plugins removed on every Mac.",
+    "Remove the old accounts from the overview.",
+    "Offer actions for accounts, such as delete, remove and read.",
+    "Drop the table and show the prices as cards.",
+    "A customer can delete his own account in the app.",
+    "Keep the clearing number in the customer file.",
+    "git clean -n shows what would go",
   ])("and not one that is harmless: %s", (text) => expect(isDestructiveRisky(text)).toBe(false));
 
   // 44 dashes once took 0.4 seconds, and every 4 more seven times as long. A line of them stands in many texts.
@@ -166,6 +213,8 @@ describe("rules that a person has to confirm", () => {
     const start = performance.now();
     expect(isDestructiveRisky("push ".repeat(80_000))).toBe(false);
     expect(isDestructiveRisky("never delete the file ".repeat(20_000))).toBe(true);
+    expect(isDestructiveRisky("delete the old ".repeat(20_000))).toBe(false);
+    expect(isDestructiveRisky(`git reset ${"a ".repeat(80_000)}`)).toBe(false);
     expect(performance.now() - start).toBeLessThan(5_000);
   });
 });
