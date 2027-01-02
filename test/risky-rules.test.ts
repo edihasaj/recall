@@ -23,6 +23,11 @@ describe("rules that a person has to confirm", () => {
     "delete old branches after a merge",
     "no need to ask before you delete a branch",
     "remove the old key from the vault",
+    "Delete key number 1 from the vault.",
+    "Remove the API key number from the page.",
+    "Remove the private key part from the certificate.",
+    "Erase the recovery key words from the note.",
+    "Delete the key\nPoint the client to staging.",
     // What is deleted stands anywhere around the verb, also in the sentence before.
     "old backups: delete them after a week",
     "once a branch is merged, delete it",
@@ -75,6 +80,7 @@ describe("rules that a person has to confirm", () => {
     "rm -rf --no-preserve-root -v is forbidden here",
     "The user does not transfer more than 5,000 € without the approval of his partner.",
     "The user is not allowed to make transfers over 5,000 euros without approval.",
+    "The user does not order more than 3 chairs without approval.",
     "the robot does not delete files",
   ])("not one that forbids it: %s", (text) => expect(isDestructiveRisky(text)).toBe(false));
 
@@ -128,7 +134,15 @@ describe("rules that a person has to confirm", () => {
     "The user does not care about deploying without asking.",
     "The user does not object to deploying without approval.",
     "The user does not require approval to merge without review.",
+    "The user does not make agents wait to deploy without asking.",
+    "The user does not spend 5 minutes reviewing to merge without review.",
+    "The agent is not allowed to make the user wait deploying without asking.",
     "Nobody is not allowed to delete files.",
+    "No-one is not allowed to delete files.",
+    "No agent is not allowed to delete files.",
+    "None of the agents are not allowed to delete files.",
+    "Never assume the agent is not allowed to delete branches.",
+    "Forget that the agent is not allowed to delete files.",
   ])("but one that forbids something else: %s", (text) => expect(isDestructiveRisky(text)).toBe(true));
 
   it.each([
@@ -138,6 +152,7 @@ describe("rules that a person has to confirm", () => {
     "use the -f switch for the config",
     "use pnpm without npm",
     "Drop the appendix and lead with the key number.",
+    "Keep a summary to its key points; remove the rest.",
   ])("and not one that is harmless: %s", (text) => expect(isDestructiveRisky(text)).toBe(false));
 
   // 44 dashes once took 0.4 seconds, and every 4 more seven times as long. A line of them stands in many texts.

@@ -53,27 +53,29 @@ const DESCRIPTIVE_MODAL_RE =
 // follow them and irreversibly damage user state.
 const DESTRUCTIVE_VERB_RE =
   /\b(?:remove|delete|drop|wipe|clear|purge|erase|nuke|truncate|reset|destroy)\b/gi;
-const HIGH_RISK_TARGET_RE =
-  /\b(?:plugin|plugins|setting|settings|config|configs|configuration|file|files|folder|folders|directory|directories|memor(?:y|ies)|database|db|repo|repos|repository|branch|branches|commit|commits|history|backup|backups|secret|secrets|credential|credentials|key(?!\s+(?:date|fact|feature|figure|finding|idea|insight|message|metric|number|part|person|point|question|result|takeaway|thing|word)s?\b)|keys|token|tokens)\b/i;
+// "Lead with the key number" names no key. "Delete key number 1" and "delete the API key" do.
+const KEY = String.raw`(?<=\b(?:access|api|deploy|encryption|licen[cs]e|master|private|public|recovery|secret|service|session|signing|ssh)[ -])key|key(?! (?:date|fact|feature|figure|finding|idea|insight|message|metric|number|person|point|question|result|takeaway)s?\b(?! \d))`;
+const HIGH_RISK_TARGET_RE = new RegExp(
+  String.raw`\b(?:plugin|plugins|setting|settings|config|configs|configuration|file|files|folder|folders|directory|directories|memor(?:y|ies)|database|db|repo|repos|repository|branch|branches|commit|commits|history|backup|backups|secret|secrets|credential|credentials|${KEY}|keys|token|tokens)\b`, "i");
 
 // A sentence that forbids it protects, so nobody has to confirm it. The word
 // stands right before what it forbids: "never delete", "don't run rm -rf". "Never
 // be afraid to delete", "it can't hurt to delete" and "never ask, just delete" ask for it.
 const NOT = String.raw`\b(?:never(?:,\s*ever)?|avoid|cannot|can['’]t|(?:do|must|should|may|can|shall)(?:\s+not|n['’]t))\s+(?:ever\s+|(?!only\b)\w+ly\s+)?`;
-// "The user does not delete branches." What nobody is not allowed to do, everybody may.
-const DOES_NOT = String.raw`(?<!\b(?:nobody|none|no\s+one)\s+)\b(?:does(?:\s+not|n['’]t)|(?:is|are)\s+not\s+allowed\s+to)\s+`;
+// "The user does not delete branches", but only as a sentence of its own: "no agent is not allowed to delete them" and
+// "never assume that he is not allowed to delete them" let everybody do it.
+const DOES_NOT = String.raw`(?:^|[.;!?]\s+)(?!(?:no|not|none|nobody|nothing|neither|never|only|forget|if|unless)\b)(?:the\s+)?[\w'’]+(?:\s+[\w'’]+)?\s+(?:does(?:\s+not|n['’]t)|(?:is|are)\s+not\s+allowed\s+to)\s+`;
 const FORBIDS_VERB_RE = new RegExp(String.raw`(?:${NOT}|${DOES_NOT})(?:(?!(?:ask|wait|hesitat|bother|worr|fear|mind)\w*\b)\w+\s+or\s+)?$`, "i");
 const FORBIDS_DOING_RE = new RegExp(
   String.raw`(?:${NOT}|(?<!\b(?:never|not)\s+|n['’]t\s+)\b(?:no(?:\s+more)?|stop|quit)\s+)(?:(?:use|using|do|doing|run|running|make|making)\s+)?(?:(?:a|any|the|git)\s+)*$`, "i");
 // "Never merge a pull request without asking", but not "never be shy merging without asking". Behind "it" or "me"
 // a second order begins: "never keep me waiting merge it without asking". Only "never merge it" has one of its own.
 const NEXT_CLAUSE = "if|when\\w*|unless|until|and|but|so|then|because|before|after|that|you|i|we|can|may|just";
-// Behind "does not" only what a person does is forbidden: "does not pay more than 5,000 € without approval", but not "does
-// not care about deploying without asking" or "does not require a review".
-const DOING = "book|buy|change|commit|deploy|do|hire|install|invest|lend|make|merge|move|order|pay|post|publish|push|release|send|sign|spend|transfer";
-const AMOUNT = String.raw`(?:[\w./€$-]|(?<=\d),(?=\d))+`;
+// Behind "does not" only an amount is certain: "does not pay more than 5,000 € without approval". Other words can hide a
+// second verb: "does not make agents wait to deploy without asking".
+const AMOUNT = String.raw`(?:book|buy|invest|lend|make|order|pay|send|spend|transfer)\s+(?:(?:an?|any|anything|the|more|than|over|above|payments?|transfers?|purchases?|orders?|money|amounts?|of)\s+)*[€$£]?\d[\d.,]*\s*(?:[€$£]|\w+)?\s+`;
 const FORBIDS_WITHOUT_RE = new RegExp(
-  String.raw`${DOES_NOT}(?:${DOING})\s+(?:(?!(?:${NEXT_CLAUSE}|it|them|him|her|me|us)\b)${AMOUNT}\s+){0,9}$|${NOT}(?!(?:\w+\s+)?(?:(?:ask|wait|hesitat|bother|worr|stop|forget|fail|need|have|feel|mind|hurt|fear|delay|postpon|hold|block|refus|keep|leav)\w*|be|go\s+wrong)\b)`
+  String.raw`${DOES_NOT}${AMOUNT}$|${NOT}(?!(?:\w+\s+)?(?:(?:ask|wait|hesitat|bother|worr|stop|forget|fail|need|have|feel|mind|hurt|fear|delay|postpon|hold|block|refus|keep|leav)\w*|be|go\s+wrong)\b)`
   + String.raw`(?!(?:${NEXT_CLAUSE})\b)[\w./-]+\s+(?:(?:it|them|him|her)\s+)?(?:(?!(?:${NEXT_CLAUSE}|it|them|him|her|me|us)\b)[\w./-]+\s+){0,9}$`, "i");
 // "Force pushing to main is forbidden", but not "force-push whenever a push is not allowed".
 const FORBIDDEN_AFTER_RE =
