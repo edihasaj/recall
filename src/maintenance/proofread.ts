@@ -20,13 +20,14 @@ const SYSTEM = [
   "- 'turned': a 'not', 'never', 'only', 'except', 'unless', 'until', 'at most', 'at least', 'before' or 'after' is lost or turned round, or a number, day or name is another one.",
   "- 'unclear': somebody who has not read the message does not know what the note is about: 'Ask Nora before it goes out.' needs the thing that goes out.",
   "- 'added': the note says something that he did not say. The name of the thing that he means may come from what the agent wrote.",
+  "- 'bare': he gives a fact as his reason, and the note leaves it out. It tells a later agent what to do in a case that he did not think of: 'no csv please, i read on my phone' is 'Do not send CSV files, because the user reads on his phone.' A mood or a joke is no reason.",
   "- null: the note is right, in whatever words. Most are.",
   "'text' is the note as it has to read: one plain English sentence, with no work of this message in it. When the fault is null, repeat it as it is.",
   "Last, 'left_out' holds what he says for good and no note says, each as one sentence like a note, with his words behind it. An agent that does not know it would do something wrong later, or ask him again: who decides, does or owns something, where something is or goes and where not, what he has or lives with, who somebody is to him, when something is due, a limit, an exception. Mostly nothing is left out. The work of this message, the reason of a note, how much he means it, a joke, an opinion about what is past, and what he only asks or considers are none.",
   "Respond with a single JSON object matching the required schema, no prose, no markdown fences.",
 ].join("\n");
 
-const FAULTS: readonly unknown[] = ["who", "narrow", "wide", "turned", "unclear", "added"];
+const FAULTS: readonly unknown[] = ["who", "narrow", "wide", "turned", "unclear", "added", "bare"];
 
 /** A longer message is mostly a pasted text, and it takes too long to write down again all that it says. */
 const LONGEST = 1_500;
@@ -43,9 +44,8 @@ export async function proofread(
 ): Promise<ExtractedRule[]> {
   const message = String(task.payload.raw_prompt);
   if (lines.every((line) => isNewVersion(about, line)) || hasFewWords(message) || message.length > LONGEST) return [...lines];
-  const read = await compare(task, lines, about, ask);
-  // What it has written itself nobody has compared yet.
-  return read.some((line) => !lines.includes(line)) ? compare(task, read, about, ask) : read;
+  // What it has written itself nobody has compared yet, and it thinks anew each time, so it finds what it overlooked.
+  return compare(task, await compare(task, lines, about, ask), about, ask);
 }
 
 async function compare(...[task, lines, about, ask]: Parameters<typeof proofread>): Promise<ExtractedRule[]> {

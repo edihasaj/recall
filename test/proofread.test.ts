@@ -40,12 +40,12 @@ const note = (at: number, fault: string | null, text: unknown) => ({ note: at, f
 const left = (text: unknown, words: unknown = "drita decides on discounts") => ({ notes: [], left_out: [{ text, words }] });
 
 describe("a line that does not say what he said", () => {
-  it.each(["who", "narrow", "wide", "turned", "unclear", "added"])("is put right when its fault is '%s', and the one beside it stays", async (fault) => {
+  it.each(["who", "narrow", "wide", "turned", "unclear", "added", "bare"])("is put right when its fault is '%s', and the one beside it stays", async (fault) => {
     stub.corrected = { notes: [note(1, fault, HIS), note(2, null, WIDE)] };
     expect(await saves([ORDER, NARROW])).toEqual([NARROW, HIS].sort());
   });
 
-  it("is compared once more when the model has written it, because nobody has done that yet", async () => {
+  it("is compared twice, because nobody has compared yet what the model has written itself", async () => {
     const [again, right] = ["The user is one of two children.", "The user has two children."];
     stub.corrected = [{ notes: [note(1, "who", again)] }, { notes: [note(1, "who", right)] }];
     expect(await saves(["Have two children."])).toEqual([right]);
@@ -68,7 +68,7 @@ describe("a line that does not say what he said", () => {
     await saves([ORDER, NARROW], { agent_said: "The offer for Nora is ready." });
     const asked = JSON.stringify(stub.proofread.map(({ body }) => body));
     for (const shown of [MESSAGE, "The offer for Nora is ready.", `1. ${ORDER}`, `2. ${NARROW}`]) expect(asked).toContain(shown);
-    expect(stub.proofread).toHaveLength(1);
+    expect(stub.proofread).toHaveLength(2);
   });
 
   it.each([
@@ -84,7 +84,7 @@ describe("a line that does not say what he said", () => {
     vi.stubEnv("RECALL_OWN_LLM_ANSWER_START", "<think>\\n\\n</think>");
     await saves([ORDER]);
     const thinks = ({ body }: { body: Record<string, unknown> }): boolean => body.continue_final_message === undefined;
-    expect([stub.proofread, stub.requests, stub.aboutLasting].map((asked) => asked.map(thinks))).toEqual([[true], [false], [false]]);
+    expect([stub.proofread, stub.requests, stub.aboutLasting].map((asked) => asked.map(thinks))).toEqual([[true, true], [false], [false]]);
   });
 
   it("stays when the model has not thought about it", async () => {
@@ -135,7 +135,8 @@ describe("what he said and no line says", () => {
   it("is not saved when it is over with the work of the message", async () => {
     stub.corrected = left("Send the offer to Nora.", "send the offer to nora");
     stub.respond(() => ({ status: 200, json: {} }));
-    const kinds = [{ notes: [] }, { notes: [{ note: 1, kind: "errand" }] }];
+    const errand = { notes: [{ note: 1, kind: "errand" }] };
+    const kinds = [{ notes: [] }, errand, errand];
     Object.defineProperty(stub, "lasting", { get: () => kinds.shift() });
     expect(await saves([HIS])).toEqual([HIS]);
     expect(kinds).toEqual([]);
