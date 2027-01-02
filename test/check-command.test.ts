@@ -1,22 +1,21 @@
-import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { createServer } from "node:net";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resolveDaemonProviderEnvironment } from "../src/daemon/provider-env.js";
-import { closeDb, initStandaloneDb, type RecallDb } from "../src/db/client.js";
+import { closeDb, type RecallDb } from "../src/db/client.js";
 import { readDispatcherHealth } from "../src/doctor/report-health.js";
 import { formatDoctorReport } from "../src/doctor/report.js";
 import type { DoctorReport } from "../src/doctor/report-types.js";
 import { handlePromptHook, handleToolHook } from "../src/hooks/hook-handlers.js";
-import { checkLimitMs, profileOf } from "../src/llm/check-command.js";
+import { checkLimitMs, endChecks, profileOf } from "../src/llm/check-command.js";
 import { OWN_CALL_TIMEOUT_MS, OWN_THOUGHT_TIMEOUT_MS } from "../src/llm/client.js";
 import { dispatchPendingTasks } from "../src/maintenance/dispatcher.js";
 import { OWN_LEASE_SECONDS } from "../src/maintenance/own-retry.js";
 import { listTasks } from "../src/maintenance/tasks.js";
 import { queryMemories } from "../src/models/memory.js";
 import { freshOwnStore, keepEnv, startOwnStub, useOwnEnv, type OwnStub } from "./helpers/own-server.js";
+import { endServices, startService } from "./helpers/service.js";
 
 // A program of the user can compare the lines with his message in place of his own model, and ask a stronger one for it.
 
@@ -42,6 +41,7 @@ beforeEach(async () => {
   stub.corrected = { notes: [{ note: 1, fault: null, why: null, text: MISREAD }], left_out: [] };
 });
 afterEach(async () => {
+  endServices();
   closeDb();
   await stub.close();
   vi.unstubAllEnvs();
@@ -91,32 +91,59 @@ describe("a program that checks the lines", () => {
     await vi.waitFor(() => expect(() => process.kill(pid, 0)).toThrow(), { timeout: 5_000 });
   });
 
+  it.skipIf(process.platform === "win32")("listens to nobody any more who writes without an end in a group of his own", async () => {
+    program(`const child = require("node:child_process").spawn("yes", { detached: true, stdio: ["ignore", "inherit", "ignore"] });\nchild.unref();\nrequire("node:fs").writeFileSync(${JSON.stringify(join(dir, "pid"))}, String(child.pid));`);
+    expect(await read()).toEqual([MISREAD]);
+    expect(lastCheck()?.error).toBe("it wrote too much");
+    const pid = Number(readFileSync(join(dir, "pid"), "utf8"));
+    await vi.waitFor(() => expect(() => process.kill(pid, 0)).toThrow(), { timeout: 5_000 });
+  });
+
+  it.skipIf(process.platform === "win32")("is ended only once, because somebody else can have its number later", async () => {
+    vi.stubEnv("RECALL_CHECK_TIMEOUT_MS", "500");
+    const ended = vi.spyOn(process, "kill");
+    program("setTimeout(() => {}, 60_000);");
+    await read();
+    endChecks();
+    const groups = ended.mock.calls.filter(([, signal]) => signal === "SIGKILL").map(([group]) => group);
+    ended.mockRestore();
+    expect([groups.length, new Set(groups).size]).toEqual([2, 2]);
+  });
+
   it.skipIf(process.platform === "win32")("ends with the service", async () => {
     program(`require("node:fs").writeFileSync(${JSON.stringify(join(dir, "pid"))}, String(process.pid));\nsetTimeout(() => {}, 60_000);`);
-    const settings = Object.fromEntries(["URL", "MODEL", "KEY"].map((name) => [`RECALL_OWN_LLM_${name}`, process.env[`RECALL_OWN_LLM_${name}`]]));
-    const quiet = Object.fromEntries(["CLEANUP", "QUALITY_SNAPSHOT", "MAINTENANCE"].map((name) => [`RECALL_${name}_ENABLED`, "false"]));
-    mkdirSync(join(dir, "data"));
-    db = initStandaloneDb(join(dir, "data", "recall.db"));
-    await handlePromptHook({ text: MESSAGE, repo: "acme/shop", session_id: "s1", agent: "claude-code", typed: true, transcript_path: SESSION }, { db });
-    db.$client.close();
-    const port = await new Promise<number>((done) => { const one = createServer().listen(0, "127.0.0.1", () => { const at = (one.address() as { port: number }).port; one.close(() => done(at)); }); });
-    // Without the wrapper of tsx, which ends in another way than the service does.
-    const service = spawn(process.execPath, ["--import", "tsx", resolve("src/daemon.ts")], {
-      stdio: "ignore", env: { PATH: process.env.PATH, HOME: dir, RECALL_DATA_DIR: join(dir, "data"), RECALL_PORT: String(port), RECALL_EMBEDDINGS_DISABLED: "true", RECALL_CHECK_COMMAND: process.env.RECALL_CHECK_COMMAND, ...settings, ...quiet },
-    });
-    try {
-      await vi.waitFor(async () => {
-        await fetch(`http://127.0.0.1:${port}/dispatch/wake`, { method: "POST" });
-        expect(existsSync(join(dir, "pid"))).toBe(true);
-      }, { timeout: 15_000, interval: 200 });
-      const pid = Number(readFileSync(join(dir, "pid"), "utf8"));
-      expect(process.kill(pid, 0)).toBe(true);
-      await new Promise((done) => { service.once("exit", done); service.kill("SIGTERM"); });
-      await vi.waitFor(() => expect(() => process.kill(pid, 0)).toThrow(), { timeout: 3_000 });
-    } finally {
-      service.kill("SIGKILL");
-    }
+    const service = await startService(dir, { RECALL_CHECK_COMMAND: process.env.RECALL_CHECK_COMMAND });
+    await service.type({ text: MESSAGE, agent: "claude-code", transcript_path: SESSION });
+    await vi.waitFor(() => expect(existsSync(join(dir, "pid"))).toBe(true), { timeout: 10_000 });
+    const pid = Number(readFileSync(join(dir, "pid"), "utf8"));
+    expect(process.kill(pid, 0)).toBe(true);
+    await service.stop();
+    await vi.waitFor(() => expect(() => process.kill(pid, 0)).toThrow(), { timeout: 3_000 });
   });
+
+  it("does not let a message wait that he types while another one is read", async () => {
+    program(`setTimeout(() => { ${says({ notes: [], left_out: [] })} }, 2_500);`);
+    const service = await startService(dir, { RECALL_CHECK_COMMAND: process.env.RECALL_CHECK_COMMAND });
+    await service.type({ text: MESSAGE, agent: "claude-code", transcript_path: SESSION });
+    await vi.waitFor(() => expect(asked()).toHaveLength(1), { timeout: 10_000 });
+    await service.type({ text: "the shop in peja closes at noon on saturdays", agent: "claude-code", transcript_path: SESSION });
+    await vi.waitFor(() => expect(service.tasks().map(({ status }) => status)).toEqual(["completed", "completed"]), { timeout: 15_000, interval: 250 });
+    await service.stop();
+  }, 40_000);
+
+  it("reads what had to wait when its time has come, without a new message", async () => {
+    const service = await startService(dir, {});
+    stub.respond(() => ({ status: 503, json: {} }));
+    await service.type({ text: MESSAGE, agent: "claude-code" });
+    await vi.waitFor(() => expect(service.tasks()).toMatchObject([{ status: "pending", not_before: expect.any(String) }]), { timeout: 10_000, interval: 250 });
+    // A quarter of an hour is too long for a test. The next round sees the new time.
+    service.putOff(new Date(Date.now() + 7_000).toISOString());
+    stub.respond(() => ({ status: 200, json: { choices: [{ message: { content: '{"rules":[]}' } }] } }));
+    await service.type({ text: "the shop in peja closes at noon on saturdays", agent: "claude-code" });
+    await vi.waitFor(() => expect(service.tasks().map(({ status }) => status)).toEqual(["pending", "completed"]), { timeout: 7_000, interval: 250 });
+    await vi.waitFor(() => expect(service.tasks().map(({ status }) => status)).toEqual(["completed", "completed"]), { timeout: 15_000, interval: 250 });
+    await service.stop();
+  }, 60_000);
 
   it.each([
     ["ends with a fault", "process.exit(3);", "it ended with 3"],

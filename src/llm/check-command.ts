@@ -56,7 +56,9 @@ export async function askCheckCommand<T>(
 /** The programs at work. Each is in a group of its own, so that what it has started ends with it. */
 const atWork = new Set<ChildProcess>();
 
+/** Only once, because later somebody else can have its number. */
 function endGroup(child: ChildProcess): void {
+  if (!atWork.delete(child)) return;
   try {
     if (process.platform === "win32" || child.pid === undefined) child.kill("SIGKILL");
     else process.kill(-child.pid, "SIGKILL");
@@ -77,6 +79,8 @@ function run(command: string, question: CheckQuestion): Promise<string> {
     const end = (reason: string): void => {
       reject(new Error(reason));
       endGroup(child);
+      // Whoever else still writes to it writes to nobody.
+      child.stdout.destroy();
     };
     const late = setTimeout(() => end("it took too long"), checkLimitMs());
     let said = "";
@@ -88,7 +92,6 @@ function run(command: string, question: CheckQuestion): Promise<string> {
     child.on("exit", () => endGroup(child));
     child.on("close", (code) => {
       clearTimeout(late);
-      atWork.delete(child);
       if (code === 0) resolve(said);
       else reject(new Error(`it ended with ${code}`));
     });

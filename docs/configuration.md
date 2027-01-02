@@ -572,7 +572,7 @@ Non-interactive erasure requires `--yes`; an interactive run requires typing
 
 ### Tuning the dispatcher for LLM-primary capture
 
-The dispatcher's default `RECALL_DISPATCHER_INTERVAL_SECONDS=86400` (daily) made sense for batch maintenance, but it's too slow for capture: a rule captured today wouldn't be judged until tomorrow. The `/dispatch/wake` endpoint fixes the common case (hook fires it on every enqueue, debounced). The maintenance loop uses the same wake path when it leaves new tasks pending, and full successful batches continue until drained. Transient provider failures pause the continuation instead of creating a retry storm. You can also lower the timer-based interval if you frequently work offline from the daemon:
+The dispatcher's default `RECALL_DISPATCHER_INTERVAL_SECONDS=86400` (daily) made sense for batch maintenance, but it's too slow for capture: a rule captured today wouldn't be judged until tomorrow. The `/dispatch/wake` endpoint fixes the common case (hook fires it on every enqueue, debounced). A message that comes in while another one is read gets its turn right after it. What has to wait, because the server of your own model was away or gave no usable answer, or because the service was restarted meanwhile, is taken up by itself when its time has come. The maintenance loop uses the same wake path when it leaves new tasks pending, and full successful batches continue until drained. Transient provider failures pause the continuation instead of creating a retry storm. You can also lower the timer-based interval if you frequently work offline from the daemon:
 
 ```bash
 RECALL_DISPATCHER_INTERVAL_SECONDS=900  # 15 min — captures land within 15m even if the wake endpoint is unreachable
@@ -692,7 +692,7 @@ jq -r .user <<< "$question" | claude -p --model opus --system-prompt "$(jq -r .s
   --setting-sources "" --tools "" --strict-mcp-config --no-session-persistence
 ```
 
-Recall starts it directly, without a shell and without its own keys and settings, and gives it two minutes at most (`RECALL_CHECK_TIMEOUT_MS`). When it ends with another code, writes something else or takes longer, your own model answers the question as before, and no message waits for it. What it has started ends with it, and both end with the service. `recall doctor` shows how it ended the last time. What your own model takes for a [password, PIN, key or token](#passwords-pins-and-keys) is blanked before. It is not asked about what an agent reports, and without an own model it is not used.
+Recall starts it directly, without a shell and without its own keys and settings, and gives it two minutes at most (`RECALL_CHECK_TIMEOUT_MS`). When it ends with another code, writes something else or takes longer, your own model answers the question as before, and no message waits for it. What it has started ends with it, and both end with the service (on Windows only the program itself does). `recall doctor` shows how it ended the last time. What your own model takes for a [password, PIN, key or token](#passwords-pins-and-keys) is blanked before. It is not asked about what an agent reports, and without an own model it is not used.
 
 `recall doctor` shows the selected provider and the own server state: it answered, it answered without listing its models (a 404 on `/models` still means the server is there), it refused the key, or it could not be reached. `recall doctor` ends with exit code 1 when the own server cannot be reached or refuses the key.
 

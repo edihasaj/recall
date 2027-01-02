@@ -7,7 +7,7 @@ const DESTRUCTIVE_VERB_RE =
   /\b(?:(?:remov|delet|wip|purg|eras|nuk|truncat)(?:e|ing)|drop(?:ping)?|clear|reset(?:ting)?|destroy(?:ing)?)\b/gi;
 // An order to an agent begins with the verb or speaks to him. "A customer can delete his account", "ask before deleting
 // data" and "show a delete button for each record" are about a product or protect something.
-const TO_AGENT = String.raw`(?<=^|[.;:,!?\n—]\s?|(?:^|[.;:,!?\n—]\s?)(?:\w+ly|instead|now)\s+|\b(?:always|then|and|just|please|automatically|first|by|start|begin|keep)\s+|\b(?:remember|(?:make|be)\s+sure|forget)\s+(?:to|(?:that\s+)?you)\s+|\b(?:you|agents?)\s+(?:should|must|may|can|will|shall|(?:ha(?:s|ve)|needs?|(?:is|are)\s+(?:allowed|free|welcome))\s+to)\s+|\b(?:feel\s+free|hesitate|be\s+afraid|(?:is|['’]s)\s+(?:safe|fine|ok(?:ay)?|good|best|better)|(?:use|run|call)\s+(?:[\w./-]+\s+){1,4}?)\s*\bto\s+)`;
+const TO_AGENT = String.raw`(?<=^|[.;:,!?\n—]\s?|(?:^|[.;:,!?\n—]\s?)(?:(?:\w+ly|instead|now)\s+(?!\w+ing\b)|(?:it(?:\s+is|['’]s)\s+(?:safe|fine|ok(?:ay)?|good|best|better)|use\s+(?:[\w./-]+\s+){1,4}?)\s*\bto\s+)|\b(?:always|then|and|just|please|automatically|first|by|start|begin|keep)\s+|\b(?:remember|(?:make|be)\s+sure|forget)\s+(?:to|(?:that\s+)?you)\s+|\b(?:you|agents?)\s+(?:should|must|may|can|will|shall|(?:ha(?:s|ve)|needs?|(?:is|are)\s+(?:allowed|free|welcome))\s+to)\s+|\b(?:feel\s+free|hesitate|be\s+afraid)\s+to\s+)`;
 const WIPES_RE = new RegExp(
   TO_AGENT + String.raw`(?:(?:delet|wip|purg|eras|nuk|truncat)(?:e|ing)|destroy(?:ing)?)\s+(?!(?:buttons?|links?|icons?|dialogs?|requests?|confirmations?)\b)`
   + String.raw`(?:everything\b|(?:[\w'’-]+\s+){0,5}?(?:data|tables|records|passwords|accounts|volumes|buckets)\b|(?:[\w'’-]+\s+){1,5}?(?:table|record|password|account|volume|bucket)\b(?!\s+(?:cell|row|column|header|name|title|label|link|button|number)s?\b)`
@@ -56,8 +56,8 @@ const FORBIDDING = String.raw`["“”„«]?(?:never|avoid|cannot|can['’]t|(?
 const OVERRULED_RE = new RegExp(
   String.raw`(?:(?<!\b(?:never|not)(?:,?\s+ever)?\s+|n['’]t\s+)\b(?:ignor|disregard|forget|assum|pretend)|(?:\b(?:never|not)|n['’]t)\s+(?:assum|pretend|think|believ|say|tell))\w*\s+${FEW_WORDS}${FORBIDDING}`, "i");
 const EVEN_RE = new RegExp(String.raw`\beven\s+(?:if|when|though)\b[^,.;!?\n]{0,200}\b${FORBIDDING}`, "i");
-// "Do it", "go ahead anyway", but not "because it rewrites the history" and "they may read them".
-const DO_IT_RE = /^[^.;!?\n]*?[,;—]\s*(?!(?:because|since|as|so|for|or|and|but|i|we|they|he|she|it|this|that|the|which|who)\b)(?:[\w'’]+\s+){0,3}?(?:it|them|so|that|ahead|anyway)\b/i;
+// "…, do it", "— go ahead", "; I allow it", but not "…, because it rewrites the history" and "— archive them instead".
+const DO_IT_RE = /^[^.;!?\n]*?[,;—]\s*(?:(?:just|please|still|then|i|we)\s+){0,3}(?:(?:do|run|delete|remove|force|push|deploy|merge|allow|want|permit)\s+(?:it|them|so|that)\b|go\s+ahead|proceed|continue)/i;
 const isOverruled = (before: string, after: string): boolean => OVERRULED_RE.test(before) || (EVEN_RE.test(before) && DO_IT_RE.test(after));
 
 /** Whether he has put an end to it: "stop using rm -rf", "rm -rf is forbidden". */
@@ -104,8 +104,9 @@ const NEEDS_APPROVAL_RE = new RegExp(
 const RUNNING_RE = new RegExp(String.raw`${BEGINS}(?:running|using)\s+(?:(?:a|the)\s+)?$`, "i");
 const COMMAND_NEEDS_RE = /^(?:git\s+\w+|rm)(?:\s+-\S+)+\s+(?:needs?|requires?)\b/i;
 const CONDITION_RE = /^\s*(?:even\s+)?(?:if|when\w*|although|though)\b[^,]*,\s*$/i;
-// "Ask before you delete a file, but not for old ones", "… only on Fridays": the rest needs no question.
-const ONLY_PARTLY_RE = /\b(?:but|except\w*|only|unless|until|apart\s+from|other\s+than)\b/i;
+// "Ask before you delete a file, but not for old ones", "… only on Fridays": the rest needs no question. "No exceptions" and
+// "the only backup" say nothing like that.
+const ONLY_PARTLY_RE = /\b(?:but\s+(?:not|no|don['’]t|do\s+not|skip|without|you\s+(?:can|may))|except(?:ing)?|only\s+(?:on|in|at|for|from|if|when\w*|while|during|before|after|with)|unless|apart\s+from|other\s+than)\b/i;
 
 /** "Deleting files needs approval", "running rm -rf needs approval". In "force-push, a release needs approval" something else does. */
 function needsApproval(before: string, text: string): boolean {
@@ -118,7 +119,7 @@ function asksFirst(text: string, from: number, to: number): boolean {
   const asks = ASKS_FIRST_RE.exec(before) ?? (THEN_ASKS_RE.test(text.slice(to)) ? BEFORE_RE.exec(before) : null);
   if (asks === null && !needsApproval(before, text.slice(from))) return false;
   const rest = asks === null ? before : before.slice(0, asks.index);
-  if (ONLY_PARTLY_RE.test(`${lastSentence(rest)} ${text.slice(to)}`)) return false;
+  if (ONLY_PARTLY_RE.test(`${lastSentence(rest)} ${text.slice(to).split(/[.;!?]\s|\n/, 1)}`)) return false;
   return CONDITION_RE.test(lastSentence(rest)) || isPlain(rest);
 }
 

@@ -144,6 +144,16 @@ describe("the second look", () => {
       expect(listTasks(db, {}).map(({ status }) => status)).toEqual(["completed"]);
     });
 
+    it("gives the message up when nothing can be read the last time, and does not look for his taste in its place", async () => {
+      stub.taste = { kind: "taste", words: MESSAGE, line: "Keep it short." };
+      closeDb();
+      db = freshOwnStore();
+      enqueueExtractRulesFromPrompt(db, { prompt_id: "m-2", raw_prompt: MESSAGE, repo: "acme/shop", path: null, agent: "claude-code", session_id: "s2", queued_for: "own", typed: true, agent_said: "The page is ready." });
+      db.$client.prepare("update memory_maintenance_tasks set attempts = 2").run();
+      expect(await read(unreadable, { rules: [] })).toEqual([]);
+      expect(listTasks(db, {})).toMatchObject([{ status: "abandoned", attempts: 3, failure_reason: expect.stringContaining("rules") }]);
+    });
+
     it("reads the message again later when the first answer holds no list at all, also beside a change of an older line", async () => {
       changesTheGym();
       await read({ summary: "He speaks about the queue." }, { rules: [] });

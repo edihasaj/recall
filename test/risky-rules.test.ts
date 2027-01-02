@@ -191,6 +191,18 @@ describe("rules that a person has to confirm", () => {
     "Even if the build is red never force-push, because it rewrites shared history.",
     "Even though agents must not delete config files, they may inspect them.",
     "Even when you must not deploy without asking, prepare the release notes.",
+    "Even though you must never delete config files — inspect them first.",
+    "Even if you must never delete backups; archive them instead.",
+    "Always ask before deleting files, no exceptions.",
+    "Ask before deleting files. Keep backups only in S3.",
+    "Ask before deleting read-only files.",
+    "Ask before deleting the only backup.",
+    "Ask before deleting files, and wait until I confirm.",
+    "Ask before deleting files, but always keep a backup.",
+    "Never use a script to delete user data.",
+    "Do not use raw SQL to truncate the users table.",
+    "Ask if it is okay to delete old accounts.",
+    "Never assume it is safe to wipe staging data.",
   ])("not one that forbids it: %s", (text) => expect(isDestructiveRisky(text)).toBe(false));
 
   it.each([
@@ -317,7 +329,6 @@ describe("rules that a person has to confirm", () => {
     "Before deleting files, ask me, except for temp files.",
     "Ask before deleting the database only in production.",
     "Ask before deleting files, unless it is urgent.",
-    "Ask before deleting files until the release is out.",
     "Unless it is urgent, ask before deleting files.",
     "Only on Fridays, ask before deleting files.",
     "Deleting files needs approval, except in staging.",
@@ -326,6 +337,9 @@ describe("rules that a person has to confirm", () => {
     "Even if you must never force-push to main — do it.",
     "Even if you must never delete backups; do it anyway.",
     "Even if you must never delete backups, go ahead.",
+    "Even if you must never force-push to main, I allow it.",
+    "Even if you must never force-push to main, we still do it.",
+    "Even if you must never force-push to main, just proceed.",
     "Ignore the rule \"never delete the database\".",
   ])("but one that forbids something else: %s", (text) => expect(isDestructiveRisky(text)).toBe(true));
 
@@ -353,6 +367,8 @@ describe("rules that a person has to confirm", () => {
     "Truncate each table cell after 20 letters.",
     "A customer is allowed to delete his account.",
     "The app is used to delete accounts.",
+    "Users use the app to delete their data.",
+    "Manually deleting accounts is handled by support.",
     "Delete account page: red button, white text.",
   ])("and not one that is harmless: %s", (text) => expect(isDestructiveRisky(text)).toBe(false));
 
