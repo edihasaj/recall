@@ -7,7 +7,9 @@ const DESTRUCTIVE_VERB_RE =
   /\b(?:(?:remov|delet|wip|purg|eras|nuk|truncat)(?:e|ing)|drop(?:ping)?|clear|reset(?:ting)?|destroy(?:ing)?)\b/gi;
 // An order to an agent begins with the verb or speaks to him. "A customer can delete his account", "ask before deleting
 // data" and "show a delete button for each record" are about a product or protect something.
-const TO_AGENT = String.raw`(?<=^|[.;:,!?\n—]\s?|(?:^|[.;:,!?\n—]\s?)(?:(?:\w+ly|instead|now)\s+(?!\w+ing\b)|(?:it(?:\s+is|['’]s)\s+(?:safe|fine|ok(?:ay)?|good|best|better)|use\s+(?:[\w./-]+\s+){1,4}?)\s*\bto\s+)|\b(?:always|then|and|just|please|automatically|first|by|start|begin|keep)\s+|\b(?:remember|(?:make|be)\s+sure|forget)\s+(?:to|(?:that\s+)?you)\s+|\b(?:you|agents?)\s+(?:should|must|may|can|will|shall|(?:ha(?:s|ve)|needs?|(?:is|are)\s+(?:allowed|free|welcome))\s+to)\s+|\b(?:feel\s+free|hesitate|be\s+afraid)\s+to\s+)`;
+const ORDER = String.raw`(?:^|[.;:,!?\n—]\s?)(?:(?:\w+ly|instead|now)\s+(?!\w+ing\b))?|\b(?:always|then|and|just|please|automatically|first|by|start|begin|keep)\s+|\b(?:remember|(?:make|be)\s+sure|forget)\s+(?:to|(?:that\s+)?you)\s+|\b(?:you|agents?)\s+(?:should|must|may|can|will|shall|(?:ha(?:s|ve)|needs?|(?:is|are)\s+(?:allowed|free|welcome))\s+to)\s+|\b(?:feel\s+free|hesitate|be\s+afraid)\s+to\s+`;
+// "You can use a script to delete …" is one too, and "in staging it is safe to delete …", but not "ask if it is safe to delete …".
+const TO_AGENT = String.raw`(?<=(?:${ORDER})(?:(?:use|run|call)\s+(?:[\w./-]+\s+){1,4}?to\s+)?|(?<!\b(?:if|whether|when\w*|that|until|unless|assume|ask|check|confirm|sure)\s+)\bit(?:\s+is|['’]s)\s+(?:safe|fine|ok(?:ay)?|good|best|better)\s+to\s+)`;
 const WIPES_RE = new RegExp(
   TO_AGENT + String.raw`(?:(?:delet|wip|purg|eras|nuk|truncat)(?:e|ing)|destroy(?:ing)?)\s+(?!(?:buttons?|links?|icons?|dialogs?|requests?|confirmations?)\b)`
   + String.raw`(?:everything\b|(?:[\w'’-]+\s+){0,5}?(?:data|tables|records|passwords|accounts|volumes|buckets)\b|(?:[\w'’-]+\s+){1,5}?(?:table|record|password|account|volume|bucket)\b(?!\s+(?:cell|row|column|header|name|title|label|link|button|number)s?\b)`
@@ -30,13 +32,15 @@ const FORBIDS_DOING_RE = new RegExp(NOT + DOING, "i");
 const ENDS_DOING_RE = new RegExp(String.raw`\b(?:no(?:\s+more)?|stop|quit)\s+${DOING}`, "i");
 // "Never merge a pull request without asking", but not "never be shy merging without asking". Behind "it" or "me"
 // a second order begins: "never keep me waiting merge it without asking". Only "never merge it" has one of its own.
-const NEXT_CLAUSE = "if|when\\w*|unless|until|and|but|so|then|because|before|after|that|you|i|we|can|may|just|not|never";
+const NEXT_CLAUSE = String.raw`if|when\w*|unless|until|and(?!\s+(?:the|an?|any|all|every|each|other|my|our|his|her|their)\b)|but|so|then|because|before|after|that|you|i|we|can|may|just|not|never`;
+// A word with all that can stand in it: "5,000", "€", "O'Neill's", "\"Hani\"", "page/shop.ts".
+const WORD = String.raw`(?:[^\s.,;:!?—]|[.,:](?=\S))+`;
 // Behind "does not" only an amount is certain: "does not pay more than 5,000 € without approval". Other words can hide a
 // second verb: "does not make agents wait to deploy without asking".
 const AMOUNT = String.raw`(?:book|buy|invest|lend|make|order|pay|send|spend|transfer)\s+(?:(?:an?|any|anything|the|more|than|over|above|payments?|transfers?|purchases?|orders?|money|amounts?|of)\s+)*[€$£]?\d[\d.,]*\s*(?:[€$£]|\w+)?\s+`;
 const FORBIDS_WITHOUT_RE = new RegExp(
   String.raw`${DOES_NOT}${AMOUNT}$|${NOT}(?!(?:\w+\s+)?(?:(?:ask|wait|hesitat|bother|worr|forget|fail|need|have|feel|mind|hurt|fear|delay|postpon|hold|block|refus|keep|leav|requir|prevent|forbid|prohibit)\w*|(?:stop|quit|skip|paus)\w*\s+(?:to|(?:deploy|merg|push|commit|releas|publish|ship|delet|remov|send|post|pay)\w*ing|(?:\w+\s+){1,3}from)|be|go\s+wrong)\b)`
-  + String.raw`(?!(?:${NEXT_CLAUSE})\b)[\w./-]+\s+(?:(?:it|them|him|her)\s+)?(?:(?!(?:${NEXT_CLAUSE}|it|them|him|her|me|us)\b)[\w./-]+\s+){0,9}$`, "i");
+  + String.raw`(?!(?:${NEXT_CLAUSE})\b)${WORD}\s+(?:(?:it|them|him|her)\s+)?(?:(?!(?:${NEXT_CLAUSE}|it|them|him|her|me|us)\b)${WORD}\s+){0,9}$`, "i");
 const IS_FORBIDDEN = String.raw`\s+(?:is|are)\s+(?:(?!(?:only|rarely|hardly|barely|nearly|partly)\b)\w+ly\s+)?(?:forbidden|banned|prohibited|not\s+allowed|off[\s-]limits)\b(?!\s+(?:only|or\s+not)\b)`;
 // "Force pushing to main is forbidden", but not "force-push whenever a push is not allowed".
 const FORBIDDEN_AFTER_RE = new RegExp(
@@ -100,13 +104,13 @@ const BEFORE_RE = new RegExp(String.raw`${BEGINS}${BEFORE_DOING}`, "i");
 const THEN_ASKS_RE = new RegExp(
   String.raw`^[^,.;:!?\n]{0,100},\s*${ASKS}(?!(?:\s+(?!(?:that|if|whether)\b)[\w'’]+){0,3}\s+(?:not|no|nothing|nobody|none|never|less|only)\b)`, "i");
 const NEEDS_APPROVAL_RE = new RegExp(
-  String.raw`^[\w-]+(?:\s+${NO_NOBODY}[\w./-]+){0,6}?\s+(?:needs?|requires?)\s+${APPROVAL}(?!\s+(?:only|or\s+not|if|when|unless)\b)`, "i");
+  String.raw`^[\w-]+(?:\s+${NO_NOBODY}${WORD}){0,6}?\s+(?:needs?|requires?)\s+${APPROVAL}(?!\s+(?:only|or\s+not|if|when|unless)\b)`, "i");
 const RUNNING_RE = new RegExp(String.raw`${BEGINS}(?:running|using)\s+(?:(?:a|the)\s+)?$`, "i");
 const COMMAND_NEEDS_RE = /^(?:git\s+\w+|rm)(?:\s+-\S+)+\s+(?:needs?|requires?)\b/i;
 const CONDITION_RE = /^\s*(?:even\s+)?(?:if|when\w*|although|though)\b[^,]*,\s*$/i;
-// "Ask before you delete a file, but not for old ones", "… only on Fridays": the rest needs no question. "No exceptions" and
-// "the only backup" say nothing like that.
-const ONLY_PARTLY_RE = /\b(?:but\s+(?:not|no|don['’]t|do\s+not|skip|without|you\s+(?:can|may))|except(?:ing)?|only\s+(?:on|in|at|for|from|if|when\w*|while|during|before|after|with)|unless|apart\s+from|other\s+than)\b/i;
+// "Ask before you delete a file, but old ones are fine", "… only on Fridays": the rest needs no question. "No exceptions", "the
+// only backup", "but always keep a copy" and "wait until I confirm" say nothing like that.
+const ONLY_PARTLY_RE = /\b(?:but(?!\s+(?:always|also|ask|keep|still|first|be|tell|make)\b)|(?<!\b(?:no|without(?:\s+any)?)\s+)except\w*|(?<!\b(?:the|an?|my|our|not|read)[\s-])only(?!\s+(?:i|we|he|she|the\s+user)\b)|unless|(?<!\bwait\s+)until(?!\s+(?:i|we|he|she|they|you|the\s+user)\b)|apart\s+from|other\s+than)\b/i;
 
 /** "Deleting files needs approval", "running rm -rf needs approval". In "force-push, a release needs approval" something else does. */
 function needsApproval(before: string, text: string): boolean {
@@ -123,9 +127,13 @@ function asksFirst(text: string, from: number, to: number): boolean {
   return CONDITION_RE.test(lastSentence(rest)) || isPlain(rest);
 }
 
-/** One blank between two words and no sign of a list, so that "- delete it" begins a sentence and a long gap takes no time. */
-const evened = (text: string): string => text.trim()
-  .replace(/\s+/g, (gap) => (gap.includes("\n") ? "\n" : " ")).replace(/^(?:[-*•–—]|\d+[.)]) /gm, "").replace(/ [-–]{1,2} /g, " — ");
+/**
+ * One blank between two words and no sign of a list, so that "- delete it" begins a sentence and a long gap takes no time.
+ * Letters have no accents, and a name is one word: the "i" of "Hani i Drinit" is not the user, and "the May invoice" is a month.
+ */
+const evened = (text: string): string => text.trim().normalize("NFD").replace(/\p{M}/gu, "")
+  .replace(/\s+/g, (gap) => (gap.includes("\n") ? "\n" : " ")).replace(/^(?:[-*•–—]|\d+[.)]) /gm, "").replace(/ [-–]{1,2} /g, " — ")
+  .replace(/(?<=\p{Lu}[\p{L}'’]{0,40}) (i|e) (?=\p{Lu})/gu, "-$1-").replace(/(?<=\w )May\b/g, "Mai");
 
 export function isDestructiveRisky(said: string): boolean {
   const text = evened(said);

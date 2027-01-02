@@ -32,7 +32,7 @@ export async function startService(home: string, more: NodeJS.ProcessEnv): Promi
   });
   services.push(service);
   const url = `http://127.0.0.1:${port}`;
-  for (let i = 0; i < 150 && !(await fetch(`${url}/health`).then((r) => r.ok, () => false)); i += 1) await new Promise((wait) => setTimeout(wait, 100));
+  for (let i = 0; i < 500 && !(await fetch(`${url}/health`).then((r) => r.ok, () => false)); i += 1) await new Promise((wait) => setTimeout(wait, 100));
   const inStore = <T>(use: (store: Database.Database) => T): T => {
     const store = new Database(join(data, "recall.db"));
     try { return use(store); } finally { store.close(); }

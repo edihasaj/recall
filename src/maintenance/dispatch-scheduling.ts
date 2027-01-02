@@ -15,6 +15,7 @@ interface DispatchBatch {
 
 export const DISPATCHER_STARTUP_DELAY_MS = 3_000;
 export const DISPATCH_WAKE_DEBOUNCE_MS = 3_000;
+const DAY_MS = 86_400_000;
 
 /**
  * One round of the dispatcher at a time. A wake starts it a few seconds later, so that a burst of hooks makes one round.
@@ -43,9 +44,12 @@ export function dispatchRounds(round: () => Promise<string | null>): { run: () =
     isAsked = false;
     const next = await round().catch(() => null);
     isRunning = false;
-    if (isAsked) wake();
+    // No number when nothing waits.
+    const wait = Date.parse(next ?? "") - Date.now();
+    if (isAsked || wait <= 0) wake();
     clearTimeout(later);
-    later = next === null ? undefined : setTimeout(wake, Date.parse(next) - Date.now());
+    // A timer that is asked to wait for more than 24 days ends at once.
+    later = wait > 0 ? setTimeout(wake, Math.min(wait, DAY_MS)) : undefined;
     later?.unref?.();
   };
   return { run, wake };

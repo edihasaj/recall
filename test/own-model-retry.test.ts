@@ -77,6 +77,16 @@ describe("a message that has to wait", () => {
     expect(nextWaitingAt(db, start)).toBe(task.claim_expires_at);
   });
 
+  it("waits until the right time, in whatever zone it is written", () => {
+    const db = freshOwnStore();
+    enqueue(db, "one", "we use pnpm in this repo", "own");
+    const at = (not_before: string): string | null => {
+      db.$client.prepare("update memory_maintenance_tasks set not_before = ?").run(not_before);
+      return nextWaitingAt(db, new Date("2027-01-02T10:00:00.000Z"));
+    };
+    expect([at("2027-01-02T11:00:00+02:00"), at("2027-01-02T09:00:00-02:00")]).toEqual([null, "2027-01-02T11:00:00.000Z"]);
+  });
+
   it("is read again when the service was restarted while it read it", async () => {
     const db = freshOwnStore();
     enqueue(db, "one", "we use pnpm in this repo", "own");

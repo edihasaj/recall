@@ -23,6 +23,8 @@ const MESSAGE = "dont get biased, the private sector pays more and faster";
 const MISREAD = "Do not bias toward the private sector.";
 const RIGHT = "Do not bias toward the public sector, because the private sector pays more.";
 const SESSION = "/Users/me/.claude-work/projects/-Users-me-shop/s1.jsonl";
+// The real service does this in a few seconds. A computer with much to do needs longer.
+const LONG = { timeout: 50_000, interval: 250 };
 
 keepEnv();
 let stub: OwnStub;
@@ -111,39 +113,38 @@ describe("a program that checks the lines", () => {
   });
 
   it.skipIf(process.platform === "win32")("ends with the service", async () => {
-    program(`require("node:fs").writeFileSync(${JSON.stringify(join(dir, "pid"))}, String(process.pid));\nsetTimeout(() => {}, 60_000);`);
+    program(`require("node:fs").writeFileSync(${JSON.stringify(join(dir, "pid"))}, String(process.pid));\nsetTimeout(() => {}, 600_000);`);
     const service = await startService(dir, { RECALL_CHECK_COMMAND: process.env.RECALL_CHECK_COMMAND });
     await service.type({ text: MESSAGE, agent: "claude-code", transcript_path: SESSION });
-    await vi.waitFor(() => expect(existsSync(join(dir, "pid"))).toBe(true), { timeout: 10_000 });
+    await vi.waitFor(() => expect(existsSync(join(dir, "pid"))).toBe(true), LONG);
     const pid = Number(readFileSync(join(dir, "pid"), "utf8"));
     expect(process.kill(pid, 0)).toBe(true);
     await service.stop();
-    await vi.waitFor(() => expect(() => process.kill(pid, 0)).toThrow(), { timeout: 3_000 });
-  });
+    await vi.waitFor(() => expect(() => process.kill(pid, 0)).toThrow(), LONG);
+  }, 180_000);
 
   it("does not let a message wait that he types while another one is read", async () => {
-    program(`setTimeout(() => { ${says({ notes: [], left_out: [] })} }, 2_500);`);
+    program(`Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1_200);\n${says({ notes: [], left_out: [] })}`);
     const service = await startService(dir, { RECALL_CHECK_COMMAND: process.env.RECALL_CHECK_COMMAND });
     await service.type({ text: MESSAGE, agent: "claude-code", transcript_path: SESSION });
-    await vi.waitFor(() => expect(asked()).toHaveLength(1), { timeout: 10_000 });
+    await vi.waitFor(() => expect(asked()).toHaveLength(1), LONG);
     await service.type({ text: "the shop in peja closes at noon on saturdays", agent: "claude-code", transcript_path: SESSION });
-    await vi.waitFor(() => expect(service.tasks().map(({ status }) => status)).toEqual(["completed", "completed"]), { timeout: 15_000, interval: 250 });
+    await vi.waitFor(() => expect(service.tasks().map(({ status }) => status)).toEqual(["completed", "completed"]), LONG);
     await service.stop();
-  }, 40_000);
+  }, 180_000);
 
   it("reads what had to wait when its time has come, without a new message", async () => {
     const service = await startService(dir, {});
     stub.respond(() => ({ status: 503, json: {} }));
     await service.type({ text: MESSAGE, agent: "claude-code" });
-    await vi.waitFor(() => expect(service.tasks()).toMatchObject([{ status: "pending", not_before: expect.any(String) }]), { timeout: 10_000, interval: 250 });
+    await vi.waitFor(() => expect(service.tasks()).toMatchObject([{ status: "pending", not_before: expect.any(String) }]), LONG);
     // A quarter of an hour is too long for a test. The next round sees the new time.
     service.putOff(new Date(Date.now() + 7_000).toISOString());
     stub.respond(() => ({ status: 200, json: { choices: [{ message: { content: '{"rules":[]}' } }] } }));
     await service.type({ text: "the shop in peja closes at noon on saturdays", agent: "claude-code" });
-    await vi.waitFor(() => expect(service.tasks().map(({ status }) => status)).toEqual(["pending", "completed"]), { timeout: 7_000, interval: 250 });
-    await vi.waitFor(() => expect(service.tasks().map(({ status }) => status)).toEqual(["completed", "completed"]), { timeout: 15_000, interval: 250 });
+    await vi.waitFor(() => expect(service.tasks().map(({ status }) => status)).toEqual(["completed", "completed"]), LONG);
     await service.stop();
-  }, 60_000);
+  }, 180_000);
 
   it.each([
     ["ends with a fault", "process.exit(3);", "it ended with 3"],

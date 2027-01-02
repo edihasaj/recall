@@ -83,6 +83,13 @@ describe("maintenance dispatcher scheduling", () => {
       expect(started).toEqual([0, 23, 1_803]);
     });
 
+    it("wait a day at most, for nothing that is no time, and not at all for what has come meanwhile", async () => {
+      const waits = [new Date(60 * 86_400_000).toISOString(), new Date(0).toISOString(), "soon"];
+      const { run, started } = rounds(async () => waits.shift() ?? null);
+      await Promise.all([run(), vi.advanceTimersByTimeAsync(3 * 86_400_000)]);
+      expect(started).toEqual([0, 86_413, 86_426]);
+    });
+
     it("go on after one that failed", async () => {
       const { wake, started } = rounds(async () => { throw new Error("the store is busy"); });
       wake();

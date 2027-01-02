@@ -282,7 +282,8 @@ export function listTasks(db: RecallDb, query: ListTasksQuery = {}): Maintenance
  */
 export function nextWaitingAt(db: RecallDb, since: Date, query: Pick<ListTasksQuery, "kinds" | "excludeOwnQueued"> = {}): string | null {
   const { status, not_before, claim_expires_at, kind } = memoryMaintenanceTasks;
-  const at = sql<string>`case ${status} when 'pending' then ${not_before} when 'claimed' then ${claim_expires_at} end`;
+  // All written in one way, because the later time has to be the greater text.
+  const at = sql<string | null>`strftime('%Y-%m-%dT%H:%M:%fZ', case ${status} when 'pending' then ${not_before} when 'claimed' then ${claim_expires_at} end)`;
   return db.select({ next: sql<string | null>`min(${at})` })
     .from(memoryMaintenanceTasks)
     .where(and(
