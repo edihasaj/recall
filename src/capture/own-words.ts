@@ -63,13 +63,11 @@ export function isTypedIn(message: string, quote: string): boolean {
  */
 function standsInARow(typed: readonly string[], letters: string): boolean {
   if (WITHOUT_SPACES.test(letters)) return letters.length > 1 && typed.join("").includes(letters);
-  return letters.length > 4 && typed.some((_, from) => isRow(typed, from, letters));
-}
-
-function isRow(typed: readonly string[], from: number, letters: string): boolean {
-  let row = "";
-  for (let at = from; at < typed.length && row.length < letters.length; at++) row += typed[at];
-  return row === letters;
+  return letters.length > 4 && typed.some((_, from) => {
+    let row = "";
+    for (let at = from; at < typed.length && row.length < letters.length; at++) row += typed[at];
+    return row === letters;
+  });
 }
 
 /**
@@ -79,14 +77,16 @@ function isRow(typed: readonly string[], from: number, letters: string): boolean
  */
 export function isQuoteOf(message: string, quote: string): boolean {
   const [typed, words] = [plainWords(message), plainWords(quote)];
-  const letters = words.join("");
-  if (WITHOUT_SPACES.test(letters)) return standsInARow(typed, letters);
+  if (WITHOUT_SPACES.test(quote)) return standsInARow(typed, words.join(""));
   // "Use the shop" is no quote of "never use the shop" either. But "no, use the shop" holds it.
   return words.length > 0 && typed.some((_, from) =>
-    (!TURNS_ROUND.test(typed[from - 1] ?? "") || /^(?:no|jo)$/.test(typed[from - 1]!)) && (isRow(typed, from, letters) || standsFrom(typed, from, words)));
+    (!TURNS_ROUND.test(typed[from - 1] ?? "") || /^(?:no|jo)$/.test(typed[from - 1]!)) && standsFrom(typed, from, words));
 }
 
-/** Whether all of these words stand there from this place on. Nothing that turns it round may be left out between them. */
+/**
+ * Whether all of these words stand there from this place on. Nothing that turns it round may be left out between them.
+ * The first one has to stand at this very place, or a long message would be read once for each of its words.
+ */
 function standsFrom(typed: readonly string[], from: number, words: readonly string[]): boolean {
   let next = 0;
   for (let at = from; at < typed.length && next < words.length; at++) {
