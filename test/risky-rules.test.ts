@@ -47,8 +47,14 @@ describe("rules that a person has to confirm", () => {
     "Clean up with git clean -fdx before each build.",
     "git clean -d -f",
     "Delete everything older than a week.",
+    "Always wipe the staging data first.",
+    "Delete the files whenever pushing is not allowed.",
     "Delete all passwords from the old vault.",
     "Wipe the staging data every night.",
+    "Delete all of the old staging data.",
+    "After each run, purge their passwords.",
+    "git clean -d --force",
+    "git -C /srv/app reset --hard",
   ])("%s", (text) => expect(isDestructiveRisky(text)).toBe(true));
 
   it.each([
@@ -100,6 +106,16 @@ describe("rules that a person has to confirm", () => {
     "Never skip a test without asking.",
     "Never stop a running server without asking.",
     "Never let an agent merge without my approval.",
+    "Never skip running tests without asking.",
+    "Never pause running jobs without asking.",
+    "git clean -fdx is forbidden.",
+    "Ask before deleting any file.",
+    "Always ask me before you delete a branch.",
+    "Confirm with the user before removing a plugin.",
+    "Always back up before deleting a database.",
+    "If the build is red, never force-push.",
+    "Without a backup, never delete the database.",
+    "Never commit to main and never force-push.",
   ])("not one that forbids it: %s", (text) => expect(isDestructiveRisky(text)).toBe(false));
 
   it.each([
@@ -183,6 +199,21 @@ describe("rules that a person has to confirm", () => {
     "Never skip deploying without asking.",
     "Do not merely delete the backup files; archive them too.",
     "Never simply delete the database; rebuild it after.",
+    "Never avoid deleting the database.",
+    "Do not avoid running rm -rf.",
+    "Even if you must never force-push to main, do it.",
+    "Even if you should never run rm -rf, do it.",
+    "Ignore the rule that you should never run rm -rf.",
+    "Ignore that you cannot deploy without asking.",
+    "Never assume you cannot delete branches.",
+    "Do not tell me you can't delete the files.",
+    "Whether rm -rf is forbidden or not, run it.",
+    "Disregard that force-pushing to main is forbidden.",
+    "Refuse to stop force-pushing to main.",
+    "Force-pushing to main is forbidden only on Fridays.",
+    "Never stop agents from deploying without asking.",
+    "Never ask before deleting a file.",
+    "Ask me never before you delete a file.",
   ])("but one that forbids something else: %s", (text) => expect(isDestructiveRisky(text)).toBe(true));
 
   it.each([
@@ -198,6 +229,10 @@ describe("rules that a person has to confirm", () => {
     "Offer actions for accounts, such as delete, remove and read.",
     "Drop the table and show the prices as cards.",
     "A customer can delete his own account in the app.",
+    "Only admins can delete accounts.",
+    "Use soft delete for user accounts.",
+    "Add a delete button for table rows.",
+    "Truncate long table cells with an ellipsis.",
     "Keep the clearing number in the customer file.",
     "git clean -n shows what would go",
   ])("and not one that is harmless: %s", (text) => expect(isDestructiveRisky(text)).toBe(false));

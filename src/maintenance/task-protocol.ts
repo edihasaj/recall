@@ -77,7 +77,8 @@ const ExtractedRule = z.object({
   text: z.string().min(1).max(2000),
   type: z.enum(["rule", "decision", "review_pattern", "command", "gotcha"]).catch("rule"),
   scope: z.preprocess(scopeOf, MemoryScope.catch("repo")),
-  path_scope: z.preprocess((value) => [value].flat()[0] || null, z.string().max(512).nullable()).optional(),
+  // Two places at once are none, and the line holds in the project. Its text names them.
+  path_scope: z.preprocess((value) => (Array.isArray(value) ? (value.length === 1 ? value[0] : null) : value || null), z.string().max(512).nullable()).optional(),
   confidence: z.number().min(0).max(1).catch(0.5),
   // Optional for compatibility with already-queued tasks and older model
   // responses. New extraction prompts require this semantic judgment.
@@ -99,11 +100,14 @@ const NoteMemoryResult = z.object({
   affects: z.string().max(600).nullable(),
 });
 
+/** Null and an empty text say that there is no rule. */
+const isNone = (rule: unknown): boolean => !rule || (typeof rule === "object" && "text" in rule && String(rule.text ?? "").trim() === "");
 /** Without a text, or with a place that nobody can read, one is no rule. When none of them is, the message is read again later. */
 const readable = (rules: unknown): unknown => {
   if (!Array.isArray(rules)) return rules;
-  const read = rules.filter((rule) => ExtractedRule.pick({ text: true, path_scope: true }).safeParse(rule).success);
-  return read.length > 0 ? read.slice(0, 10) : rules;
+  const told = rules.filter((rule) => !isNone(rule));
+  const read = told.filter((rule) => ExtractedRule.pick({ text: true, path_scope: true }).safeParse(rule).success);
+  return read.length > 0 ? read.slice(0, 10) : told;
 };
 const ExtractRulesFromPromptResult = z.object({
   rules: z.preprocess(readable, z.array(ExtractedRule)),

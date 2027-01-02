@@ -21,7 +21,7 @@ import {
 } from "../types.js";
 import { lineThatSays, liveConfidence, statusFromConfidence, waitsForTheUser } from "./memory-create.js";
 import { getMemory } from "./memory-query.js";
-export { statusFromConfidence, createMemory, setMemoryNote } from "./memory-create.js";
+export { statusFromConfidence, createMemory, setMemoryNote, waitsForTheUser } from "./memory-create.js";
 export type { CreateMemoryInput } from "./memory-create.js";
 export { getMemory, queryMemories, listMemories, listRepos } from "./memory-query.js";
 export { recordFeedback, getMemoryFeedback, getMemoryFeedbackSummaries, FEEDBACK_MATURITY, feedbackWeightedScore } from "./memory-feedback.js";

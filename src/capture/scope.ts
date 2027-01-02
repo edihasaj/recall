@@ -58,7 +58,7 @@ const SCOPE_MARKERS: Array<{
     reason: "explicit team/org scope marker",
   },
   {
-    pattern: /\b(for me always|always for me|agent-wide|regardless of project|in all my work|everywhere|all repos|(?:in|for|across) (?:all|every|each)(?: of)?(?: (?:my|our|the|his))?(?: \w+)? (?:projects?|repos?|repositories|codebases?))\b/i,
+    pattern: /\b(for me always|always for me|agent-wide|regardless of project|in all my work|for all (?:my )?projects|everywhere|all repos|(?<!\bnot )(?:(?:in|across) (?:all|every|each)(?: of)?(?: (?:my|our|his|the))?(?: \w+)?|for (?:all|every|each)(?: of)? (?:my|our|his)) (?:projects?|repos?|repositories|codebases?))\b/i,
     scope: "global",
     reason: "explicit global/cross-repo scope marker",
   },

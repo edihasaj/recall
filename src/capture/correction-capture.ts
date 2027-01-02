@@ -3,7 +3,7 @@ import type { RecallDb } from "../db/client.js";
 import { activeTaskFor, enqueueExtractRulesFromPrompt, enqueueVerifyCapture } from "../maintenance/tasks.js";
 import { resolveLlmProvider } from "../credentials/keychain.js";
 import { qualityReasons } from "../maintenance/cleanup.js";
-import { appendEvidence, countDistinctCorrectionSessions, createMemory, getMemory, incrementMemoryRepetition, listRepos, promoteMemory, restoreAutoInject, updateMemoryCaptureContext } from "../models/memory.js";
+import { appendEvidence, countDistinctCorrectionSessions, createMemory, getMemory, incrementMemoryRepetition, listRepos, promoteMemory, restoreAutoInject, updateMemoryCaptureContext, waitsForTheUser } from "../models/memory.js";
 import type { CreateMemoryInput } from "../models/memory.js";
 import { normalizeDedupeText } from "../models/dedupe.js";
 import { getRepoQualityProfile, seedCandidateConfidence } from "../repo/quality.js";
@@ -18,7 +18,7 @@ import { isAgentAuthoredPrompt } from "./agent-authored.js";
 import { whoSaidIt } from "./provenance.js";
 import { isMachinePrompt, isNonUserCaptureContext } from "./context.js";
 import { decideCaptureScope, inferScope } from "./scope.js";
-import { detectCorrections, ensureSentence, isEligibleForOwnCapture, isHighRiskRule, isPromptWorthLLM, truncateOwnCaptureText } from "./correction-detect.js";
+import { detectCorrections, ensureSentence, isEligibleForOwnCapture, isPromptWorthLLM, truncateOwnCaptureText } from "./correction-detect.js";
 import { findDuplicateMemory, isSimilarToRejectedFragmentSemantic } from "./correction-rejected.js";
 import { isAnswer, isForSecretsOnly } from "./own-capture.js";
 import { skipReason, type CaptureReason } from "./outcome.js";
@@ -292,8 +292,7 @@ export async function processCorrection(
       if (
         updated &&
         updated.status !== "active" &&
-        !updated.capture_context?.scope_unresolved &&
-        !isHighRiskRule(updated.text) &&
+        !waitsForTheUser(updated) &&
         countDistinctCorrectionSessions(updated) >= scopedProfile.repeat_sessions_required
       ) {
         promoteMemory(db, duplicate.id, "repeat_correction");

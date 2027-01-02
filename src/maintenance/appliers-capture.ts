@@ -11,6 +11,7 @@ import {
   queryMemories,
   restoreAutoInject,
   updateMemoryCaptureContext,
+  waitsForTheUser,
 } from "../models/memory.js";
 import { recordAuditWithSnapshot } from "../audit/trail.js";
 import { applySupersession } from "../contradictions/supersession.js";
@@ -185,9 +186,8 @@ export function applyExtractRulesFromPrompt(
       if (
         updated &&
         updated.status !== "active" &&
-        !updated.capture_context?.scope_unresolved &&
+        !waitsForTheUser(updated) &&
         !rule.is_destructive_risky &&
-        !isHighRiskRule(updated.text) &&
         countDistinctCorrectionSessions(updated) >= ruleProfile.repeat_sessions_required
       ) {
         promoteMemory(db, duplicate.id, "repeat_correction");

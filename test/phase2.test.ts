@@ -235,14 +235,14 @@ describe("scope inference", () => {
     expect(result.reason).toContain("global");
   });
 
-  it.each(["in every project", "in all my projects", "for each repo", "across all my repos", "in all of our repositories", "for all projects", "in all Python projects"])(
+  it.each(["in every project", "in all my projects", "for each of my repos", "across all my repos", "in all of our repositories", "for all projects", "in all Python projects"])(
     "takes %s for all of them, also beside the name of a tool", (place) => {
       expect(inferScope(`Use uv ${place}.`)).toMatchObject({ scope: "global", reason: "explicit global/cross-repo scope marker" });
     });
 
-  it.each(["in the project", "for the whole project", "in all files of the project", "in this repo"])("does not take %s for all of them", (place) => {
-    expect(inferScope(`Use uv ${place}.`).scope).not.toBe("global");
-  });
+  it.each(["Use uv in the project.", "Use uv for the whole project.", "Use uv in all files of the project.", "Use uv in this repo.", "Use uv here, not in every project.",
+    "In the widgets repo, show a badge for every project.", "Show the status for each project.", "List the invoices for all customer projects."])(
+    "does not take one that only speaks of projects for all of them: %s", (text) => expect(inferScope(text).scope).not.toBe("global"));
 
   it("detects global scope from agent-wide phrasing", () => {
     const result = inferScope("for me always run a backup before commit");

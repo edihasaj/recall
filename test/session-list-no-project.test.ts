@@ -56,6 +56,12 @@ describe("a session outside of any project", () => {
     expect((await start())!.split("\n").filter((line) => line.includes("Use tabs."))).toEqual([`${SAID_AT} (in the project acme/shop) Use tabs.`]);
   });
 
+  it("gets what he said there in two sessions as confirmed, also when he said it for one project, too", () => {
+    tell("Use tabs.", { capture_context: { scope_unresolved: true }, confidence: 0.9, evidence: [said("a"), said("b")] });
+    tell("Use tabs.", { scope: "repo", repo: "acme/shop" });
+    expect(buildSessionList(db, { repo: null }).parts[0]!.text).toContain(SESSION_LIST_CONFIRMED_HEADING);
+  });
+
   it("gets what he confirmed for all of them as confirmed, like each project, also when one has the same words", () => {
     tell("Use tabs.", { capture_context: { scope_unresolved: true } });
     confirmMemory(db, queryMemories(db, {})[0]!.id);

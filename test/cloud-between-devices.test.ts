@@ -9,6 +9,7 @@ import { initStandaloneDb, type RecallDb } from "../src/db/client.js";
 import { addFinishedWork, finishedWorkNotes, removeFinishedWork } from "../src/models/finished-work.js";
 import { applySupersession } from "../src/contradictions/supersession.js";
 import { applyVerifyCapture } from "../src/maintenance/appliers-memory.js";
+import { collectPromotionEvidence } from "../src/maintenance/promotion-score.js";
 import { appendEvidence, confirmMemory, createMemory, demoteGlobalMemory, queryMemories, rejectMemory, type CreateMemoryInput } from "../src/models/memory.js";
 import type { EvidenceEntry } from "../src/types.js";
 
@@ -76,6 +77,7 @@ describe("what the user says on one computer", () => {
     confirmMemory(mac, id);
     gets(studio, sent(mac));
     for (const db of [mac, studio]) expect(list(db)).toContain(TEXT);
+    expect(collectPromotionEvidence(studio, queryMemories(studio, {})[0]!.id)?.guards.scope_unresolved).toBe(false);
   });
 
   it("stays when a line with the same words was rejected in the cloud before, on both", () => {

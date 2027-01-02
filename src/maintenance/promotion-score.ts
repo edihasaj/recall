@@ -23,7 +23,7 @@ import {
 import { getMemory } from "../models/memory.js";
 import { isDestructiveRisky, isTriggerTemplateRule } from "../capture/correction.js";
 import { isMachineContext } from "../capture/context.js";
-import { hasNonDurableProvenance } from "../capture/provenance.js";
+import { hasNonDurableProvenance, isUnplaced } from "../capture/provenance.js";
 import type { MemoryItem } from "../types.js";
 
 export const PROMOTION_SCORE_THRESHOLD = 8;
@@ -361,7 +361,7 @@ function guardsFor(memory: MemoryItem, fragmentReasons?: (text: string) => strin
     non_user_capture: hasNonUserEvidenceContext(memory),
     non_durable_provenance: hasNonDurableProvenance(memory),
     session_scope: memory.scope === "session",
-    scope_unresolved: memory.capture_context?.scope_unresolved === true,
+    scope_unresolved: isUnplaced(memory),
     // Same rule as the repetition path: user_correction rows that the
     // fragment filter would reject must not promote first (no flip-flop).
     fragment_reasons: memory.source === "user_correction" && fragmentReasons ? fragmentReasons(text) : [],

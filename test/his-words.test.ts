@@ -92,6 +92,17 @@ describe("what an agent reports", () => {
     expect(listTasks(db, { status: "pending" })).toEqual([]);
   });
 
+  it("is read again later when nobody can read what the model found, and no message is looked for", async () => {
+    await types(MESSAGE);
+    for (const rules of [["Never create a workplace."], [{ rule: REPORT }]]) {
+      await captureCorrectionFallback(db, { text: `${REPORT} ${rules.length}${typeof rules[0]}`, repo, agent: "claude-code" }, "mcp:claude-code");
+      stub.respond(() => ({ status: 200, json: { choices: [{ message: { content: JSON.stringify({ rules }) } }] } }));
+      await read();
+    }
+    expect([lines(), stub.aboutHisWords.length]).toEqual([[], 0]);
+    expect(listTasks(db, { status: "pending" }).map(({ attempts }) => attempts)).toEqual([1, 1]);
+  });
+
   it("makes no second line of a message that has brought one", async () => {
     await handlePromptHook({ text: MESSAGE, repo, session_id: "s1", agent: "claude-code", typed: true }, { db });
     finds("Workplaces are made by hand.");

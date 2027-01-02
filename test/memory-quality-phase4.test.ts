@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { mkdtempSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
+import { getAuditTrail } from "../src/audit/trail.js";
 import { initStandaloneDb } from "../src/db/client.js";
 import { confirmMemory, createMemory, demoteMemory, getMemory, promoteMemory, recordFeedback } from "../src/models/memory.js";
 import { processCorrection } from "../src/capture/correction.js";
@@ -38,6 +39,15 @@ describe("memory quality phase 4 promotion-on-repetition", () => {
     const repeated = getMemory(db, ids1[0])!;
     expect(repeated.repetition_count).toBe(1);
     expect(repeated.status).toBe("active");
+  });
+
+  it("does not write down that a risky one was promoted when it was only said again", async () => {
+    const db = freshDb();
+    const said = (sessionId: string) => processCorrection(db, "always delete old branches after a merge", { sessionId, repo: "test/repo" });
+    const { ids } = await said("s1");
+    for (const session of ["s2", "s3"]) await said(session);
+    expect(getMemory(db, ids[0]!)).toMatchObject({ status: "candidate", repetition_count: 2 });
+    expect(getAuditTrail(db, ids[0]!).map(({ action }) => action)).not.toContain("promoted");
   });
 
   it("maintenance promotes candidates whose repetition_count crosses the repo threshold", async () => {

@@ -100,6 +100,14 @@ describe("what he says about the form of an answer, a text or a page", () => {
     expect(JSON.stringify(buildSessionList(db, { repo }).parts)).toContain(LINE);
   });
 
+  it("holds in all projects once he says so, also when Recall knew more about the first time", async () => {
+    await saves([], { repo: null, recent_tool_calls: [{ name: "Edit", path: "src/export.ts" }] });
+    stub.taste = taste({ words: "two lines everywhere" });
+    await saves([], { repo: null, prompt_id: "m-2", session_id: "s2", raw_prompt: "way too long, two lines everywhere please" });
+    expect(queryMemories(db, {})).toHaveLength(1);
+    expect(JSON.stringify(buildSessionList(db, { repo }).parts)).toContain(LINE);
+  });
+
   it("is not looked for when the first answer is not usable, because the message is read again", async () => {
     stub.respond(() => ({ status: 200, json: { choices: [{ message: { content: "{}" } }] } }));
     enqueueExtractRulesFromPrompt(db, { prompt_id: "m-1", raw_prompt: MESSAGE, repo, path: null, agent: "claude-code", session_id: "s1", queued_for: "own", typed: true, agent_said: GOT });
