@@ -7,7 +7,7 @@ import { closeDb, initStandaloneDb } from "../src/db/client.js";
 import { memories, memoryMaintenanceTasks } from "../src/db/schema.js";
 import { buildSessionList, sessionListGroup } from "../src/compiler/session-list.js";
 import { isUsersOwn } from "../src/capture/provenance.js";
-import { confirmMemory, createMemory, getMemory, queryMemories, reactivateMemory, rejectMemory } from "../src/models/memory.js";
+import { appendEvidence, confirmMemory, createMemory, getMemory, queryMemories, reactivateMemory, rejectMemory } from "../src/models/memory.js";
 import { processCorrection } from "../src/capture/correction.js";
 import { captureCorrectionFallback } from "../src/mcp/fallback.js";
 import { claimTask, enqueueExtractRulesFromPrompt, getTask, insertTaskIdempotent, submitTask } from "../src/maintenance/tasks.js";
@@ -71,6 +71,27 @@ describe("only the user's own words stand on the list", () => {
     expect(await capture(db, "hook:claude-code", session)).toBe(id);
     expect(isUsersOwn(getMemory(db, id)!)).toBe(true);
     expect(listText(db)).toContain("uv");
+  });
+
+  it.each(["repo_scan", "config_parse"] as const)("or said himself after a scan had found it in a file (%s)", async (source) => {
+    const other = freshDb();
+    const { text, type } = getMemory(other, await capture(other, "hook:claude-code", "s1"))!;
+    const db = freshDb();
+    const id = add(db, [{ type: "repo_scan", file: "pyproject.toml" } as EvidenceEntry], { text, type, source, confidence: 0.9, dedupe: true });
+    expect(listText(db)).toBe("");
+    await capture(db, "mcp:claude-code", "agent-1");
+    expect(getMemory(db, id)).toMatchObject({ source, evidence: [{}, { reported_by_agent: true }] });
+    expect(await capture(db, "hook:claude-code", "s1")).toBe(id);
+    expect(isUsersOwn(getMemory(db, id)!)).toBe(true);
+    expect(listText(db)).toContain("uv");
+  });
+
+  it("not a remark of his about a review, however often he makes it", () => {
+    const db = freshDb();
+    const id = add(db, [entry()], { source: "user_reported_review" });
+    appendEvidence(db, id, entry({ session: "s2" }));
+    expect(getMemory(db, id)).toMatchObject({ source: "user_reported_review", evidence: [{}, {}] });
+    expect(listText(db)).toBe("");
   });
 
   it("not what another program wrote over the memory protocol", async () => {

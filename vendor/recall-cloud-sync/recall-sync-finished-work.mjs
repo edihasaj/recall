@@ -74,8 +74,8 @@ export function readFinishedWorkRows(dbPath, statusSet, limit, cursor = {}) {
     if (!tableExists(db, "finished_work")) return [];
     const placeholders = [...statusSet].map(() => "?").join(",");
     // A cursor left by a memory row with the same (updated_at, id) must not
-    // hide this table's twin: allow the equal row only then.
-    const includeEqual = Boolean(cursor.after && cursor.afterKind === "memory");
+    // hide this table's twin. Such a cursor does not name its kind.
+    const includeEqual = Boolean(cursor.after && cursor.afterKind !== FINISHED_WORK_KIND);
     const cursorClause = cursor.after
       ? `AND (updated_at > ? OR (updated_at = ? AND id ${includeEqual ? ">=" : ">"} ?))`
       : "";
@@ -118,6 +118,8 @@ export function finishedWorkRowFromRecord(record, { deviceId, deviceAliases = {}
   let text = record.contentPlaintext;
   let metadata = record.metadata && typeof record.metadata === "object" ? record.metadata : {};
   if (record.encryptionMode === "e2ee") {
+    // Another device encrypts, this one does not: like a memory, the note is left out.
+    if (!e2ee) return null;
     const payload = decryptFinishedWorkPayload(record, e2ee, decrypt);
     text = payload.text;
     metadata = { ...metadata, recall: payload.recall };
@@ -152,7 +154,7 @@ export function finishedWorkRowFromRecord(record, { deviceId, deviceAliases = {}
 
 export function decryptFinishedWorkPayload(record, e2ee, decrypt) {
   try {
-    if (!e2ee || !record.contentCiphertext || !record.contentNonce || !decrypt) throw new Error();
+    if (!record.contentCiphertext || !record.contentNonce || !decrypt) throw new Error();
     const payload = JSON.parse(decrypt(e2ee.key, record.contentCiphertext, record.contentNonce));
     if (!payload || typeof payload.text !== "string" || !payload.text.trim()
       || !payload.recall || typeof payload.recall !== "object" || Array.isArray(payload.recall)) {

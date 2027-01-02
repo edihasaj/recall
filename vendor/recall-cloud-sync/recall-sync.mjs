@@ -47,6 +47,12 @@ const SYNC_STATE_FILE = join(homedir(), ".config", "recall-cloud", "sync-state.j
 const DEFAULT_PUSH_STATUSES = "active,candidate,rejected";
 const DEFAULT_WATCH_STATUSES = "active,candidate,rejected";
 const DEFAULT_FULL_RECONCILE_SECONDS = 86_400;
+// A device can only send while it is online, so what was said on it at six can arrive after what another one sent at seven.
+// Whoever asks just for what is newer than the last thing it got never sees it before the daily full sync. So each pull
+// looks back a little, and once an hour over a long weekend. To read a record twice changes nothing.
+const LOOK_BACK_MS = 30 * 60_000;
+const LOOK_FAR_BACK_MS = 72 * 3_600_000;
+const LOOK_FAR_BACK_EVERY_MS = 3_600_000;
 
 // --- E2EE (zero-knowledge) client-side encryption -------------------------
 // A deterministic content key is derived from the user's passphrase so every
@@ -185,9 +191,10 @@ async function push(options, { verifiedE2ee = false } = {}) {
     afterId: options.afterId,
     afterKind: options.afterKind ?? null
   };
+  const notes = readFinishedWorkRows(dbPath, statusSet, limit, cursor);
   const merged = mergeSyncRows(
     readRecallMemories(dbPath, statusSet, limit, cursor),
-    readFinishedWorkRows(dbPath, statusSet, limit, cursor),
+    notes.length > 0 && (dryRun || await keepsFinishedWork(api, token)) ? notes : [],
     limit
   );
   const rows = merged.map((entry) => entry.row);
@@ -468,21 +475,21 @@ async function watch(options) {
 
   const privateSync = resolveE2ee(loopOptions);
   let needsKeyVerification = Boolean(privateSync);
+  let lookedFarBackMs = 0;
   while (running) {
     try {
+      const startedMs = Date.now();
       const lastFullMs = Date.parse(String(cursor.fullReconciledAt ?? ""));
       const fullReconcile = needsKeyVerification || !Number.isFinite(lastFullMs)
-        || Date.now() - lastFullMs >= fullReconcileSeconds * 1000;
+        || startedMs - lastFullMs >= fullReconcileSeconds * 1000;
+      const lookFarBack = startedMs - lookedFarBackMs >= LOOK_FAR_BACK_EVERY_MS;
+      const from = () => (fullReconcile ? {} : pullStart(cursor.pull, lookFarBack, loopOptions.limit));
       // Verify/import encrypted data before any upload, even with saved cursors.
       // Failed decryption rolls back the pull and never advances its cursor.
       if (privateSync) {
         // Key verification must not inherit the user's incremental batch limit.
         if (needsKeyVerification) await retryTransientSync(() => verifyRemoteEncryption(api, token, privateSync));
-        const verified = await retryTransientSync(() => retrySqliteBusy(() => pull({
-          ...loopOptions,
-          since: fullReconcile ? undefined : cursor.pull?.updatedAt,
-          sinceId: fullReconcile ? undefined : cursor.pull?.id
-        })));
+        const verified = await retryTransientSync(() => retrySqliteBusy(() => pull({ ...loopOptions, ...from() })));
         if (verified.cursor) cursor.pull = verified.cursor;
         needsKeyVerification = false;
       }
@@ -497,13 +504,10 @@ async function watch(options) {
       saveSyncState(statePath, state);
 
       const pullResult = await retryTransientSync(
-        () => retrySqliteBusy(() => pull({
-          ...loopOptions,
-          since: fullReconcile ? undefined : cursor.pull?.updatedAt,
-          sinceId: fullReconcile ? undefined : cursor.pull?.id
-        }))
+        () => retrySqliteBusy(() => pull({ ...loopOptions, ...from() }))
       );
       if (pullResult?.cursor) cursor.pull = pullResult.cursor;
+      if (fullReconcile || lookFarBack) lookedFarBackMs = startedMs;
       if (fullReconcile) cursor.fullReconciledAt = new Date().toISOString();
       state.entries[stateKey] = cursor;
       saveSyncState(statePath, state);
@@ -514,6 +518,13 @@ async function watch(options) {
     await sleep(intervalSeconds * 1000, () => running);
   }
   console.log("[recall-cloud] watch stopped");
+}
+
+/** Where a pull begins. With a limit it goes on exactly where the last one ended, or it would get the same part each time. */
+export function pullStart(cursor, lookFarBack, limit) {
+  const gotMs = Date.parse(String(cursor?.updatedAt ?? ""));
+  if (limit || !Number.isFinite(gotMs)) return { since: cursor?.updatedAt, sinceId: cursor?.id };
+  return { since: new Date(gotMs - (lookFarBack ? LOOK_FAR_BACK_MS : LOOK_BACK_MS)).toISOString() };
 }
 
 export async function retrySqliteBusy(operation, { attempts = 3, delayMs = 1000 } = {}) {
@@ -1135,6 +1146,13 @@ async function fetchAllSyncRecords({ api, token, since = null, sinceId = null, m
   }
 
   return all;
+}
+
+// A server from before finished work would show these notes as memories and hand them to devices that do not know them
+// either. It does not say so in its answer, and then they stay here. The daily full sync sends them once it knows them.
+async function keepsFinishedWork(api, token) {
+  const answer = await fetchJson(`${api}/v1/sync/pull`, { method: "POST", token, body: { limit: 1, finishedWork: true } });
+  return answer.finishedWork === true;
 }
 
 async function fetchJson(url, { method, token, body }) {

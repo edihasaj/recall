@@ -9,10 +9,10 @@ import { eq, desc } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import type { RecallDb } from "../db/client.js";
 import { auditTrail, memories } from "../db/schema.js";
-import { asReports } from "../capture/provenance.js";
+import { asReports, EXPLICIT_CONFIRM_CONTEXT, isUsersOwn } from "../capture/provenance.js";
 import { queueMemoryEmbeddingSync } from "../embeddings/embeddings.js";
 import { getMemory } from "../models/memory.js";
-import type { AuditAction, AuditEntry, MemoryItem } from "../types.js";
+import type { AuditAction, AuditEntry, EvidenceEntry, MemoryItem } from "../types.js";
 
 // --- Record an audit entry ---
 
@@ -154,6 +154,14 @@ export function rollbackMemory(
 
   const beforeRollback = getMemory(db, memoryId);
   const restored = JSON.parse(snapshot) as MemoryItem;
+  // It brings back what was thrown out. The other computers know when that was, and only what comes after it counts.
+  const isBack = restored.status !== "rejected" && beforeRollback != null
+    && (beforeRollback.status === "rejected" || (isUsersOwn(restored) && !isUsersOwn(beforeRollback)));
+  const now = { type: "session_correction" as const, timestamp: new Date().toISOString() };
+  const back: EvidenceEntry = byAgent
+    ? { ...now, session: "mcp", context: "brought back after it was rejected", reported_by_agent: true, brought_back: true }
+    : { ...now, session: "cli", context: EXPLICIT_CONFIRM_CONTEXT };
+  const evidence = [...(byAgent ? asReports(restored.evidence) : restored.evidence), ...(isBack ? [back] : [])];
 
   db.update(memories)
     .set({
@@ -164,7 +172,7 @@ export function rollbackMemory(
       status: restored.status,
       confidence: restored.confidence,
       source: restored.source,
-      evidence: (byAgent ? asReports(restored.evidence) : restored.evidence) as any,
+      evidence: evidence as any,
       capture_context: restored.capture_context as any,
       repetition_count: restored.repetition_count,
       updated_at: new Date().toISOString(),

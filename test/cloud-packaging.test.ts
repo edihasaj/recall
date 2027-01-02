@@ -25,7 +25,7 @@ describe("cloud sync engine packaging", () => {
 
   it("keeps the bundled snapshot identical to the hashes in PROVENANCE.md", () => {
     const provenance = readFileSync(join(vendor, "PROVENANCE.md"), "utf8");
-    for (const file of ["recall-sync.mjs", "recall-sync-local.mjs", "recall-sync-finished-work.mjs", "private-token.mjs"]) {
+    for (const file of ["recall-sync.mjs", "recall-sync-local.mjs", "recall-sync-finished-work.mjs", "recall-sync-own-words.mjs", "private-token.mjs"]) {
       const hash = createHash("sha256").update(readFileSync(join(vendor, file))).digest("hex");
       expect(provenance, file).toContain(hash);
     }
@@ -41,7 +41,7 @@ describe("cloud sync engine packaging", () => {
   it("ships in the packed tarball", () => {
     const out = execFileSync("npm", ["pack", "--dry-run", "--json", "--ignore-scripts"], { cwd: root, encoding: "utf8" });
     const files: string[] = JSON.parse(out)[0].files.map((f: { path: string }) => f.path);
-    for (const file of ["recall-sync.mjs", "recall-sync-local.mjs", "recall-sync-finished-work.mjs", "private-token.mjs", "managed-worker.mjs", "PROVENANCE.md"]) {
+    for (const file of ["recall-sync.mjs", "recall-sync-local.mjs", "recall-sync-finished-work.mjs", "recall-sync-own-words.mjs", "private-token.mjs", "managed-worker.mjs", "PROVENANCE.md"]) {
       expect(files).toContain(`vendor/recall-cloud-sync/${file}`);
     }
   }, 60_000);

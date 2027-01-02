@@ -5,6 +5,7 @@ import {
   applyFinishedWorkRecords,
   isFinishedWorkRecord
 } from "./recall-sync-finished-work.mjs";
+import { isUsersLine, rowsOfUsersLine } from "./recall-sync-own-words.mjs";
 
 export function cloudExternalIdForRow(row, deviceId, deviceAliases = {}) {
   const captureContext = parseJson(row.capture_context, null);
@@ -135,24 +136,50 @@ export function applyPulledRecords(
         const existing = findById.get(local.id);
         if (!hasNote) local.note = null;
         else if (!local.note_present) local.note = existing?.note ?? null;
-        if (!existing) {
-          // Recall intentionally removes rejected rows after local retention.
-          // Keep applying old tombstones to rows that still exist, but do not
-          // recreate a missing expired row on every full cloud reconciliation.
-          if (isExpiredRejectedTombstone(local, rejectedRetentionDays, now)) {
-            stats.skippedExpiredTombstone++;
-            continue;
+        // Recall intentionally removes rejected rows after local retention.
+        // Keep applying old tombstones to rows that still exist, but do not
+        // recreate a missing expired row on every full cloud reconciliation.
+        if (!existing && isExpiredRejectedTombstone(local, rejectedRetentionDays, now)) {
+          stats.skippedExpiredTombstone++;
+          continue;
+        }
+
+        if (existing && !isRemoteNewer(local.updated_at, existing.updated_at)) {
+          stats.unchanged++;
+          continue;
+        }
+
+        // A pull never demotes a locally-promoted active back to candidate;
+        // rejection (an explicit user decision on any device) still applies.
+        if (existing?.status === "active" && local.status === "candidate") {
+          local.status = "active";
+        }
+
+        if (isUsersLine(local) || (existing && isUsersLine(existing))) {
+          const externalId = (row) => cloudExternalIdForRow(row, deviceId, deviceAliases);
+          const rows = rowsOfUsersLine(db, local, existing, { externalId, now });
+          if (rows.length === 0) stats.unchanged++;
+          for (const [row, before] of rows) {
+            (before ? update : insert).run(row);
+            syncLocalSearchIndexes(db, row, before?.text !== row.text || (before?.note ?? null) !== row.note);
+            recordSyncAudit(db, before ? "edited" : "created", row, before ?? null, auditReason(row.status));
+            stats[before ? "updated" : "imported"]++;
           }
-          settleKey(db, local);
+          continue;
+        }
+
+        if (!existing) {
           const duplicate = local.dedupe_key
             ? findByDedupe.get(local.dedupe_key)
             : null;
+          if (duplicate && isUsersLine(duplicate) && duplicate.status !== "rejected") {
+            stats.skippedDuplicate++;
+            continue;
+          }
           if (duplicate) {
-            const isUsers = isUsersLine(local) && isUsersLine(duplicate);
             if (preferDuplicateQuality(local, duplicate)) {
               const merged = {
                 ...local,
-                evidence: isUsers ? joinedEvidence(local.evidence, duplicate.evidence) : local.evidence,
                 id: duplicate.id,
                 created_at: duplicate.created_at,
                 capture_context: duplicate.capture_context
@@ -167,16 +194,7 @@ export function applyPulledRecords(
               stats.updated++;
               continue;
             }
-            // The row that is here stays. But he has said it on the other device too, and when he said it last decides
-            // which one of two lines holds. `updated_at` stays, so this is not sent back.
-            const evidence = isUsers ? joinedEvidence(duplicate.evidence, local.evidence) : duplicate.evidence;
-            if (evidence === duplicate.evidence) {
-              stats.skippedDuplicate++;
-              continue;
-            }
-            db.prepare("UPDATE memories SET evidence = ? WHERE id = ?").run(evidence, duplicate.id);
-            recordSyncAudit(db, "edited", { ...duplicate, evidence }, duplicate, auditReason(duplicate.status));
-            stats.updated++;
+            stats.skippedDuplicate++;
             continue;
           }
           insert.run(local);
@@ -186,22 +204,6 @@ export function applyPulledRecords(
           continue;
         }
 
-        if (!isRemoteNewer(local.updated_at, existing.updated_at)) {
-          stats.unchanged++;
-          continue;
-        }
-
-        // A pull never demotes a locally-promoted active back to candidate;
-        // rejection (an explicit user decision on any device) still applies.
-        if (existing.status === "active" && local.status === "candidate") {
-          local.status = "active";
-        }
-
-        // Two devices changed this row, and the later one had not heard what he said on this one. So it goes back.
-        const evidence = isUsersLine(local) ? joinedEvidence(local.evidence, existing.evidence) : local.evidence;
-        if (evidence !== local.evidence) Object.assign(local, { evidence, updated_at: new Date(now).toISOString() });
-
-        settleKey(db, local);
         if (
           local.dedupe_key
           && local.dedupe_key !== existing.dedupe_key
@@ -220,48 +222,6 @@ export function applyPulledRecords(
   } finally {
     db.close();
   }
-}
-
-// What the user said, or said about a review. A scan finds the same facts each time, so for it a rejected row still
-// stands for them and keeps its key.
-const isUsersLine = (row) => row.source === "user_correction" || row.source === "user_reported_review";
-
-// The same key as memoryDedupeKey in Recall. Keys of another form cannot be checked.
-const keyText = (text) => String(text).toLowerCase().replace(/\s+/g, " ").trim().replace(/[ .;:,!?`]+$/, "");
-function saysItsKey(row) {
-  if (row.status === "rejected") return false;
-  if (!String(row.dedupe_key).startsWith("memory\u001f")) return true;
-  return row.dedupe_key === ["memory", row.type, row.scope, row.repo ?? "", row.path_scope ?? "", keyText(row.text)].join("\u001f");
-}
-
-// A line that was rejected, reworded or narrowed anywhere keeps the key of its old words in the cloud. It does not say
-// them any more, so it gets no key here, and one that has it gives it away. Before, whatever he said again in these
-// words was lost in it.
-function settleKey(db, row) {
-  if (!row.dedupe_key || !isUsersLine(row)) return;
-  if (!saysItsKey(row)) {
-    row.dedupe_key = null;
-    return;
-  }
-  for (const holder of db.prepare("SELECT * FROM memories WHERE dedupe_key = ? AND id <> ?").all(row.dedupe_key, row.id)) {
-    if (!saysItsKey(holder)) db.prepare("UPDATE memories SET dedupe_key = NULL WHERE id = ?").run(holder.id);
-  }
-}
-
-// The evidence of the first, and what he said after that only the second one knows. A report of an agent is no word of
-// his. Returns the first as it is when nothing is new.
-function joinedEvidence(first, second) {
-  const entries = [...parseJson(first, [])];
-  let isNew = false;
-  for (const entry of parseJson(second, [])) {
-    if (entry?.type !== "session_correction" || entry.reported_by_agent) continue;
-    const at = entries.findIndex((one) => one?.type === entry.type && one.session === entry.session && one.timestamp === entry.timestamp);
-    if (at >= 0 && !(String(entry.said_again_at ?? "") > String(entries[at].said_again_at ?? ""))) continue;
-    isNew = true;
-    if (at < 0) entries.push(entry);
-    else entries[at] = { ...entries[at], said_again_at: entry.said_again_at };
-  }
-  return isNew ? JSON.stringify(entries) : first;
 }
 
 function isExpiredRejectedTombstone(row, retentionDays, now) {

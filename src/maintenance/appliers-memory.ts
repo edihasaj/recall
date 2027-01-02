@@ -180,7 +180,7 @@ function rejectMemoryFromTask(
   }
   const now = new Date().toISOString();
   db.update(memories)
-    .set({ status: "rejected", confidence: 0, dedupe_key: null, updated_at: now })
+    .set({ status: "rejected", confidence: 0, dedupe_key: null, last_validated_at: now, updated_at: now })
     .where(eq(memories.id, memoryId))
     .run();
   queueMemoryEmbeddingSync(db, memoryId);

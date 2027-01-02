@@ -153,6 +153,7 @@ export function demoteGlobalMemory(
         status: "rejected",
         confidence: 0,
         dedupe_key: null,
+        last_validated_at: now,
         updated_at: now,
       })
       .where(eq(memories.id, id))
@@ -182,13 +183,16 @@ export function rejectMemory(db: RecallDb, id: string, actor = "system"): boolea
   if (!mem) return false;
 
   const beforeSnapshot = JSON.stringify(mem);
+  // `updated_at` moves with each sync. `last_validated_at` stays, so the other computers know when it was thrown out.
+  const now = new Date().toISOString();
 
   db.update(memories)
     .set({
       status: "rejected",
       confidence: 0,
       dedupe_key: null,
-      updated_at: new Date().toISOString(),
+      last_validated_at: now,
+      updated_at: now,
     })
     .where(eq(memories.id, id))
     .run();
@@ -252,6 +256,8 @@ export function appendEvidence(
   db.update(memories)
     .set({
       evidence: entries as any,
+      // What a scan had found is his line from the moment he says it himself.
+      ...(isUserWritten(evidence) && mem.source !== "user_reported_review" ? { source: "user_correction" as const } : {}),
       updated_at: now,
       last_validated_at: now,
     })

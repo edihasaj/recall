@@ -47,7 +47,8 @@ Only your own words do:
 | An agent changed your words or where they hold while it worked through Recall's queue, or read your message there because no model is set up | The same |
 | It came from a team sync server (`recall sync`) | The same |
 | It came from another computer through Recall Cloud | Like your own, but mostly under the second heading until you say or confirm it here too. The entry brings along whether a person said it, though not which one: in a workspace with several people, their words stand there as yours |
-| Recall found it in the files of the project, in a review or after a failed command | Only once you confirm it |
+| Recall found it in the files of the project or after a failed command | Only once you say it in a message or confirm it |
+| It is a remark about a review | Only once you confirm it |
 | A command that nobody followed, so that Recall stopped giving it | No |
 | A program wrote it, or it was meant for one task | No |
 
@@ -415,7 +416,8 @@ With a model of your own, Recall looks for it in what you typed in the six hours
 of the same session first: at most 20 messages and 12,000 characters. When you said it there, and for good, the
 line counts as your word. It stands on the list, with your message and its time behind it, and
 says no more than you did: a number, a reason or a condition that only the agent wrote is left out.
-The words that the model names have to stand in your message, otherwise the line stays a
+The words that the model names have to stand in your message one after the other, and not
+behind a "never", a "don't" or a "no longer". Otherwise the line stays a
 report. So does one that you never said, and one that was only an order for the moment. When your
 message has brought the same line already, no second one is made. And no report ends a line of yours:
 only your own word does that. Of 119 real reports, 61 had such a message behind them.
@@ -827,11 +829,17 @@ sync process, and makes no cloud request. Sync starts only after you choose
   launchd item. The child is tied to the daemon by an IPC channel, so it exits when
   the daemon stops or is killed. Disconnect reports success only after the child has
   actually exited.
-- **The same line on several computers**: what you say on one counts on the others. The
-  line stands there once, with the last time you said it, also when only an agent had
-  reported it there before. One that was rejected or reworded anywhere does not stop you
-  from saying it again. When two computers change a line before they have heard of each
-  other, what you said on both stays.
+- **The same line on several computers**: what you say on one counts on the others, and the
+  line stands there once, with the last time you said it. That also goes for what you said on
+  two of them before they heard of each other, and for a line that only an agent had reported
+  there. What you did last holds: when you throw a line out, it goes on every computer, and
+  when you say it again after that on any of them, it is back on every one. An agent's
+  report brings nothing back unless you asked the agent for exactly that. A line that was
+  merged or reworded somewhere does not stop you from saying it again. Which of two things
+  came last is told by the clocks of the computers.
+- **When the others know it**: after about five minutes. What a computer sends later, for
+  example because it slept, comes within the hour when it is less than three days old, and
+  otherwise once a day, when Recall compares everything.
 - **Status**: `GET /cloud/status` on the local daemon. "Syncing" is shown only after a
   full pull has succeeded; a running process alone is shown as checking credentials.
 - **Disconnect**: stops the child, disables sync, and removes the saved token and

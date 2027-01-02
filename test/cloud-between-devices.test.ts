@@ -7,7 +7,8 @@ import { finishedWorkBlock } from "../src/compiler/finished-work.js";
 import { buildSessionList } from "../src/compiler/session-list.js";
 import { initStandaloneDb, type RecallDb } from "../src/db/client.js";
 import { addFinishedWork, finishedWorkNotes, removeFinishedWork } from "../src/models/finished-work.js";
-import { createMemory, queryMemories, rejectMemory, type CreateMemoryInput } from "../src/models/memory.js";
+import { applyVerifyCapture } from "../src/maintenance/appliers-memory.js";
+import { appendEvidence, createMemory, demoteGlobalMemory, queryMemories, rejectMemory, type CreateMemoryInput } from "../src/models/memory.js";
 import type { EvidenceEntry } from "../src/types.js";
 
 // Two computers of one user, with their real stores and the engine that the app uses. What the user says on one of them
@@ -87,13 +88,27 @@ describe("what the user says on one computer", () => {
     for (const db of [mac, studio]) expect(list(db)).toContain(TEXT);
   });
 
-  it("is gone on both when he throws it out on one", () => {
-    const id = says(mac);
+  // Each way has to write down when it was. Without it only his old words have a time, and the newer ones bring it back.
+  it.each([
+    ["when he throws it out on one", (id: string) => rejectMemory(studio, id, "cli")],
+    ["when it holds nowhere any more", (id: string) => demoteGlobalMemory(studio, id)],
+    ["when a model finds that it says nothing", (id: string) => applyVerifyCapture(studio, { kind: "verify_capture", payload: { memory_id: id } } as never, { verdict: "reject", reason: "says nothing" })],
+  ])("is gone on both %s, until he says it again", (_, throwOut) => {
+    const inAMinute = () => vi.useFakeTimers({ toFake: ["Date"], now: new Date(Date.now() + 60_000) });
+    const id = says(mac, TEXT, { scope: "global", repo: null });
     gets(studio, sent(mac));
-    vi.useFakeTimers({ toFake: ["Date"], now: new Date(Date.now() + 60_000) });
-    rejectMemory(studio, id, "cli");
-    gets(mac, sent(studio));
+    inAMinute();
+    appendEvidence(mac, id, said("mac-later"));
+    inAMinute();
+    throwOut(id);
+    const [his, thrownOut] = [sent(mac), sent(studio)];
+    gets(studio, his);
+    gets(mac, thrownOut);
     expect([list(mac), list(studio)]).toEqual(["", ""]);
+    inAMinute();
+    says(studio, TEXT, { scope: "global", repo: null, evidence: [said("studio-again")] });
+    gets(mac, sent(studio));
+    for (const db of [mac, studio]) expect(list(db)).toContain(TEXT);
   });
 });
 

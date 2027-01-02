@@ -32,8 +32,9 @@ function fixture() {
   return { db, env };
 }
 
-function encryptedRecord(text: string, note: string, updatedAt = "2026-10-27T00:00:00Z") {
-  const key = e2eeKey("test-only recovery words");
+const PASSPHRASE = "test-only recovery words";
+
+function encryptedRecord(text: string, note: string, updatedAt = "2026-10-27T00:00:00Z", key = e2eeKey(PASSPHRASE)) {
   const sealed = e2eeEncrypt(key, JSON.stringify({ text, recall: {
     type: "rule", scope: "repo", repo: "private/project", source: "user_correction", note,
   } }));
@@ -50,7 +51,7 @@ function encryptedRecord(text: string, note: string, updatedAt = "2026-10-27T00:
 it("restores encrypted content, builds vectors locally, searches offline, and reindexes changed notes", async () => {
   const { db, env } = fixture();
   await makeService(env).service.connect({ token: "fixture-token", optIn: true,
-    privacyMode: "private", e2eePassphrase: "test-only recovery words" });
+    privacyMode: "private", e2eePassphrase: PASSPHRASE });
   expect(loadCloudQueryConnection(db, env)).toBeNull();
   vi.stubEnv("RECALL_EMBEDDINGS_DISABLED", "false");
   vi.stubEnv("RECALL_EMBEDDING_DIMS", "3");
@@ -145,10 +146,11 @@ it("serializes Cloud indexing with scheduled maintenance and keeps unique search
   const { db } = fixture();
   vi.stubEnv("RECALL_EMBEDDINGS_DISABLED", "false");
   vi.stubEnv("RECALL_EMBEDDING_DIMS", "3");
-  const { record, key } = encryptedRecord("Use uv.", "Python");
-  const records = Array.from({ length: 100 }, (_, i) => ({ ...record,
-    externalId: `device-a:overlap-${i}`, metadata: { ...record.metadata, localMemoryId: `overlap-${i}` },
-  }));
+  const key = e2eeKey(PASSPHRASE);
+  const records = Array.from({ length: 100 }, (_, i) => {
+    const { record } = encryptedRecord(`Use uv ${i}.`, "Python", undefined, key);
+    return { ...record, externalId: `device-a:overlap-${i}`, metadata: { ...record.metadata, localMemoryId: `overlap-${i}` } };
+  });
   applyPulledRecords(db.$client.name, records, { deviceId: "b", e2ee: { key }, decrypt: e2eeDecrypt });
   let maintenance: ReturnType<typeof runMaintenanceCycle> | undefined;
   let startedMaintenance = false;

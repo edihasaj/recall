@@ -65,6 +65,9 @@ indexing schedules another pass. Missing or
 changed embeddings regenerate locally. Failures leave local data intact and
 retry on a later pull or maintenance cycle. This applies to both connection modes.
 
+A line that you threw out cannot be restored in the portal, because it cannot read the line.
+Say it again on one of your devices, or ask an agent there to bring it back.
+
 Foreign active memories still arrive as candidates. Encryption does not bypass
 local review or promotion rules. E2EE disables online query enrichment, so this
 retrieval path sends no questions to Cloud. Hosted search, profiles, remote MCP
