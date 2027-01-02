@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  chmodSync,
   existsSync,
   lstatSync,
   mkdirSync,
@@ -20,6 +21,7 @@ import {
   getBackupsDir,
   listBackups,
   restoreBackup,
+  verifyBackupIntegrity,
 } from "../src/backups/snapshot.js";
 
 function freshDbPath(): string {
@@ -73,6 +75,22 @@ describe("daily database snapshot", () => {
     } finally {
       live.close();
     }
+  });
+
+  it.each([
+    ["overwritten", (store: Buffer) => store.fill(0xff, 100)],
+    ["cut off", (store: Buffer) => store.subarray(0, 4_096)],
+  ])("makes no backup of a store that is %s, because it would push out a good one", (_, damage) => {
+    const dbPath = join(mkdtempSync(join(tmpdir(), "recall-backup-damaged-")), "recall.db");
+    const db = new Database(dbPath);
+    db.exec("create table proof(value text); insert into proof values ('kept')");
+    db.close();
+    const good = ensureDailyBackup({ dbPath, now: new Date("2026-04-17T12:00:00Z") }).created!;
+    writeFileSync(dbPath, damage(readFileSync(dbPath)));
+
+    expect(() => ensureDailyBackup({ dbPath, now: new Date("2026-04-18T12:00:00Z") })).toThrow();
+
+    expect(listBackups(dbPath).map(({ path }) => path)).toEqual([good]);
   });
 
   it("includes committed WAL rows in a consistent SQLite snapshot", () => {
@@ -205,6 +223,20 @@ describe("one-off snapshot retention", () => {
     expect(listBackups(dbPath).some((b) => b.path.includes("pre-other"))).toBe(true);
   });
 
+  it("does not take a backup that was ended half-way for one, and removes it when nobody goes on with it", () => {
+    const dbPath = freshDbPath();
+    const left = ["tmp", "tmp-journal"].map((end) => seedOneOff(dbPath, `.recall-2027-01-01.db.812.d2a9.${end}`, 1));
+    const atWork = seedOneOff(dbPath, ".recall-2027-01-02.db.813.77b1.tmp", 0);
+    expect(listBackups(dbPath)).toEqual([]);
+
+    const result = ensureDailyBackup({ dbPath });
+
+    expect(result.removed.sort()).toEqual(left);
+    expect([...left, atWork].map((path) => existsSync(path))).toEqual([false, false, true]);
+    expect(result.retained).toEqual([result.created]);
+    expect(listBackups(dbPath).map(({ path }) => path)).toEqual([result.created]);
+  });
+
   it("never deletes one-off snapshots when the sweep is disabled", () => {
     const dbPath = freshDbPath();
     const ancient = seedOneOff(dbPath, "before-cloud-convergence-20260723-2252.db", 400);
@@ -248,6 +280,21 @@ describe("install snapshot retention", () => {
     utimesSync(path, when, when);
     return path;
   }
+
+  it.skipIf(process.platform === "win32" || process.getuid?.() === 0)("gives up no good rollback for a newer one that is empty, no store or not to be read", () => {
+    const dbPath = freshDbPath();
+    const good = seedInstallBackup(dbPath, "published-1.4.8-20260919T120000Z", 9);
+    const [empty, other, closed] = [1, 2, 3].map((age) => seedInstallBackup(dbPath, `published-1.4.9-2026092${age}T120000Z`, age));
+    writeFileSync(empty!, "");
+    writeFileSync(other!, "nothing of ours");
+    chmodSync(closed!, 0);
+
+    const result = ensureDailyBackup({ dbPath });
+
+    expect(existsSync(good)).toBe(true);
+    expect(result.retained).toContain(good);
+    expect([good, empty, other, closed].map((path) => verifyBackupIntegrity(path!))).toEqual([true, false, false, false]);
+  });
 
   it("keeps only the newest versioned install rollback", () => {
     const dbPath = freshDbPath();
