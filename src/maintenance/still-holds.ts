@@ -4,8 +4,7 @@ import type { ExtractedRule } from "./tasks.js";
 
 // Most messages order some work and settle something beside it. A small model takes the one for the other, and then "Fix
 // the failing login." stands at the beginning of every later session. Asked once more about the finished lines, it told
-// them apart: of 203 right lines from real and invented messages it kept 202, and of 31 wrong ones it refused 28. On a
-// real list of 72 lines, which nobody had looked at before, it refused four. All four came from a pasted text. Measure
+// them apart: of 548 right lines from real and invented messages it kept 544, and of 33 wrong ones it refused 26. Measure
 // again after a change.
 const SYSTEM = [
   "You keep the page that an agent reads at the beginning of every session, for months. Its user typed a message, and a helper wrote notes from it for this page. When the page is read again, all work that the message asks for is done long ago, and nobody remembers the conversation. Say for each note, in their order, what kind it is.",
@@ -15,11 +14,12 @@ const SYSTEM = [
   "'moment': what a program, a server or a page does right now, above all what is broken, missing, failing or running there, and what was just done or found out. It is over in hours or days. So is a rule or a price that holds only for today or until tomorrow.",
   "'asked': he only asks or wonders. A wish can stand in a question, and then it holds: 'how can we stop the server from filling up?' says that it must not fill up.",
   "'pasted': it stands only in a text that he pasted, such as a mail, an alert, a log or an answer of somebody else, and he does not say that he wants it so.",
+  "'joke': he says it for fun or in mockery, and nobody would act on it: 'Keep the printer away from the coffee, it gets jealous.' A rule that he only dresses in funny words still holds.",
   "When a note says two things and one of them holds, it is 'holds'.",
   "Respond with a single JSON object matching the required schema, no prose, no markdown fences.",
 ].join(" ");
 
-const KINDS = ["holds", "errand", "session", "moment", "asked", "pasted"] as const;
+const KINDS = ["holds", "errand", "session", "moment", "asked", "pasted", "joke"] as const;
 
 /** Those of the found lines that are over when the work of the message is done. Without a usable answer none is. */
 export async function overWithTheWork(

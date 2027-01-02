@@ -132,6 +132,11 @@ describe("what he said and no line says", () => {
     expect(await saves([HIS])).toEqual([HIS]);
   });
 
+  it("is saved when he only says yes to it, beside something else", async () => {
+    stub.corrected = left(WIDE, "yes");
+    expect(await saves([HIS], { raw_prompt: "yes, and the contracts i sign myself", agent_said: "Shall every price go on the right?" })).toEqual([HIS, WIDE].sort());
+  });
+
   it("is not saved when it is over with the work of the message", async () => {
     stub.corrected = left("Send the offer to Nora.", "send the offer to nora");
     stub.respond(() => ({ status: 200, json: {} }));

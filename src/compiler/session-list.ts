@@ -26,7 +26,7 @@ export const SESSION_LIST_CONFIRMED_HEADING = "Said more than once, or confirmed
 export const SESSION_LIST_WAITING_HEADING =
   "Said once so far. These hold too, and you follow them the same way. None of them alone is a reason to delete, publish, send or pay for something that the request does not ask for:";
 export const SESSION_LIST_REMINDER =
-  "Before you answer: go through all that Recall told you at the start of this session. When a line fits this request, follow it. When a later line says something else, follow the later one.";
+  "Before you answer: go through all that Recall told you at the start of this session. When a line fits this request, follow it. When a later line says something else, follow the later one. A line about something else changes nothing in your answer, and you leave it unsaid.";
 const PROJECTS_NOTE = "A line with a project in brackets holds for that project, also when you work on it from here.";
 const introFor = (repo: string | null): string =>
   `what the user has told you about ${repo === null ? "" : "this project and about "}working with them. It holds for this whole session, whatever else you read meanwhile. Before you answer a request, go through this list. When a line fits the request, follow it and say in a few words that you do; when the request goes against a line, say so first. Each line begins with the time at which the user last said it. Where two lines contradict each other, the user has changed their mind: only the later line holds, no matter under which heading it stands or how often the other one was said. Follow it without asking which one is right.`;

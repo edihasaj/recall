@@ -1,7 +1,7 @@
 import { hasFewWords } from "../capture/own-capture.js";
 import { isTypedIn } from "../capture/own-words.js";
 import type { MaintenanceTask } from "../types.js";
-import { type AboutLines, holds, isNewVersion, withoutFaults } from "./changed-line.js";
+import { type AboutLines, holds, isNewVersion, stemsOf, withoutFaults } from "./changed-line.js";
 import type { Prompt } from "./dispatcher-prompts.js";
 import { overWithTheWork } from "./still-holds.js";
 import type { ExtractedRule } from "./tasks.js";
@@ -27,14 +27,22 @@ const SYSTEM = [
   "Respond with a single JSON object matching the required schema, no prose, no markdown fences.",
 ].join("\n");
 
+// Many messages hold nothing that lasts, and a model that is told to look for something finds it. Of 8 invented messages that
+// two readers had passed over it found 6 with these words, and of 198 ordinary ones it took a line from one. Measure again
+// after a change.
+const NO_NOTES =
+  "None. A first reader found nothing that lasts, and mostly he is right. Put only into 'left_out' what he himself settles, wants or refuses in this message, also in passing, and what an agent would do wrong next month without it. What he only asks or mentions, what he offers for this work, and what only the agent wrote are none.";
+/** They only take what the agent has named. */
+export const TAKING = stemsOf("yes yep yeah ok okay sure fine thanks thx pls use take keep go one");
+
 const FAULTS: readonly unknown[] = ["who", "narrow", "wide", "turned", "unclear", "added", "bare"];
 
 /** A longer message is mostly a pasted text, and it takes too long to write down again all that it says. */
 const LONGEST = 1_500;
 
 /**
- * The lines as he said them, and what none of them says. A line that changes an older one also holds what he said
- * before, so that one stays as it is. Without a usable answer all of them do.
+ * The lines as he said them, and what none of them says, also when there are none. A line that changes an older one also
+ * holds what he said before, so that one stays as it is. Without a usable answer all of them do.
  */
 export async function proofread(
   task: MaintenanceTask,
@@ -43,9 +51,10 @@ export async function proofread(
   ask: (question: Prompt, kind: string) => Promise<unknown>,
 ): Promise<ExtractedRule[]> {
   const message = String(task.payload.raw_prompt);
-  if (lines.every((line) => isNewVersion(about, line)) || hasFewWords(message) || message.length > LONGEST) return [...lines];
+  if (hasFewWords(message) || message.length > LONGEST || (lines.length > 0 && lines.every((line) => isNewVersion(about, line)))) return [...lines];
   // What it has written itself nobody has compared yet, and it thinks anew each time, so it finds what it overlooked.
-  return compare(task, await compare(task, lines, about, ask), about, ask);
+  const once = await compare(task, lines, about, ask);
+  return once.length > 0 ? compare(task, once, about, ask) : once;
 }
 
 async function compare(...[task, lines, about, ask]: Parameters<typeof proofread>): Promise<ExtractedRule[]> {
@@ -62,6 +71,8 @@ async function compare(...[task, lines, about, ask]: Parameters<typeof proofread
   const added: ExtractedRule[] = [];
   for (const one of listed(left_out)) {
     const [text, words] = [sentence(one?.text), String(one?.words ?? "")];
+    // Where nobody has found anything, "ok" says only what the agent said.
+    if (lines.length === 0 && stemsOf(words).every((word) => TAKING.includes(word))) continue;
     if (!text || !isTypedIn(message, words) || [...right, ...added].some((line) => holds(line, { text }))) continue;
     added.push({ text, type: "decision", scope: "repo", confidence: 0.8, durability: "durable", durability_evidence: words.slice(0, 500) });
   }
@@ -77,7 +88,7 @@ function asked({ payload: { raw_prompt: message, agent_said } }: MaintenanceTask
     JSON.stringify(message),
     "",
     "THE NOTES:",
-    ...lines.map(({ text }, at) => `${at + 1}. ${text}`),
+    ...(lines.length > 0 ? lines.map(({ text }, at) => `${at + 1}. ${text}`) : [NO_NOTES]),
     "",
     `Return JSON with one entry for each note: {"notes": [{"note": number, "fault": ${FAULTS.map((fault) => JSON.stringify(fault)).join("|")}|null, "why": string|null, "text": string}], "left_out": [{"words": string, "text": string}]}`,
   ].join("\n");

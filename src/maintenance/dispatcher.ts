@@ -10,6 +10,7 @@ import {
   releaseTask,
   submitTask,
 } from "./tasks.js";
+import { readRules } from "./task-protocol.js";
 import { OWN_LEASE_SECONDS, ownNotBeforeAfterBadAnswer, settleOwnFailure } from "./own-retry.js";
 import {
   callLlm,
@@ -22,6 +23,7 @@ import { resolveLlmProvider } from "../credentials/keychain.js";
 import { MaintenanceTaskKind as MaintenanceTaskKindSchema } from "../types/maintenance.js";
 import { buildPrompt, type Prompt } from "./dispatcher-prompts.js";
 import { withHisWords } from "./his-words.js";
+import { withKosovoWords } from "./kosovo-words.js";
 import { lookCloser } from "./second-look.js";
 import { blankSecrets } from "./secret-check.js";
 
@@ -202,7 +204,7 @@ async function runSingle(
     provider,
     model,
     system: question.system,
-    user: question.user,
+    user: provider === "own" ? withKosovoWords(question.user, claimed.payload.raw_prompt) : question.user,
     max_output_tokens: question.max_output_tokens,
     json_output: true,
     think: question.think,
@@ -251,7 +253,8 @@ async function runSingle(
         if (error instanceof LlmRequestError) return null;
         throw error;
       });
-      parsed = await withHisWords(db, claimed, await lookCloser(db, claimed, prompt, parsed, more), more);
+      parsed = await lookCloser(db, claimed, prompt, parsed, more);
+      if (readRules(parsed)) parsed = await withHisWords(db, claimed, parsed, more);
     }
 
     const submit = submitTask(db, claimed.id, DISPATCH_AGENT, parsed);

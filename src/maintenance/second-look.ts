@@ -5,7 +5,7 @@ import type { MaintenanceTask } from "../types.js";
 import { changeQuestion, holds, isNewVersion, linesAbout, MOST_RULES, readAboutLines, stemsOf, withAboutLines } from "./changed-line.js";
 import { buildPrompt, type Prompt } from "./dispatcher-prompts.js";
 import { onlyFinished } from "./finished-work.js";
-import { proofread } from "./proofread.js";
+import { proofread, TAKING } from "./proofread.js";
 import { overWithTheWork } from "./still-holds.js";
 import { tasteBehind } from "./taste.js";
 import { type ExtractedRule, readRules } from "./task-protocol.js";
@@ -47,9 +47,7 @@ export async function lookCloser(db: RecallDb, task: MaintenanceTask, question: 
   if (task.kind !== "extract_rules_from_prompt") return answer;
   const found = await whatLasts(db, task, question, answer, ask);
   const taste = isEmpty(found) && task.payload.reported_by_agent !== true ? await tasteBehind(task, ask) : [];
-  if (taste.length > 0) return { rules: taste };
-  // It had found something that nobody can read. So this answer is refused, and the message is read again later.
-  return isEmpty(found) && !readRules(answer) ? answer : found;
+  return taste.length > 0 ? { rules: taste } : found;
 }
 
 type Ask = (question: Prompt, kind: string) => Promise<unknown>;
@@ -59,7 +57,7 @@ async function whatLasts(db: RecallDb, task: MaintenanceTask, question: Prompt, 
   const older = task.payload.reported_by_agent === true ? [] : await linesAbout(db, task);
   const about = readAboutLines(task, older, older.length > 0 ? await ask(changeQuestion(task, older), "what_changed") : null);
   const look = async (answered: unknown): Promise<unknown> => {
-    const said = readRules(answered) ?? (rulesOf(answered).length > 0 ? { rules: [] } : answered);
+    const said = readRules(answered) ?? { rules: [] };
     const found = about.changed.length + about.faults.length > 0 ? { rules: withAboutLines(task, rulesOf(said), about) } : said;
     // An agent that has heard the whole conversation knows what lasts, and after a few words another question asks that.
     if (task.payload.reported_by_agent === true || canBeTheAgents(task)) return found;
@@ -72,7 +70,14 @@ async function whatLasts(db: RecallDb, task: MaintenanceTask, question: Prompt, 
   const second = again && await ask(again, "look_again");
   const found = second ? await look(second) : first;
   const lines = rulesOf(found).filter(isLasting);
-  if (lines.length === 0 || task.payload.reported_by_agent === true) return found;
+  // What nobody can read could be something that lasts. Such an answer is refused, and the message is read again later.
+  if (lines.length === 0 && !readRules(answer)) return answer;
+  if (lines.length === 0 && holdsRules(second) && !readRules(second)) return second;
+  if (lines.length === 0) {
+    const overlooked = task.payload.reported_by_agent === true || canBeTheAgents(task) ? [] : await proofread(task, [], about, ask);
+    return overlooked.length > 0 ? { rules: overlooked } : found;
+  }
+  if (task.payload.reported_by_agent === true) return found;
   if (!canBeTheAgents(task)) {
     const others = rulesOf(found).filter((line) => !isLasting(line));
     return { ...Object(found), rules: [...await proofread(task, lines, about, ask), ...others].slice(0, MOST_RULES) };
@@ -102,11 +107,9 @@ async function saidAlone(db: RecallDb, task: MaintenanceTask, ask: Ask): Promise
   const alone = { ...task, payload };
   // A way that he picked is a sentence of the agent, whatever it says by itself.
   const question = payload.picked !== true && isEligibleForOwnCapture(String(payload.raw_prompt)) && saysMore(task) ? buildPrompt(alone) : null;
-  return question ? rulesOf(await whatLasts(db, alone, question, await ask(question, "read_alone"), ask)) : [];
+  return question ? readRules(await whatLasts(db, alone, question, await ask(question, "read_alone"), ask))?.rules ?? [] : [];
 }
 
-/** They only take what the agent has named. */
-const TAKING = stemsOf("yes yep yeah ok okay sure fine thanks thx pls use take keep go one");
 /** They say by themselves that it is for good. No pick for the moment has them. */
 const FOR_GOOD = /\bnever\b|\bfrom now\b/i;
 
@@ -143,11 +146,10 @@ export function secondLook(task: MaintenanceTask, question: Prompt, answer: unkn
   return { ...question, user: `${question.user}\n${LOOK_AGAIN}` };
 }
 
+const holdsRules = (answer: unknown): boolean => Array.isArray(Object(answer).rules);
+
 /** An answer that can be used and holds nothing that lasts. */
-function isEmpty(answer: unknown): boolean {
-  const { rules } = Object(answer) as { rules?: unknown };
-  return Array.isArray(rules) && !rules.some(isLasting);
-}
+const isEmpty = (answer: unknown): boolean => holdsRules(answer) && !(answer as { rules: Array<object | null> }).rules.some(isLasting);
 
 function rulesOf(answer: unknown): ExtractedRule[] {
   const rules = (answer as { rules?: unknown } | null)?.rules;

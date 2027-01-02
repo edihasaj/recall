@@ -41,7 +41,7 @@ const kinds = (...given: string[]) => ({ notes: given.map((kind, at) => ({ note:
 const asked = () => JSON.stringify(stub.aboutLasting[0]?.body ?? "");
 
 describe("a line that was found in a message", () => {
-  it.each(["errand", "session", "moment", "asked", "pasted"])("is not saved when it is of the kind '%s', and the one beside it is", async (kind) => {
+  it.each(["errand", "session", "moment", "asked", "pasted", "joke"])("is not saved when it is of the kind '%s', and the one beside it is", async (kind) => {
     stub.lasting = kinds(kind, "holds");
     expect(await saves([ERRAND, LASTING])).toEqual([LASTING]);
     for (const shown of [MESSAGE, `1. ${ERRAND}`, `2. ${LASTING}`]) expect(asked()).toContain(shown);
