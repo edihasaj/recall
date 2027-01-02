@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { eq, sql } from "drizzle-orm";
 import { initStandaloneDb } from "../src/db/client.js";
-import { createMemory } from "../src/models/memory.js";
+import { createMemory, demoteGlobalMemory, getMemory, reactivateMemory, rejectMemory } from "../src/models/memory.js";
 import { memories } from "../src/db/schema.js";
 import { memoryDedupeKey } from "../src/models/dedupe.js";
 
@@ -58,6 +58,37 @@ describe("createMemory dedupe_key conflict safety", () => {
     // No duplicate row was written for that key.
     const rows = db.select().from(memories).where(eq(memories.dedupe_key, key)).all();
     expect(rows).toHaveLength(1);
+  });
+
+  // Recall Cloud rejects and rewords lines, and they come back with the key of their old words.
+  it.each([["rejected", { status: "rejected" as const }], ["reworded", { text: "The repository has one package manager." }]])(
+    "keeps what the user says again after the line with these words was %s elsewhere", (_, change) => {
+      const db = freshDb();
+      const said = (session: string) => [{ type: "session_correction" as const, session, timestamp: "2027-01-01T10:00:00.000Z", context: "use pnpm", typed: true }];
+      const input = { ...base, type: "rule" as const, source: "user_correction" as const, confidence: 0.35 };
+      const first = createMemory(db, { ...input, evidence: said("s1") });
+      db.update(memories).set(change).where(eq(memories.id, first)).run();
+      const second = createMemory(db, { ...input, evidence: said("s2") });
+      expect(second).not.toBe(first);
+      expect(getMemory(db, second)).toMatchObject({ text: base.text, status: "candidate", evidence: [{ session: "s2" }] });
+      expect(getMemory(db, first)).toMatchObject(change);
+      // From now on the new line says it.
+      expect(createMemory(db, input)).toBe(second);
+    });
+
+  it("lets a line come back whose words another one had, and only then", () => {
+    const db = freshDb();
+    const input = { ...base, type: "rule" as const, source: "user_correction" as const };
+    const first = createMemory(db, input);
+    rejectMemory(db, first, "cli");
+    const other = createMemory(db, input);
+    const back = { type: "session_correction" as const, session: "s3", timestamp: "2027-01-01T10:00:00.000Z" };
+    expect(reactivateMemory(db, first, back)).toBe(false);
+    db.update(memories).set({ text: "The repository has one package manager." }).where(eq(memories.id, other)).run();
+    expect(reactivateMemory(db, first, back)).toBe(true);
+    // The same words stand in the project already, so this one goes there without a key.
+    const global = createMemory(db, { ...input, scope: "global", repo: null });
+    expect(demoteGlobalMemory(db, global, { repo: base.repo })).toMatchObject({ ok: true, outcome: "rescoped" });
   });
 
   it("is idempotent: repeated identical captures return the same id", () => {

@@ -1,10 +1,10 @@
-import { eq, and, sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import {
   asReports,
   EXPLICIT_CONFIRM_CONTEXT,
   hasNonDurableProvenance,
   hasUsersYes,
-  standsApart,
+  isUmpSourceRecord,
   isUserWritten,
 } from "../capture/provenance.js";
 import { isHighRiskRule } from "../capture/correction-detect.js";
@@ -21,7 +21,7 @@ import {
   type EvidenceEntry,
   type CaptureContext,
 } from "../types.js";
-import { statusFromConfidence } from "./memory-create.js";
+import { lineThatSays, statusFromConfidence } from "./memory-create.js";
 import { getMemory } from "./memory-query.js";
 export { statusFromConfidence, createMemory, setMemoryNote } from "./memory-create.js";
 export type { CreateMemoryInput } from "./memory-create.js";
@@ -39,8 +39,8 @@ export function promoteMemory(
   if (!mem) return false;
   if (mem.status === "rejected") return false; // must use reactivate
   // Full UMP records are source assertions. Confirming their evidence must not
-  // silently turn them into automatic coding instructions. Neither is a note of finished work a rule.
-  if (standsApart(mem)) return false;
+  // silently turn them into automatic coding instructions.
+  if (isUmpSourceRecord(mem)) return false;
   if (reason !== "explicit_confirm" && hasNonDurableProvenance(mem)) return false;
   if (reason !== "explicit_confirm" && mem.status !== "active" && waitsForTheUser(mem)) return false;
 
@@ -142,7 +142,7 @@ export function demoteGlobalMemory(
       .set({
         scope: "repo",
         repo: targetRepo,
-        dedupe_key: newDedupe,
+        dedupe_key: lineThatSays(db, newDedupe, mem.text) ? null : newDedupe,
         updated_at: now,
       })
       .where(eq(memories.id, id))
@@ -219,10 +219,7 @@ export function reactivateMemory(
 
   const now = new Date().toISOString();
   const dedupeKey = memoryDedupeKey(mem);
-  const existing = db.select().from(memories)
-    .where(and(eq(memories.dedupe_key, dedupeKey), sql`${memories.status} != 'rejected'`))
-    .get();
-  if (existing && existing.id !== id) return false;
+  if (lineThatSays(db, dedupeKey, mem.text)) return false;
 
   db.update(memories)
     .set({
