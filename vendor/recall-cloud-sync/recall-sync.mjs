@@ -19,6 +19,11 @@ import {
   cloudExternalIdForRow
 } from "./recall-sync-local.mjs";
 import {
+  mergeSyncRows,
+  readFinishedWorkRows,
+  toFinishedWorkRecord
+} from "./recall-sync-finished-work.mjs";
+import {
   normalizeToken,
   readPrivateTokenFile,
   validateApiUrl,
@@ -125,7 +130,10 @@ export {
   loadSyncState,
   readPrivateTokenFile,
   readRecallMemories,
-  toCloudRecord
+  readFinishedWorkRows,
+  toCloudRecord,
+  toFinishedWorkRecord,
+  mergeSyncRows
 };
 
 async function main() {
@@ -172,11 +180,20 @@ async function push(options, { verifiedE2ee = false } = {}) {
   const dryRun = Boolean(options.dryRun);
   const e2ee = resolveE2ee(options);
 
-  const rows = readRecallMemories(dbPath, statusSet, limit, {
+  const cursor = {
     after: options.after,
-    afterId: options.afterId
-  });
-  const records = rows.map((row) => toCloudRecord(row, deviceId, e2ee, deviceAliases));
+    afterId: options.afterId,
+    afterKind: options.afterKind ?? null
+  };
+  const merged = mergeSyncRows(
+    readRecallMemories(dbPath, statusSet, limit, cursor),
+    readFinishedWorkRows(dbPath, statusSet, limit, cursor),
+    limit
+  );
+  const rows = merged.map((entry) => entry.row);
+  const records = merged.map(({ kind, row }) => kind === "finished_work"
+    ? toFinishedWorkRecord(row, deviceId, e2ee, deviceAliases)
+    : toCloudRecord(row, deviceId, e2ee, deviceAliases));
 
   if (dryRun) {
     console.log(JSON.stringify(dryRunPushPayload(records, {
@@ -229,13 +246,17 @@ async function push(options, { verifiedE2ee = false } = {}) {
       statuses: [...statusSet]
     }, null, 2));
   }
-  const last = rows.at(-1);
+  const last = merged.at(-1);
   return {
     pushed: accepted,
     applied,
     selected: records.length,
     aliasesReconciled,
-    cursor: last ? { updatedAt: last.updated_at, id: last.id } : null
+    cursor: last ? {
+      updatedAt: last.row.updated_at,
+      id: last.row.id,
+      ...(last.kind === "finished_work" ? { kind: "finished_work" } : {})
+    } : null
   };
 }
 
@@ -271,7 +292,8 @@ async function pull(options) {
     token,
     since: options.since,
     sinceId: options.sinceId,
-    max
+    max,
+    finishedWork: true
   });
   const applied = options.dryRun
     ? {
@@ -280,7 +302,10 @@ async function pull(options) {
         unchanged: 0,
         skippedEncrypted: records.filter((record) => record.encryptionMode === "e2ee").length,
         skippedDuplicate: 0,
-        skippedExpiredTombstone: 0
+        skippedExpiredTombstone: 0,
+        finishedWorkImported: 0,
+        finishedWorkUpdated: 0,
+        finishedWorkSkipped: 0
       }
     : applyPulledRecords(dbPath, records, {
         deviceId,
@@ -464,7 +489,8 @@ async function watch(options) {
       const pushResult = await retryTransientSync(() => push({
         ...loopOptions,
         after: fullReconcile ? undefined : cursor.push?.updatedAt,
-        afterId: fullReconcile ? undefined : cursor.push?.id
+        afterId: fullReconcile ? undefined : cursor.push?.id,
+        afterKind: fullReconcile ? undefined : cursor.push?.kind
       }, { verifiedE2ee: Boolean(privateSync) }));
       if (pushResult?.cursor) cursor.push = pushResult.cursor;
       state.entries[stateKey] = cursor;
@@ -1077,14 +1103,14 @@ function toCloudRecord(row, deviceId, e2ee = null, deviceAliases = {}) {
 }
 
 async function verifyRemoteEncryption(api, token, e2ee) {
-  const remote = await fetchAllSyncRecords({ api, token, max: 100001 });
+  const remote = await fetchAllSyncRecords({ api, token, max: 100001, finishedWork: true });
   if (remote.length > 100000) throw new Error("E2EE verification exceeded the safe record limit; sync was stopped.");
   for (const record of remote) {
     if (record.encryptionMode === "e2ee") decryptCloudPayload(record, e2ee, e2eeDecrypt);
   }
 }
 
-async function fetchAllSyncRecords({ api, token, since = null, sinceId = null, max = 100000 }) {
+async function fetchAllSyncRecords({ api, token, since = null, sinceId = null, max = 100000, finishedWork = false }) {
   const all = [];
   let cursorTime = since ?? null;
   let cursorId = sinceId ?? null;
@@ -1094,7 +1120,7 @@ async function fetchAllSyncRecords({ api, token, since = null, sinceId = null, m
     const result = await fetchJson(`${api}/v1/sync/pull`, {
       method: "POST",
       token,
-      body: { since: cursorTime, sinceId: cursorId, limit: pageSize }
+      body: { since: cursorTime, sinceId: cursorId, limit: pageSize, finishedWork: Boolean(finishedWork) }
     });
     if (!Array.isArray(result.records)) throw new Error("Invalid Cloud sync response: records are missing");
     const batch = result.records;

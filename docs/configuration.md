@@ -233,9 +233,14 @@ later text of the same session says more about the same thing, the new line take
 old one.
 
 These lines are never your words. They stand in a table of their own, so nothing that searches,
-confirms, merges or sends your memories finds them. `recall finished` lists them, and
+confirms or merges your memories finds them. `recall finished` lists them, and
 `recall finished --remove <id>` throws a wrong one out. Only your own model reads the text of the
 agent, and it leaves the database when the job is done or given up.
+
+With [Recall Cloud](#recall-cloud-sync-optional) the lines also reach your other computers, because
+the next agent often works on another one. Cloud leaves them out of every list, search and count,
+shows them to no model, and deletes them after 45 days. A line that you throw out on one computer
+goes on the others, too.
 
 Set `RECALL_FINISHED_WORK=off` to keep none of it. When you choose the kinds of work for your model
 with `RECALL_DISPATCHER_KINDS`, name `note_finished_work` there, too.
@@ -821,6 +826,11 @@ sync process, and makes no cloud request. Sync starts only after you choose
   launchd item. The child is tied to the daemon by an IPC channel, so it exits when
   the daemon stops or is killed. Disconnect reports success only after the child has
   actually exited.
+- **The same line on several computers**: what you say on one counts on the others. The
+  line stands there once, with the last time you said it, also when only an agent had
+  reported it there before. One that was rejected or reworded anywhere does not stop you
+  from saying it again. When two computers change a line before they have heard of each
+  other, what you said on both stays.
 - **Status**: `GET /cloud/status` on the local daemon. "Syncing" is shown only after a
   full pull has succeeded; a running process alone is shown as checking credentials.
 - **Disconnect**: stops the child, disables sync, and removes the saved token and

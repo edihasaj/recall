@@ -8,7 +8,8 @@ read_when:
 # Private Cloud sync
 
 Private sync encrypts memory text, applicability notes, evidence, repository
-names and capture context on the device before upload. Another device with
+names, capture context and the lines about finished work on the device before
+upload. Another device with
 the same passphrase downloads and decrypts those records locally. The Recall
 Cloud service does not receive the passphrase or content key.
 
