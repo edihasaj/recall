@@ -22,6 +22,9 @@ import { APP_SESSION, isConfirmedByUser } from "../src/capture/provenance.js";
 import { memoryMaintenanceTasks } from "../src/db/schema.js";
 import type { EvidenceEntry } from "../src/types.js";
 
+// An agent may run these tests. Then the processes above say so, and here only the name is looked at.
+vi.mock("../src/hooks/started-by.js", async (load) => ({ ...await load<object>(), readProcesses: () => null }));
+
 const REPO = "acme/shop";
 const dir = mkdtempSync(join(tmpdir(), "recall-who-typed-"));
 /** What a program gives an agent to do: 2,400 characters with a rule in them. */

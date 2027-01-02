@@ -27,10 +27,10 @@ function text(payload: Record<string, unknown>, key: string): string | undefined
 }
 
 /** How Claude Code was started. The hook command of the Mac App Store edition sends it, and never this service's own environment. */
-const claudeStart = (headers: IncomingHttpHeaders): NodeJS.ProcessEnv => ({
+const claudeWriter = (headers: IncomingHttpHeaders) => claudePromptWriter({
   CLAUDE_CODE_ENTRYPOINT: headers["x-claude-code-entrypoint"]?.toString(),
   CLAUDE_CODE_STARTER_SAVES_NOTHING: headers["x-claude-code-starter-saves-nothing"]?.toString(),
-});
+}, () => null); // Above this process stands the service, and not the agent.
 
 export async function handleAgentHttpHook(
   db: RecallDb,
@@ -56,7 +56,7 @@ export async function handleAgentHttpHook(
     case "UserPromptSubmit": {
       const prompt = text(payload, "prompt") ?? text(payload, "user_prompt");
       if (!prompt) throw new Error("prompt required");
-      const writer = agent === "codex" ? codexPromptWriter(payload.transcript_path) : claudePromptWriter(claudeStart(headers));
+      const writer = agent === "codex" ? codexPromptWriter(payload.transcript_path) : claudeWriter(headers);
       result = await handlePromptHook({ ...common, text: prompt, transcript_path: text(payload, "transcript_path"), ...writtenBy(writer) }, { db, source: "daemon" });
       break;
     }
@@ -65,8 +65,8 @@ export async function handleAgentHttpHook(
       const name = text(payload, "tool_name");
       if (!name) throw new Error("tool_name required");
       if (agent === "claude-code" && name === QUESTION_CARD) {
-        const writer = writtenBy(claudePromptWriter(claudeStart(headers)));
-        result = await handleToolHook({ ...common, name, exit_code: 0, answers: answersOnCard(payload.tool_response), ...writer }, { db, source: "daemon" });
+        const writer = writtenBy(claudeWriter(headers));
+        result = await handleToolHook({ ...common, name, exit_code: 0, answers: answersOnCard(payload.tool_response), transcript_path: text(payload, "transcript_path"), ...writer }, { db, source: "daemon" });
         break;
       }
       const outcome = toolOutcomeFromPayload({ ...payload, hook_event_name: event });

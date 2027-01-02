@@ -3,7 +3,7 @@ import type { RecallDb } from "../db/client.js";
 import { activeTaskFor, enqueueExtractRulesFromPrompt, enqueueVerifyCapture } from "../maintenance/tasks.js";
 import { resolveLlmProvider } from "../credentials/keychain.js";
 import { qualityReasons } from "../maintenance/cleanup.js";
-import { appendEvidence, countDistinctCorrectionSessions, createMemory, getMemory, incrementMemoryRepetition, listRepos, promoteMemory, restoreAutoInject, updateMemoryCaptureContext } from "../models/memory.js";
+import { appendEvidence, countDistinctCorrectionSessions, createMemory, getMemory, incrementMemoryRepetition, listRepos, promoteMemory, restoreAutoInject, updateMemoryCaptureContext, waitsForTheUser } from "../models/memory.js";
 import type { CreateMemoryInput } from "../models/memory.js";
 import { normalizeDedupeText } from "../models/dedupe.js";
 import { getRepoQualityProfile, seedCandidateConfidence } from "../repo/quality.js";
@@ -18,10 +18,13 @@ import { isAgentAuthoredPrompt } from "./agent-authored.js";
 import { whoSaidIt } from "./provenance.js";
 import { isMachinePrompt, isNonUserCaptureContext } from "./context.js";
 import { decideCaptureScope, inferScope } from "./scope.js";
-import { detectCorrections, ensureSentence, isEligibleForOwnCapture, isHighRiskRule, isPromptWorthLLM, truncateOwnCaptureText } from "./correction-detect.js";
+import { detectCorrections, ensureSentence, isEligibleForOwnCapture, isPromptWorthLLM, truncateOwnCaptureText } from "./correction-detect.js";
 import { findDuplicateMemory, isSimilarToRejectedFragmentSemantic } from "./correction-rejected.js";
 import { isAnswer, isForSecretsOnly } from "./own-capture.js";
 import { skipReason, type CaptureReason } from "./outcome.js";
+import { wakeDispatcherBestEffort } from "./wake-dispatcher.js";
+
+export { wakeDispatcherBestEffort } from "./wake-dispatcher.js";
 
 // --- Process correction into memory ---
 
@@ -30,6 +33,8 @@ export interface CorrectionContext {
   repo?: string;
   path?: string;
   agent?: string;
+  /** The folder of the account with which he typed it. */
+  profile?: string;
   prev_assistant_turn?: string;
   /** The end of what the agent wrote before the message. Only the own model reads it, and it is not kept with a line. */
   agent_said?: string;
@@ -125,7 +130,7 @@ export async function processCorrection(
       reported_by_agent: ctx.reported_by_agent === true,
       typed: ctx.typed === true,
       // Later another process may see other settings. It must not send this to anybody else.
-      ...(selectedProvider === "own" ? { queued_for: "own" as const } : {}),
+      ...(selectedProvider === "own" ? { queued_for: "own" as const, profile: ctx.profile } : {}),
       ...(onlySecrets && !ctx.force_semantic_capture ? { only_secrets: true } : {}),
     });
     // Best-effort wake-up; missing daemon is fine, the timer-based cycle
@@ -289,8 +294,7 @@ export async function processCorrection(
       if (
         updated &&
         updated.status !== "active" &&
-        !updated.capture_context?.scope_unresolved &&
-        !isHighRiskRule(updated.text) &&
+        !waitsForTheUser(updated) &&
         countDistinctCorrectionSessions(updated) >= scopedProfile.repeat_sessions_required
       ) {
         promoteMemory(db, duplicate.id, "repeat_correction");
@@ -428,23 +432,4 @@ function extractContextPath(text?: string): string | undefined {
     /\b((?:src|lib|app|components|utils|test|spec)\/[\w./-]+|[\w./-]+\.(?:ts|tsx|js|jsx|py|rs|go|swift|java|rb|json|toml|ya?ml))\b/,
   );
   return match?.[1];
-}
-
-// Best-effort wake-up to the local daemon's /dispatch/wake endpoint. The
-// daemon listens on RECALL_PORT (default 7890); if it isn't running, the
-// request fails silently and the timer-based dispatcher cycle catches up
-// later. Debounced in the daemon itself so repeated hook calls collapse to
-// one dispatch run.
-function wakeDispatcherBestEffort(): void {
-  const port = parseInt(process.env.RECALL_PORT ?? "7890", 10);
-  // Fire-and-forget; don't await, don't crash the hook on failure.
-  fetch(`http://127.0.0.1:${port}/dispatch/wake`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: "{}",
-    signal: AbortSignal.timeout(250),
-  }).catch(() => {
-    // Daemon not running, port closed, or timeout — ignore. The dispatcher
-    // will eventually pick up the task on its own schedule.
-  });
 }

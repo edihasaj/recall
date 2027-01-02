@@ -30,6 +30,7 @@ export const DEFAULT_PRIORITIES: Record<MaintenanceTaskKind, number> = {
   note_memory: 4,
   summarize_session: 3,
   synthesize_repo: 1,
+  note_finished_work: 13,
 };
 
 export interface EnqueueConfig {
@@ -132,10 +133,12 @@ export interface InsertTaskInput {
   max_attempts?: number;
 }
 
-export function insertTaskIdempotent(
-  db: RecallDb,
-  input: InsertTaskInput,
-): string | null {
+/** A hook and the service can hand over the same message at the same time, so this looks and writes in one step. */
+export function insertTaskIdempotent(db: RecallDb, input: InsertTaskInput): string | null {
+  return db.$client.transaction(() => insertTask(db, input)).immediate();
+}
+
+function insertTask(db: RecallDb, input: InsertTaskInput): string | null {
   if (hasActiveTaskForTarget(db, input.kind, input.target)) return null;
   const id = randomUUID();
   db.insert(memoryMaintenanceTasks).values({
@@ -183,7 +186,7 @@ export function getTaskStats(db: RecallDb): TaskStats {
   const rows = db.select().from(memoryMaintenanceTasks).all();
 
   const by_status = { pending: 0, claimed: 0, submitted: 0, completed: 0, abandoned: 0 } as Record<MaintenanceTaskStatus, number>;
-  const by_kind = { verify_capture: 0, refine_candidate: 0, merge_duplicates: 0, summarize_history: 0, summarize_session: 0, synthesize_repo: 0, extract_rules_from_prompt: 0, note_memory: 0 } as Record<MaintenanceTaskKind, number>;
+  const by_kind = { verify_capture: 0, refine_candidate: 0, merge_duplicates: 0, summarize_history: 0, summarize_session: 0, synthesize_repo: 0, extract_rules_from_prompt: 0, note_memory: 0, note_finished_work: 0 } as Record<MaintenanceTaskKind, number>;
   const by_kind_status: Record<string, number> = {};
 
   const dayAgo = new Date(Date.now() - 86_400_000).toISOString();
@@ -271,6 +274,24 @@ export function listTasks(db: RecallDb, query: ListTasksQuery = {}): Maintenance
     .orderBy(sql`${memoryMaintenanceTasks.priority} DESC`, memoryMaintenanceTasks.created_at)
     .limit(query.limit ?? 50);
   return stmt.all().map(rowToTask);
+}
+
+/**
+ * When the next task can be taken that could not be at `since`: one that is put off, or one whose claim ends without an
+ * answer, because the service was restarted meanwhile. Null when none waits.
+ */
+export function nextWaitingAt(db: RecallDb, since: Date, query: Pick<ListTasksQuery, "kinds" | "excludeOwnQueued"> = {}): string | null {
+  const { status, not_before, claim_expires_at, kind } = memoryMaintenanceTasks;
+  // All written in one way, because the later time has to be the greater text.
+  const at = sql<string | null>`strftime('%Y-%m-%dT%H:%M:%fZ', case ${status} when 'pending' then ${not_before} when 'claimed' then ${claim_expires_at} end)`;
+  return db.select({ next: sql<string | null>`min(${at})` })
+    .from(memoryMaintenanceTasks)
+    .where(and(
+      sql`${at} > ${since.toISOString()}`,
+      query.kinds ? inArray(kind, query.kinds) : undefined,
+      query.excludeOwnQueued ? NOT_QUEUED_FOR_OWN : undefined,
+    ))
+    .get()?.next ?? null;
 }
 
 export function sweepExpiredLeases(db: RecallDb, now: Date = new Date()): number {

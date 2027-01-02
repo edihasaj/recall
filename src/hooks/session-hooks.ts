@@ -47,6 +47,9 @@ import {
   withHookTelemetry,
 } from "./hook-shared.js";
 import { resolvePendingInjectionOutcomesOnSessionEnd } from "./hook-outcomes.js";
+import { SESSION_LIST_MAX_PART_CHARS, SESSION_LIST_MAX_PARTS } from "../compiler/session-list.js";
+import { finishedWorkBlock } from "../compiler/finished-work.js";
+import { noteFinishedWorkFromAnswer } from "./answer-hook.js";
 
 export async function handleSessionStartHook(
   input: SessionStartHookInput,
@@ -383,10 +386,20 @@ function giveSessionListPart(
     session_id: req.session_id,
     mode: req.mode ?? resolveSessionListMode(),
   });
-  const given = parts[req.part - 1];
-  if (!given) return undefined;
-  recordSessionListPart(db, { ...req, memory_ids: given.memory_ids });
-  return { ...given, total_parts: parts.length };
+  const given = withFinishedWork(parts, finishedWorkBlock(db, req.repo));
+  const part = given[req.part - 1];
+  if (!part) return undefined;
+  recordSessionListPart(db, { ...req, memory_ids: part.memory_ids });
+  return { ...part, total_parts: given.length };
+}
+
+/** What agents finished comes last: as a part of its own, or behind the last one when it fits there. It never takes the place of his words. */
+function withFinishedWork(parts: readonly SessionListPart[], block: string | null): readonly SessionListPart[] {
+  if (!block) return parts;
+  if (parts.length < SESSION_LIST_MAX_PARTS) return [...parts, { text: block, memory_ids: [] }];
+  const last = parts.at(-1)!;
+  const text = `${last.text}\n\n${block}`;
+  return text.length <= SESSION_LIST_MAX_PART_CHARS ? [...parts.slice(0, -1), { ...last, text }] : parts;
 }
 
 export async function handleSessionListHook(
@@ -455,6 +468,19 @@ export async function handleSessionEndHook(
     });
 
     await resolvePendingInjectionOutcomesOnSessionEnd(db, sessionId);
+
+    // A Stop fires here for Codex and over HTTP. Note what the agent finished,
+    // for the own model only. Claude's SessionEnd comes after its Stop, so
+    // only a carried last message counts here: no transcript read.
+    if (input.last_assistant_turn) {
+      noteFinishedWorkFromAnswer(db, {
+        session_id: sessionId,
+        agent: input.agent,
+        repo: input.repo,
+        repo_path: input.repo_path,
+        last_assistant_message: input.last_assistant_turn,
+      });
+    }
 
     return {
       event: "session_ended",

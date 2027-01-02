@@ -112,6 +112,8 @@ export function formatDoctorReport(report: DoctorReport): string {
     } else {
       lines.push("Last dispatch: never");
     }
+    const check = report.dispatcher.last_check;
+    if (check) lines.push(`Check command: ${check.at.slice(0, 19)} (${check.error ? `no answer, so the own model checked: ${check.error}` : "it answered"})`);
     if (provs.length === 0 && pendingEntries.length > 0) {
       lines.push("Tasks are queued. Check the running daemon's dispatch status before changing credentials; this CLI may have a different environment.");
     }

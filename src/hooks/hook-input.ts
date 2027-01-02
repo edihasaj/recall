@@ -29,6 +29,7 @@ import {
 } from "./hook-client.js";
 import { claudePromptWriter, codexPromptWriter, writtenBy } from "./prompt-writer.js";
 import { answersOnCard } from "./question-card.js";
+import type { AnswerHookInput } from "./answer-hook.js";
 
 export function parseRecentToolCallsOption(value?: string): RecentToolCall[] | undefined {
   if (!value) return undefined;
@@ -95,8 +96,8 @@ async function readPromptInputFromStdin(agent: "claude-code" | "codex"): Promise
 async function readToolInputFromStdin(agent: "claude-code" | "codex"): Promise<ToolHookInput> {
   const payload = await readClaudeCodeHookPayloadFromStdin();
   if (agent === "claude-code" && payload.tool_name === QUESTION_CARD) {
-    const { cwd: repo_path, session_id, tool_response } = payload;
-    return { agent, name: QUESTION_CARD, exit_code: 0, answers: answersOnCard(tool_response), repo_path, session_id, ...writtenBy(claudePromptWriter(process.env)) };
+    const { cwd: repo_path, session_id, tool_response, transcript_path } = payload;
+    return { agent, name: QUESTION_CARD, exit_code: 0, answers: answersOnCard(tool_response), repo_path, session_id, transcript_path, ...writtenBy(claudePromptWriter(process.env)) };
   }
   // Hardcoding 0 here recorded every failed command as a success.
   const outcome = toolOutcomeFromPayload(payload);
@@ -154,6 +155,24 @@ async function readSessionEndInputFromStdin(agent: "claude-code" | "codex"): Pro
     last_assistant_turn: codexPayload.last_assistant_message,
   };
 }
+
+async function readAnswerInputFromStdin(agent: "claude-code" | "codex"): Promise<AnswerHookInput> {
+  const payload = await readClaudeCodeHookPayloadFromStdin();
+  const sessionId = agent === "codex"
+    ? resolveCodexSessionIdOrExit(payload, { agent, getDb: () => initDb() })
+    : requireNonEmpty(payload.session_id ?? "", "session_id");
+  return {
+    agent,
+    repo_path: payload.cwd,
+    session_id: sessionId,
+    transcript_path: payload.transcript_path ?? null,
+    last_assistant_message: payload.last_assistant_message,
+    stop_hook_active: payload.stop_hook_active,
+  };
+}
+
+export const readClaudeCodeAnswerInputFromStdin = () => readAnswerInputFromStdin("claude-code");
+export const readCodexAnswerInputFromStdin = () => readAnswerInputFromStdin("codex");
 
 export const readClaudeCodePromptInputFromStdin = () => readPromptInputFromStdin("claude-code");
 export const readClaudeCodeToolInputFromStdin = () => readToolInputFromStdin("claude-code");

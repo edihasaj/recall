@@ -5,9 +5,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { handlePromptHook, handleSessionListHook, handleSessionStartHook } from "../src/cli/hook.js";
 import { closeDb, initStandaloneDb } from "../src/db/client.js";
-import { createMemory, type CreateMemoryInput } from "../src/models/memory.js";
+import { confirmMemory, createMemory, queryMemories, type CreateMemoryInput } from "../src/models/memory.js";
 import { renderSaidAt } from "../src/compiler/context-render.js";
-import { SESSION_LIST_CONFIRMED_HEADING, SESSION_LIST_REMINDER, SESSION_LIST_WAITING_HEADING } from "../src/compiler/session-list.js";
+import { buildSessionList, SESSION_LIST_CONFIRMED_HEADING, SESSION_LIST_REMINDER, SESSION_LIST_WAITING_HEADING } from "../src/compiler/session-list.js";
 
 // A chat does not have to be about a project. What the user told agents about working with them holds there as well.
 
@@ -38,19 +38,44 @@ const start = async (more: { repo?: string; repo_path?: string; source?: string 
 const nextMessage = async () => (await handlePromptHook({ session_id: "s1", agent: "claude-code", text: "what is left for today" }, { db })).injection?.text;
 
 describe("a session outside of any project", () => {
-  it("gets what holds everywhere, and nothing of a project", async () => {
+  it("gets what holds everywhere and the lines of projects, with their project in brackets", async () => {
     everywhere();
     const [intro, ...groups] = (await start())!.split("\n\n");
-    expect(intro).toMatch(/^Recall: what the user has told you about working with them\. .* Follow it without asking which one is right\.$/);
+    expect(intro).toMatch(/^Recall: what the user has told you about working with them\. .* Follow it without asking which one is right\. A line with a project in brackets holds for that project, also when you work on it from here\.$/);
     expect(groups).toEqual([
       `${SESSION_LIST_CONFIRMED_HEADING}\n${SAID_AT} Answer in short sentences.`,
-      `${SESSION_LIST_WAITING_HEADING}\n${SAID_AT} Ask before you send a mail.`,
+      // For which project he said the second one nobody knows. Here it stands as he said it.
+      `${SESSION_LIST_WAITING_HEADING}\n${SAID_AT} Ask before you send a mail.\n${SAID_AT} Run the seed script first.\n${SAID_AT} (in the project acme/shop) Use tabs in the shop.`,
     ]);
     expect(await nextMessage()).toBe(SESSION_LIST_REMINDER);
   });
 
-  it("gets nothing, and no reminder of it, when nothing holds everywhere", async () => {
+  it("gets what he also said in a project with its project only", async () => {
+    tell("Use tabs.", { capture_context: { scope_unresolved: true, scope_reason: "tool name" } });
+    tell("Use tabs.", { scope: "repo", repo: "acme/shop" });
+    expect((await start())!.split("\n").filter((line) => line.includes("Use tabs."))).toEqual([`${SAID_AT} (in the project acme/shop) Use tabs.`]);
+  });
+
+  it("gets what he said there in two sessions as confirmed, also when he said it for one project, too", () => {
+    tell("Use tabs.", { capture_context: { scope_unresolved: true }, confidence: 0.9, evidence: [said("a"), said("b")] });
+    tell("Use tabs.", { scope: "repo", repo: "acme/shop" });
+    expect(buildSessionList(db, { repo: null }).parts[0]!.text).toContain(SESSION_LIST_CONFIRMED_HEADING);
+  });
+
+  it("gets what he confirmed for all of them as confirmed, like each project, also when one has the same words", () => {
+    tell("Use tabs.", { capture_context: { scope_unresolved: true } });
+    confirmMemory(db, queryMemories(db, {})[0]!.id);
+    tell("Use tabs.", { scope: "repo", repo: "acme/shop" });
+    for (const repo of [null, "acme/shop"]) expect(buildSessionList(db, { repo }).parts[0]!.text).toContain(SESSION_LIST_CONFIRMED_HEADING);
+  });
+
+  it("gets the line of a project, and the reminder of it, when nothing holds everywhere", async () => {
     tell("Use tabs in the shop.", { scope: "repo", repo: "acme/shop" });
+    expect(await start()).toContain(`(in the project acme/shop) Use tabs in the shop.`);
+    expect(await nextMessage()).toBe(SESSION_LIST_REMINDER);
+  });
+
+  it("gets nothing, and no reminder of it, when there is no line at all", async () => {
     expect(await start()).toBeUndefined();
     expect(await nextMessage()).toBeUndefined();
   });
@@ -62,6 +87,7 @@ describe("a session outside of any project", () => {
     const inShop = await start({ source: "resume", repo: "acme/shop" });
     expect(inShop).toMatch(/^Recall \(acme\/shop\): what the user has told you about this project and about working with them\./);
     expect(inShop).toContain("Use tabs in the shop.");
+    expect(inShop).not.toContain("Run the seed script first.");
   });
 
   it("gets a long list in parts", async () => {
@@ -82,7 +108,8 @@ describe("a session outside of any project", () => {
     const first = await start(where);
     const second = await handleSessionListHook({ session_id: "s1", agent: "claude-code", part: 2, ...where }, { db });
     expect([first, second.text].map((text) => text!.slice(0, text!.indexOf(": ") + 2))).toEqual([heading(1), heading(2)]);
-    expect([first, second.text].join("\n").includes("Use tabs in there.")).toBe(listed !== null);
+    // A project line is shown outside a project too, with its project in brackets.
+    expect([first, second.text].join("\n").includes("Use tabs in there.")).toBe(true);
   });
 
   it("gets none when the list is switched off", async () => {

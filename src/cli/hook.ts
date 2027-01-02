@@ -53,5 +53,9 @@ export {
   readCodexSessionStartInputFromStdin,
   readCodexSessionListInputFromStdin,
   readCodexSessionEndInputFromStdin,
+  readClaudeCodeAnswerInputFromStdin,
+  readCodexAnswerInputFromStdin,
   dispatchCodexNotify,
 } from "../hooks/hook-input.js";
+
+export { executeAnswerHook } from "../hooks/hook-client.js";

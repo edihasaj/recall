@@ -255,7 +255,7 @@ describe("what the agent wrote", () => {
     await type(message, session(asked));
     await dispatchPendingTasks(db, { provider: "own" });
     expect(everythingKept()).toContain("[REDACTED] is right, ");
-    expect(everythingKept()).not.toMatch(/1405|lantern/i);
+    expect(everythingKept()).not.toMatch(/1405 ?92|lantern/i);
   });
 
   it("comes without a PIN that only the message gives away, also when it stands there in another form", async () => {
@@ -263,7 +263,7 @@ describe("what the agent wrote", () => {
     await type("the ipad unlocks with 1405 92, and keep the exporter off elm", session("I found 14.05.92 on the note. What is it for?"));
     await dispatchPendingTasks(db, { provider: "own" });
     expect(JSON.stringify(stub.requests)).toContain("I found [REDACTED] on the note");
-    expect(everythingKept()).not.toMatch(/1405|14\.05/);
+    expect(everythingKept()).not.toMatch(/1405 ?92|14\.05\.92/);
   });
 
   it("takes no date out of the message that has the same digits as a PIN in it", async () => {

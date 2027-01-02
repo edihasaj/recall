@@ -1,7 +1,7 @@
 import { and, eq, gte, ne, sql } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import type { RecallDb } from "../db/client.js";
-import { activityEvents, historySnippets, hookCalls, memoryMaintenanceTasks, memoryValueEvents } from "../db/schema.js";
+import { activityEvents, finishedWork, historySnippets, hookCalls, memoryMaintenanceTasks, memoryValueEvents } from "../db/schema.js";
 import { blankFields, escaped, rememberNamed } from "../security/named-secrets.js";
 import { REDACTED } from "../security/redaction.js";
 import { isTelling, mayHoldSecret } from "../security/secret-phrases.js";
@@ -52,6 +52,7 @@ function questionAbout(message: string, before = ""): Prompt {
  */
 export async function blankSecrets(db: RecallDb, task: MaintenanceTask, ask: (question: Prompt) => Promise<unknown>): Promise<MaintenanceTask | null> {
   const { raw_prompt: message, agent_said, secrets_checked: isChecked, ...others } = task.payload;
+  if (task.kind === "note_finished_work") return blankFinishedWorkSecrets(db, task, ask);
   if (task.kind !== "extract_rules_from_prompt" || isChecked || typeof message !== "string") return task;
   const agentSaid = typeof agent_said === "string" ? agent_said : "";
   if (!mayHoldSecret(agentSaid) && !mayHoldSecret(message)) return task;
@@ -76,7 +77,20 @@ export async function blankSecrets(db: RecallDb, task: MaintenanceTask, ask: (qu
   const texts = { ...others, raw_prompt: message, ...(before ? { agent_said: before } : {}) };
   const payload = { ...blankFields(texts, longestFirst([...inBoth, ...byAgent])), secrets_checked: true };
   const isSame = before === agentSaid && values.length + byAgent.length === 0;
-  const next = { ...task, payload, ...(isSame ? {} : withNewId(payload)) };
+  const next = { ...task, payload, ...(isSame ? {} : withNewKey(task.kind, payload)) };
+  db.update(memoryMaintenanceTasks).set({ payload: next.payload, target_key: next.target_key }).where(eq(memoryMaintenanceTasks.id, task.id)).run();
+  return next;
+}
+
+/** The same for what an agent wrote at the end of a turn. It is no word of the user, so nothing of it stays secret in what he types later. */
+async function blankFinishedWorkSecrets(db: RecallDb, task: MaintenanceTask, ask: (question: Prompt) => Promise<unknown>): Promise<MaintenanceTask | null> {
+  const { answer, secrets_checked: isChecked } = task.payload;
+  if (isChecked || typeof answer !== "string" || !mayHoldSecret(answer)) return task;
+  const values = namedIn([answer], await ask(questionAbout(answer)))?.[0];
+  if (!values) return null;
+  if (values.length > 0) blankInSession(db, task, answer, values, []);
+  const payload = { ...blankFields(task.payload, values), secrets_checked: true };
+  const next = { ...task, payload, ...(values.length > 0 ? withNewKey(task.kind, payload) : {}) };
   db.update(memoryMaintenanceTasks).set({ payload: next.payload, target_key: next.target_key }).where(eq(memoryMaintenanceTasks.id, task.id)).run();
   return next;
 }
@@ -108,10 +122,10 @@ function namedIn(texts: readonly string[], answer: unknown): string[][] | null {
   return found.map(longestFirst);
 }
 
-/** The old id was made of the message, so whoever knows the rest of it could find out the number that is gone. */
-function withNewId(payload: MaintenanceTask["payload"]): Pick<MaintenanceTask, "payload" | "target_key"> {
-  const prompt_id = randomUUID();
-  return { payload: { ...payload, prompt_id }, target_key: targetKey("extract_rules_from_prompt", prompt_id) };
+/** The old key was made of the text, so whoever knows the rest of it could find out the number that is gone. */
+function withNewKey(kind: MaintenanceTask["kind"], payload: MaintenanceTask["payload"]): Pick<MaintenanceTask, "payload" | "target_key"> {
+  const id = randomUUID();
+  return { payload: "prompt_id" in payload ? { ...payload, prompt_id: id } : payload, target_key: targetKey(kind, id) };
 }
 
 /**
@@ -205,8 +219,14 @@ function blankInSession(db: RecallDb, task: MaintenanceTask, message: string, va
   const others = and(ne(memoryMaintenanceTasks.id, task.id), sql`json_extract(${memoryMaintenanceTasks.payload}, '$.session_id') = ${session}`);
   for (const { id, kind, payload } of db.select().from(memoryMaintenanceTasks).where(others).all()) {
     const next = blanked(payload as MaintenanceTask["payload"]);
-    if (next === payload) continue;
-    db.update(memoryMaintenanceTasks).set(kind === "extract_rules_from_prompt" ? withNewId(next) : { payload: next }).where(eq(memoryMaintenanceTasks.id, id)).run();
+    // A task that is over has lost its text, and its key still tells it.
+    const isOfText = kind === "extract_rules_from_prompt" || kind === "note_finished_work";
+    if (isOfText || next !== payload) db.update(memoryMaintenanceTasks).set(isOfText ? withNewKey(kind, next) : { payload: next }).where(eq(memoryMaintenanceTasks.id, id)).run();
+  }
+  for (const { id, text, quote } of db.select().from(finishedWork).where(eq(finishedWork.session, session)).all()) {
+    const said = { text, quote };
+    const next = blanked(said);
+    if (next !== said) db.update(finishedWork).set({ ...next, updated_at: new Date().toISOString() }).where(eq(finishedWork.id, id)).run();
   }
   for (const { id, text } of db.select().from(historySnippets).where(eq(historySnippets.session_id, session)).all()) {
     const next = blanked({ text }).text;

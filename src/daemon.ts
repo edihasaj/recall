@@ -10,6 +10,7 @@ import { CloudService } from "./cloud/service.js";
 import { createCloudIndexRefresher } from "./cloud/local-index.js";
 import { handleCloudRoute } from "./cloud/routes.js";
 import { reconcileGraphIfStale } from "./graph/reconcile.js";
+import { endChecks } from "./llm/check-command.js";
 import { handleRecallMcpHttpRequest } from "./mcp/http.js";
 import { authorizeLocalRequest } from "./daemon/http-security.js";
 import { JsonBodyError } from "./daemon/body.js";
@@ -138,10 +139,16 @@ async function startDaemon() {
   // Stop the cloud sync child before exiting; then re-raise so default termination still applies.
   for (const signal of ["SIGTERM", "SIGINT"] as const) {
     process.once(signal, () => {
-      void cloudService.shutdown().finally(() => process.kill(process.pid, signal));
+      void cloudService.shutdown().finally(() => {
+        endChecks();
+        process.kill(process.pid, signal);
+      });
     });
   }
-  process.on("exit", () => cloudService.killSync());
+  process.on("exit", () => {
+    cloudService.killSync();
+    endChecks();
+  });
 }
 
 void startDaemon().catch((error: unknown) => {

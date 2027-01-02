@@ -13,6 +13,7 @@ import {
   handleSessionStartHook,
   handleToolHook,
 } from "../../cli/hook.js";
+import { noteFinishedWorkFromAnswer } from "../../hooks/answer-hook.js";
 
 export async function handleHooksRoutes(ctx: RouteContext): Promise<boolean> {
   const { req, res, path, method, db } = ctx;
@@ -98,6 +99,26 @@ export async function handleHooksRoutes(ctx: RouteContext): Promise<boolean> {
       source: "daemon",
     });
     return send(res, 200, { ...result, transport: "daemon" });
+  }
+
+  // Hook answer: end of a turn. The own-model check lives here, in the
+  // service, where its settings are. The transcript is read here too.
+  if (path === "/hook/answer" && method === "POST") {
+    const body = await parseBody(req);
+    if (!body.session_id) {
+      return send(res, 400, { error: "session_id required" });
+    }
+    noteFinishedWorkFromAnswer(db, {
+      session_id: body.session_id,
+      agent: body.agent,
+      repo: body.repo,
+      repo_path: body.repo_path,
+      transcript_path: body.transcript_path ?? null,
+      last_assistant_message: typeof body.last_assistant_message === "string"
+        ? body.last_assistant_message.slice(-20_000)
+        : undefined,
+    });
+    return send(res, 200, { status: "ok" });
   }
 
   // Hook session end

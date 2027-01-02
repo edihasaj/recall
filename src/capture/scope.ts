@@ -58,7 +58,7 @@ const SCOPE_MARKERS: Array<{
     reason: "explicit team/org scope marker",
   },
   {
-    pattern: /\b(for me always|always for me|agent-wide|regardless of project|across all my repos|in all my work|for all (?:my )?projects|everywhere|all repos)\b/i,
+    pattern: /(?<!\bnot (?:(?:in|across|for) )?)\b(for me always|always for me|agent-wide|regardless of project|in all my work|for all (?:my )?projects|everywhere|all repos|(?:(?:in|across) (?:all|every|each)(?: of)?(?: (?:my|our|his|the))?(?: \w+)?|for (?:all|every|each)(?: of)? (?:my|our|his)) (?:projects?|repos?|repositories|codebases?))\b/i,
     scope: "global",
     reason: "explicit global/cross-repo scope marker",
   },
@@ -288,9 +288,9 @@ export interface CaptureScopeDecision {
    * Set when the correction text itself carries a concrete repo-specific
    * signal but names no known repo: the memory is stored global with its
    * scope left unresolved, and automatic promotion must skip it until an
-   * explicit confirm.
+   * explicit confirm. Null when the text says itself that it holds everywhere.
    */
-  scope_unresolved?: string;
+  scope_unresolved?: string | null;
 }
 
 /**
@@ -318,7 +318,7 @@ export function decideCaptureScope(
 
   const textSignal = inferScope(correctionText);
   if (textSignal.reason === EXPLICIT_GLOBAL_REASON) {
-    return { repo: null, scope: "global", path_scope: null };
+    return { repo: null, scope: "global", path_scope: null, scope_unresolved: null };
   }
   const resolved = resolveRepoFromText(correctionText, knownRepos);
   if (resolved) {
@@ -346,6 +346,21 @@ function mentionsPhrase(text: string, phrase: string): boolean {
 }
 
 const REPO_NOUN = "(?:repo|repository|project|codebase)";
+
+/** Names of projects that are also ordinary words. */
+const ORDINARY_NAMES = new Set(["admin", "agent", "agents", "backend", "blog", "client", "common", "config", "core", "dashboard", "data", "demo",
+  "desktop", "docs", "example", "examples", "frontend", "home", "infra", "landing", "library", "main", "manager", "mobile", "monorepo", "notes",
+  "platform", "playground", "plugin", "portfolio", "sandbox", "scripts", "server", "service", "services", "shared", "site", "template", "test",
+  "tests", "tool", "tools", "website", "worker", "workers"]);
+
+/**
+ * Whether a text names one of these projects, as a whole word. "app" and "agent" are ordinary words, so a short name and
+ * one of those count only next to a word such as "project", or with their owner.
+ */
+export function mentionsRepoName(text: string, names: readonly string[]): boolean {
+  return names.some((name) => mentionsAsRepoName(text, name)
+    || ((name.includes("/") || (name.length >= 4 && !ORDINARY_NAMES.has(name.toLowerCase()))) && mentionsPhrase(text, name)));
+}
 
 /** The name next to a repo noun ("widgets repo", "project widgets"). */
 function mentionsAsRepoName(text: string, name: string): boolean {

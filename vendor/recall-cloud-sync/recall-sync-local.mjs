@@ -1,6 +1,11 @@
 import Database from "better-sqlite3";
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
+import {
+  applyFinishedWorkRecords,
+  isFinishedWorkRecord
+} from "./recall-sync-finished-work.mjs";
+import { isUsersLine, rowsOfUsersLine } from "./recall-sync-own-words.mjs";
 
 export function cloudExternalIdForRow(row, deviceId, deviceAliases = {}) {
   const captureContext = parseJson(row.capture_context, null);
@@ -86,11 +91,23 @@ export function applyPulledRecords(
       unchanged: 0,
       skippedEncrypted: 0,
       skippedDuplicate: 0,
-      skippedExpiredTombstone: 0
+      skippedExpiredTombstone: 0,
+      finishedWorkImported: 0,
+      finishedWorkUpdated: 0,
+      finishedWorkSkipped: 0
     };
 
     const apply = db.transaction(() => {
+      // Finished-work notes live in their own table, never in memories.
+      // Same transaction: a bad E2EE key rolls the whole pull back.
+      const finished = applyFinishedWorkRecords(
+        db,
+        records.filter(isFinishedWorkRecord),
+        { deviceId, e2ee, decrypt, deviceAliases, now }
+      );
+      Object.assign(stats, finished);
       for (const record of records) {
+        if (isFinishedWorkRecord(record)) continue;
         const local = cloudRecordToLocalRow(record, { deviceId, e2ee, decrypt, deviceAliases });
         if (!local) {
           stats.skippedEncrypted++;
@@ -119,17 +136,48 @@ export function applyPulledRecords(
         const existing = findById.get(local.id);
         if (!hasNote) local.note = null;
         else if (!local.note_present) local.note = existing?.note ?? null;
-        if (!existing) {
-          // Recall intentionally removes rejected rows after local retention.
-          // Keep applying old tombstones to rows that still exist, but do not
-          // recreate a missing expired row on every full cloud reconciliation.
-          if (isExpiredRejectedTombstone(local, rejectedRetentionDays, now)) {
-            stats.skippedExpiredTombstone++;
-            continue;
+        // Recall intentionally removes rejected rows after local retention.
+        // Keep applying old tombstones to rows that still exist, but do not
+        // recreate a missing expired row on every full cloud reconciliation.
+        if (!existing && isExpiredRejectedTombstone(local, rejectedRetentionDays, now)) {
+          stats.skippedExpiredTombstone++;
+          continue;
+        }
+
+        // A pull never demotes a locally-promoted active back to candidate;
+        // rejection (an explicit user decision on any device) still applies.
+        if (existing?.status === "active" && local.status === "candidate") {
+          local.status = "active";
+        }
+
+        // What the user did counts by its own time. So of his lines an older version is read, too.
+        const isNewer = !existing || isRemoteNewer(local.updated_at, existing.updated_at);
+        if (isUsersLine(local) || (existing && isUsersLine(existing))) {
+          const externalId = (row) => cloudExternalIdForRow(row, deviceId, deviceAliases);
+          const rows = rowsOfUsersLine(db, local, existing, { externalId, now });
+          for (const [row, before] of rows) {
+            (before ? update : insert).run(row);
+            syncLocalSearchIndexes(db, row, before?.text !== row.text || (before?.note ?? null) !== row.note);
+            recordSyncAudit(db, before ? "edited" : "created", row, before ?? null, auditReason(row.status));
+            stats[before ? "updated" : "imported"]++;
           }
+          if (rows.length === 0 && isNewer) stats.unchanged++;
+          if (rows.length > 0 || isNewer) continue;
+        }
+
+        if (!isNewer) {
+          stats.unchanged++;
+          continue;
+        }
+
+        if (!existing) {
           const duplicate = local.dedupe_key
             ? findByDedupe.get(local.dedupe_key)
             : null;
+          if (duplicate && isUsersLine(duplicate) && duplicate.status !== "rejected") {
+            stats.skippedDuplicate++;
+            continue;
+          }
           if (duplicate) {
             if (preferDuplicateQuality(local, duplicate)) {
               const merged = {
@@ -146,9 +194,9 @@ export function applyPulledRecords(
               syncLocalSearchIndexes(db, merged, duplicate.text !== merged.text || (duplicate.note ?? null) !== merged.note);
               recordSyncAudit(db, "edited", merged, duplicate, auditReason(merged.status));
               stats.updated++;
-            } else {
-              stats.skippedDuplicate++;
+              continue;
             }
+            stats.skippedDuplicate++;
             continue;
           }
           insert.run(local);
@@ -156,17 +204,6 @@ export function applyPulledRecords(
           recordSyncAudit(db, "created", local, null, auditReason(local.status));
           stats.imported++;
           continue;
-        }
-
-        if (!isRemoteNewer(local.updated_at, existing.updated_at)) {
-          stats.unchanged++;
-          continue;
-        }
-
-        // A pull never demotes a locally-promoted active back to candidate;
-        // rejection (an explicit user decision on any device) still applies.
-        if (existing.status === "active" && local.status === "candidate") {
-          local.status = "active";
         }
 
         if (

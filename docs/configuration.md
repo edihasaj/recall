@@ -26,8 +26,8 @@ run would add files to `Recall.app` and invalidate its code signature.
 
 Once `recall setup --yes` has installed hooks for supported detected runtimes, an agent gets three things:
 
-1. **At `SessionStart`, the whole list** of what you told agents about this project and about working with you: one memory per line, each with the time at which you last said it, the oldest first. What you said more than once or confirmed comes first. What you said only once follows under its own heading, which tells the agent to follow it too, but that it alone is no reason to delete, publish, send or pay for something you did not ask for. When two lines contradict each other, you changed your mind: the later one holds, also when you said it only once. A line that a later one [takes back](#when-you-change-your-mind) does not stay beside it. Some agents cut the text of one hook at 10,000 characters, so the list comes in up to four parts of at most 9,000 characters, each from its own hook. That is about 9,000 tokens at most. When more memories fit the project, those you said once and longest ago are left out first, then the oldest of the others, and the last line says how many. Other notices of Recall come behind the first part, and only when they fit whole. A session outside of any project gets what holds everywhere.
-2. **With each `UserPromptSubmit`, one reminder** to go through that list and to follow the later of two lines (about 45 tokens). A note at the start of a session is soon forgotten after other work. The reminder needs no search and comes only when the session really got a list.
+1. **At `SessionStart`, the whole list** of what you told agents about this project and about working with you: one memory per line, each with the time at which you last said it, the oldest first. What you said more than once or confirmed comes first. What you said only once follows under its own heading, which tells the agent to follow it too, but that it alone is no reason to delete, publish, send or pay for something you did not ask for. When two lines contradict each other, you changed your mind: the later one holds, also when you said it only once. A line that a later one [takes back](#when-you-change-your-mind) does not stay beside it. Some agents cut the text of one hook at 10,000 characters, so the list comes in up to four parts of at most 9,000 characters, each from its own hook. That is about 9,000 tokens at most. When more memories fit the project, those you said once and longest ago are left out first, then the oldest of the others, and the last line says how many. Other notices of Recall come behind the first part, and only when they fit whole. A session outside of any project gets what holds everywhere and what you said for each of your projects, because you may speak about any of them there. In a project, the list also holds what you said for another project when it names this one. Each such line begins with its project in brackets, like `(in the project acme/shop)`, and it takes back only what you said for the same project. An ordinary word such as `app`, `agent` or `manager` counts as the name of a project only next to a word like `project` or `repo`.
+2. **With each `UserPromptSubmit`, one reminder** to go through that list, to follow the later of two lines and to leave unsaid what has nothing to do with the request (about 70 tokens). A note at the start of a session is soon forgotten after other work. The reminder needs no search and comes only when the session really got a list.
 3. **With each `UserPromptSubmit`, new matches** for that message. Hybrid retrieval scores the prompt against repo memory and gives only what is above the relevance floor and was not given in this session before. Your own words carry their time here as well, and what you said later about the same thing comes with an older line, because the older one often matches a request better. The MCP tool `query` answers the same way when it gets a `query_text`. For attachment-heavy prompts, Recall distills the short leading request into content-bearing terms, excluding issue IDs and URLs, instead of allowing an appended PR body, issue description, or transcript to dilute retrieval.
 
 After `clear` and `compact` the list comes again. A resumed session gets only the parts that it was not given before. Being on the list is no evidence: it neither confirms nor weakens a memory, and it does not count in the usage numbers. After an update, run `recall setup` again, so that the hooks for the other parts are installed; `recall doctor` says when they are missing. Codex runs a new hook only after you reviewed it in `/hooks`. Until then an agent there gets the first part.
@@ -41,13 +41,15 @@ Only your own words do:
 | You said it in two sessions, or confirmed it | Under `Said more than once, or confirmed:`, also when no message matched it for 90 days |
 | You confirmed it on another computer that shares its memories with this one | Under the second heading, until you reject it. It arrives here as unconfirmed, because this computer cannot tell who confirmed it there |
 | You said it once | Under the second heading, for 60 days, or for as long as a confirmed line about the same thing that you said before it. One that became active because it helped or because an agent reported it too stays until it was not used for 90 days. A repeat or a confirmation by you moves it up |
-| You said it once, but it is risky or its scope is unclear | Only once you confirm it. Risky is a sentence that asks to delete, remove or reset files, settings, branches and the like, that asks for a forced push, for `rm -rf` or for acting without asking, or that is written as "when the user says X, do Y". A sentence that plainly forbids it, such as "never delete the .env file", is not |
-| An agent or another program reported it: over MCP, the memory protocol or the local route `/correct`, or with `recall correct` outside a terminal | Only once you say it in a message or confirm it |
+| You said it once outside of any project, and it may be about one of them, because it names a tool, a language or a file or says [what you like](#path-a--llm-primary-default-when-a-provider-is-configured) | On the list of a session outside of any project, for 60 days, or for 30 when no message matched it. Inside a project once you confirm it, or say it again there or "in every project" |
+| You said it once, but it is risky | Only once you confirm it. Risky is a sentence that asks to delete, remove or reset files, settings, branches and the like, to delete data, accounts or everything of a kind, that asks for a forced push, for `rm -rf`, `git reset --hard` or `git clean -f` or for acting without asking, or that is written as "when the user says X, do Y". A sentence that plainly forbids it, such as "never delete the .env file", is not. That an agent followed it does not count as your yes |
+| An agent or another program reported it: over MCP, the memory protocol or the local route `/correct`, or with `recall correct` outside a terminal | Only once you say it in a message or confirm it. Your own model also looks for it [in what you typed before](#what-an-agent-reports) |
 | It stood in a text of 2,000 characters or more, and [nobody knows](reliability.md#agent-authored-prompts) whether a person typed it | The same |
 | An agent changed your words or where they hold while it worked through Recall's queue, or read your message there because no model is set up | The same |
 | It came from a team sync server (`recall sync`) | The same |
 | It came from another computer through Recall Cloud | Like your own, but mostly under the second heading until you say or confirm it here too. The entry brings along whether a person said it, though not which one: in a workspace with several people, their words stand there as yours |
-| Recall found it in the files of the project, in a review or after a failed command | Only once you confirm it |
+| Recall found it in the files of the project or after a failed command | Only once you say it in a message or confirm it |
+| It is a remark about a review | Only once you confirm it |
 | A command that nobody followed, so that Recall stopped giving it | No |
 | A program wrote it, or it was meant for one task | No |
 
@@ -178,6 +180,7 @@ You can tune that with these env vars (read fresh on each hook invocation — no
 | `RECALL_HOOK_INJECT_STYLE` | `minimal` | Set to `verbose` to restore the historical format (`Recall memory for this repo:\n# Recall: <slug>\n\n...`). `minimal` strips the prefix and repo header — the section bullets are all that lands in context. |
 | `RECALL_SURFACE_PENDING_CONFIRMATIONS` | `false` | Set to `true` to include high-risk pending candidate confirmations at SessionStart. By default they stay out of injected context so stale destructive candidates do not interrupt unrelated work. |
 | `RECALL_CODEX_HOOKS_MIN_VERSION` | `0.115.0` | Minimum CLI version eligible for that runtime's `hooks.json` install path. Below this, `recall setup --yes` / `recall doctor --fix` fall back to the legacy `notify` bridge so memory capture still works. Override if you've forked/patched that runtime. |
+| `RECALL_FINISHED_WORK` | unset (on) | Set to `off` to not note what an agent finishes at the end of a turn. See [Finished work](#finished-work). |
 
 Where to set them:
 
@@ -191,11 +194,13 @@ Where to set them:
 
 ### Compact startup list
 
-With `RECALL_SESSION_LIST_COMPACT=true`, Recall gives each session up to 60
-memories and 12,000 characters in total. The limit includes headings and
+With `RECALL_SESSION_LIST_COMPACT=true`, Recall gives each session up to 120
+memories and 20,000 characters in total. The limit includes headings and
 the count of omitted memories. Each part still fits in 9,000 characters.
-Confirmed memories take priority. The newest entries in each group get
-space first.
+When there is no room for all, lines of other projects go first, then what
+you said once, and of each the oldest first. The last line says how many are
+left out. [What agents finished](#finished-work) comes beside it, with at most
+3,000 characters more.
 
 Omitted memories stay eligible for search and later prompt matches.
 Retention and the full list at `/told` are unchanged.
@@ -209,6 +214,39 @@ RECALL_SESSION_LIST_COMPACT=true recall daemon install
 Reinstalling without the variable preserves its value. Only the literal
 value `true` enables the cap. Use `false` to disable it or an empty string
 to clear the saved setting.
+
+### Finished work
+
+The next agent does not know what the one before it has finished, and reports it as missing or
+builds it once more. So with a model of your own, Recall keeps that as well. At the end of a turn
+the hook hands the last text of the agent to the background service, in Claude Code and in Codex,
+and only in a session in which you typed something yourself. Your model writes down what is
+different from now on, in at most two lines: what was released, merged, switched on, sent, paid
+or measured to the end. Then it checks each line against the text once more. What is only in the
+code, in review, started, planned or advised is left out, and so is a line that tells a reader
+nothing, such as "PR 401 is merged". Of 86 lines from one week of real work a strong model found 80
+done, two still open and four with a wrong detail.
+
+Later sessions see these lines behind the list of your words. A heading of their own says that
+agents reported them, and that they are to look there before they call something missing or
+broken: the last 12 of the project, also those that an agent finished for it in another folder, or
+the last 12 of all outside of a project, each with its time. After 30 days they are deleted. When a
+later text of the same session says more about the same thing, the new line takes the place of the
+old one.
+
+These lines are never your words. They stand in a table of their own, so nothing that searches,
+confirms or merges your memories finds them. `recall finished` lists them, and
+`recall finished --remove <id>` throws a wrong one out. Only your own model reads the text of the
+agent, and it leaves the database when the job is done or given up.
+
+With [Recall Cloud](#recall-cloud-sync-optional) the lines also reach your other computers, because
+the next agent often works on another one. Cloud leaves them out of every list, search and count,
+shows them to no model, and deletes them after 45 days. A line that you throw out on one computer
+goes on the others, too.
+
+Set `RECALL_FINISHED_WORK=off` to keep none of it. When you choose the kinds of work for your model
+with `RECALL_DISPATCHER_KINDS`, name `note_finished_work` there, too. Without it, Recall keeps no
+finished work and does not store the text of the agent.
 
 ## Delivery and pending preferences
 
@@ -320,8 +358,10 @@ A model judges what lasts. The patterns of path B only decide who is asked:
    scaffolding, prompts of other programs, delegated results, Codex task-title,
    ambient-suggestion, ambient-safety judge, implementation-worker, and generated
    GitHub workorder prompts, and the notes T3 Code sends after a restart or a Stop.
-   When such a note or a context handoff stands in front of a message, the message
-   behind it is read.
+   When such a note, a context handoff or the text that begins a side chat stands in
+   front of a message, the message behind it is read. What T3 Code writes behind a
+   message is left out too: a thread that you attached, and sentences of the agent that
+   you marked. Your remark on a mark is yours, and your own model learns what you marked.
 2. Whose model it is decides which messages it reads:
 
    | Model | Reads |
@@ -343,16 +383,24 @@ A model judges what lasts. The patterns of path B only decide who is asked:
    typed answer to that question, in a session that you have begun or in which you typed last: an agent that hands work to
    another one can answer its cards. The hook for it comes with `recall setup`. A paid model does not get any of this text. Of 60 invented answers with something
    lasting, all came onto the list with it, and 34 without it.
+   Codex gives the answers on a card back as a message that holds the questions once more. Recall looks for the card in
+   the session file, reads only your answers, each with its question, and saves nothing of the message itself. Before,
+   the questions of the agent became your words: of 14 lines from four real cards none was right.
    The text waits in Recall's database together with your message, and leaves it when your model has answered or when
    Recall gives up on the message. A [daily backup](reliability.md#backup-guarantees) that is made in between holds it too, until a
    newer one takes its place.
 3. The message becomes an `extract_rules_from_prompt` task (priority 14, top of queue), and the hook calls `POST /dispatch/wake` on the local daemon (debounced 3 s) so the dispatcher fires within seconds instead of waiting for its scheduled tick.
 4. Your own model is first asked which words of the message are passwords, PINs, keys or tokens, when the message may hold one. They are blanked before anything else happens with it. See [Passwords, PINs and keys](#passwords-pins-and-keys).
-5. The LLM extracts zero or more durable rules and lasting facts from the prompt, in any language, and returns one canonical English sentence for each with confidence and scope. How things are at this moment, guesses and plans that are not decided are left out. Empty list is a valid answer ("nothing worth saving here"). A paid one is asked only this. Your own one is asked more, because it costs nothing:
+5. The LLM extracts zero or more durable rules and lasting facts from the prompt, in any language, and returns one canonical English sentence for each with confidence and scope. How things are at this moment, guesses and plans that are not decided are left out. Empty list is a valid answer ("nothing worth saving here"). A paid one is asked only this. Your own one is asked more, because it costs nothing. And what people in Kosovo type every day is explained to it ("qita", "send", "krejt shpine"), because a small model knows mostly the Albanian of the books: of 142 everyday sentences it misread 49 without that, and 22 with it. Then it is asked:
    - Whether the message changes one of the lines on the list that are nearest to it. People often do that in passing, beside an order or a question ("the gym: friday now"), and alone such a message holds nothing that lasts. The new line keeps all else that the older one says, and names what is over. Of 100 invented changes it found 98, and it took none of 60 messages for one that only looked like it: a question, an idea, an exception for today, what somebody else wants.
    - Whether the message reports a fault of what a line says ("the door sign says 9, repair that"). Then the line stays as it is, and what the message says about the fault is not saved as a fact. Of 40 invented reports 4 still counted as a change.
-   - To look once more, when nothing changed and it found nothing. A small model overlooks a plain fact now and then.
+   - Whether each line still holds when the work of the message is done. "Fix the failing login and send the orders with the new courier" settles one thing: the courier. Over are also what you say about this one session, how a server or a page is right now, what you only ask, what stands only in a text that you pasted, and what you say for fun. Of 548 right lines it kept 544, and of 33 wrong ones it refused 26.
+   - To look once more, when nothing is left of what it found: what you settle in passing, mostly as an order ("use Resend for that instead", "don't write to them again, they never answered"), and what has to stay until a later day ("don't touch the payments until I am back"). Of 21 real messages that settled something, both questions together found 20, and 18 were left after the question above.
+   - To think about the message, when neither of both found anything. "Get the long cable, the socket is behind the sofa" orders one cable, and the socket stays where it is. Of 8 invented messages that both questions had passed over it found 6, and of 198 ordinary ones it took a line from one. In 129 real messages for which both had found nothing it found a line in 8, all of them right. What you answer with a mere "ok" is the agent's sentence and no line.
+   - Whether each line says what you said. The model goes through your message once more, and here it thinks before it answers. It looks for a line that makes an order of what you do yourself ("the contracts I sign myself"), that holds only for the table in hand where you said "in every table", or for more than you said, that has lost a "not", an "except" or your reason ("no csv, I read on my phone"), and that nobody understands who has not read your message. It writes such a line again, and adds what you said for good and no line says ("I decide on prices, not you"). Then it compares them all once more, because it can also be wrong about what it has written itself. In two exams of 160 invented messages each, which nobody had looked at before, 139 of 160 statements were saved wholly right with all these questions, and 128 without them. Of the 160 ordinary messages one brought a wrong line, and four did without them. A [program of yours](#a-stronger-check) can answer this question with a stronger model. A message of fewer than four words or of more than 1,500 characters is left out. A line that changes an older one stays as it is, because it also holds what you said before.
+   - When nothing in the message lasts, whether your taste is behind it. "Looks like a school report, just the numbers please" changes one report, and you want the next one like that, too. The line is about all things of that kind and about their form only: how long, in which order, tone or style, with how much decoration, what you want to be told and what not. It holds in the project in which you say it, and what you say outside of any project holds only in such sessions. A message of fewer than four words says too little for that. What looks like taste at first sight the model thinks about once more, because most such messages change one detail ("make this button bigger"). Of 50 invented messages with a taste behind them it kept 49 rightly, and for 50 that change one detail it saved 9 lines, 2 of them wrong.
    - After an answer of fewer than four words ("yes", "the second one") and after a way that you pick on a card, whether you have decided each line by it. All that such a line says comes from the agent, and "it should always be on top, I think. Shall I print them now?" is no question about the top. Of 110 invented lines that misread such an answer it refused all, and of 46 right ones it kept 45. In place of a line that it refuses, Recall saves what your message says by itself about the same thing, read without the agent's text: after "The gallery branch is rebased. Shall I open the pull request now?" your "never force-push" becomes "Never force-push.", and not a line about that branch. It does so only when you say "never" or "from now on", or something else that the agent did not name at the end of its text or on the card, and never for a way that you pick, because the agent has written it. "english notes" after "Shall I write these notes in English or in German?" picks one of the two for now.
+   - After an agent's report, whether [you said it yourself](#what-an-agent-reports).
 6. The applier creates one candidate memory per rule, unless a similar one of the same repo already says the same. It counts as said again only when it has the same words. Another name, number, day, place or tool, "may" instead of "must", "need not" instead of "do not", "they" instead of "we", a condition that is gone, or a direction turned round ("A depends on B", "B depends on A") makes a memory of its own. Only a whole part ("before pushing, run the tests") or an adverb such as "directly" may stand at another place. So a sentence that only looks alike never disappears. When two memories say the same after all, a [merge](#merging-near-duplicates) can join them later. If the new rule contradicts the similar one, for example because it endorses a host, account, path or tool that the other one excludes, the contradiction is recorded for `recall contradictions` review. Duplicate hook deliveries for the same prompt share one extraction task, and a high-risk rule that is said again is recognised even when the LLM varies the rule type. Promotion still flows through repetition or explicit confirm — the LLM judges, never auto-activates.
 7. History snippets can supplement prompt-time memory only when they have a lexical match or clear vector relevance. Weak semantic matches are dropped so stale summaries do not steer unrelated turns.
 8. Strong normalized lexical matches remain eligible when embeddings are
@@ -360,6 +408,23 @@ A model judges what lasts. The patterns of path B only decide who is asked:
    Exact short tool queries such as `uv`, `pnpm`, and `shotport` count as
    strong lexical matches; Recall keeps a wider retrieval window before
    scope/confidence reranking so an early stale hit cannot starve a useful rule.
+
+### What an agent reports
+
+An agent that talked with you has heard the whole conversation. So what it reports with
+`capture_correction` often says better what lasts than any single message of yours: "Never create a
+workplace in the time system" after your "no, not those, they carry more settings". But it is not
+your word, so it does not stand on your list.
+
+With a model of your own, Recall looks for it in what you typed in the six hours before, those
+of the same session first: at most 20 messages and 12,000 characters. When you said it there, and for good, the
+line counts as your word. It stands on the list, with your message and its time behind it, and
+says no more than you did: a number, a reason or a condition that only the agent wrote is left out.
+The words that the model names have to stand in your message one after the other, and not
+behind a "never", a "don't" or a "no longer". Otherwise the line stays a
+report. So does one that you never said, and one that was only an order for the moment. When your
+message has brought the same line already, no second one is made. And no report ends a line of yours:
+only your own word does that. Of 119 real reports, 61 had such a message behind them.
 
 ### Path B — Regex fallback (no provider configured, or LLM explicitly disabled)
 
@@ -434,14 +499,15 @@ storing:
    as `global` but marks its capture context with `scope_unresolved: true`
    plus the inference reason. The previous assistant turn and recent tool
    calls do not count, because they describe what the agent was doing rather
-   than what the rule is about. Such memories stay queryable as candidates
-   but are skipped by every automatic promotion (repeat-correction on both
+   than what the rule is about. Such memories stand on the list of a session
+   outside of any project, where you said them, and stay queryable as candidates
+   elsewhere, but are skipped by every automatic promotion (repeat-correction on both
    capture paths, daily repetition and evidence-score); a restatement keeps
    the flag, and `recall confirm` still promotes them.
 3. **No signal at all** — plain personal preferences ("never add emojis to
    commit messages") stay plain global and promote normally, as before.
 
-An explicit global marker ("for all my projects", "everywhere") always wins:
+An explicit global marker ("in every project", "for all my projects", "everywhere") always wins:
 global, unflagged, even when the text names a known repo. Team-wide rules stay
 team-scoped. A caller that passes `repo` (MCP
 `capture_correction`/`report_correction`, CLI `correct --repo`) is stored
@@ -506,7 +572,7 @@ Non-interactive erasure requires `--yes`; an interactive run requires typing
 
 ### Tuning the dispatcher for LLM-primary capture
 
-The dispatcher's default `RECALL_DISPATCHER_INTERVAL_SECONDS=86400` (daily) made sense for batch maintenance, but it's too slow for capture: a rule captured today wouldn't be judged until tomorrow. The `/dispatch/wake` endpoint fixes the common case (hook fires it on every enqueue, debounced). The maintenance loop uses the same wake path when it leaves new tasks pending, and full successful batches continue until drained. Transient provider failures pause the continuation instead of creating a retry storm. You can also lower the timer-based interval if you frequently work offline from the daemon:
+The dispatcher's default `RECALL_DISPATCHER_INTERVAL_SECONDS=86400` (daily) made sense for batch maintenance, but it's too slow for capture: a rule captured today wouldn't be judged until tomorrow. The `/dispatch/wake` endpoint fixes the common case (hook fires it on every enqueue, debounced). A message that comes in while another one is read gets its turn right after it. What has to wait, because the server of your own model was away or gave no usable answer, or because the service was restarted meanwhile, is taken up by itself when its time has come. The maintenance loop uses the same wake path when it leaves new tasks pending, and full successful batches continue until drained. Transient provider failures pause the continuation instead of creating a retry storm. You can also lower the timer-based interval if you frequently work offline from the daemon:
 
 ```bash
 RECALL_DISPATCHER_INTERVAL_SECONDS=900  # 15 min — captures land within 15m even if the wake endpoint is unreachable
@@ -577,13 +643,13 @@ Two optional settings handle models that think first:
 | Variable | Effect |
 |---|---|
 | `RECALL_OWN_LLM_BODY` | A JSON object merged into every request, for example `{"reasoning_effort":"none"}`. It wins over what Recall would send (`temperature`, `max_tokens`, `response_format`), and `null` leaves a field out: `{"temperature":null}`. It may not replace `messages`, `model` or `stream`. |
-| `RECALL_OWN_LLM_ANSWER_START` | How each answer begins, for example `<think>` followed by two line breaks, `</think>`, and two line breaks. Write line breaks as `\n` (two characters); they are turned into real line breaks. Copy this line: `RECALL_OWN_LLM_ANSWER_START='<think>\n\n</think>\n\n'`. When set, the request ends with an assistant message of that text plus `"continue_final_message": true` and `"add_generation_prompt": false`. This form is for vLLM and SGLang. |
+| `RECALL_OWN_LLM_ANSWER_START` | How each answer begins, for example `<think>` followed by two line breaks, `</think>`, and two line breaks. Write line breaks as `\n` (two characters); they are turned into real line breaks. Copy this line: `RECALL_OWN_LLM_ANSWER_START='<think>\n\n</think>\n\n'`. When set, the request ends with an assistant message of that text plus `"continue_final_message": true` and `"add_generation_prompt": false`. This form is for vLLM and SGLang. When Recall wants JSON, it also writes the first two characters of it (`{"`), because a small model sometimes thinks aloud all the same and is cut off before it answers. It leaves them out when your text opens a thought. Two questions need a thought first: whether the lines say [what you said](#path-a--llm-primary-default-when-a-provider-is-configured), and what you like. For these Recall leaves out a text that closes the thoughts. When the model answers them without thinking, because it cannot or because `RECALL_OWN_LLM_BODY` keeps it from that, the answer is not used and the lines stay as they are. |
 
 `max_tokens` is sent instead of `max_completion_tokens`, because most of these servers only know that name. `response_format` is sent only when JSON is wanted, and if the server refuses it with a 400, the same question is asked once more without it, unless `RECALL_OWN_LLM_BODY` sets it. When the `own` provider would be used, every message you type goes to the model for capture, whatever its wording or language. Code inside code fences does not count toward the length: a message needs at least 8 characters outside its fences. Such a message is sent whole, code included, and code without a fence is sent as well. Agent texts and non-user contexts are still excluded. What a model thought before its answer is cut off: everything up to `</think>`, also when the answer has no opening `<think>`. An answer that quotes these marks inside its JSON stays whole. When the server stops a model at its token limit (`finish_reason: "length"`), Recall uses the answer only when its JSON is complete and can be no draft: the answer or the part right behind a `</think>` begins with it, or the server returned the thoughts in a field of their own. When your message itself holds a `</think>`, only such a field is certain enough. Otherwise it asks again a day later, at most three times. Let the model think less, or raise `max_tokens` in `RECALL_OWN_LLM_BODY`.
 
 Other agents do not see these messages. `maintenance_peek`, `maintenance_claim`, and the session start line leave them out.
 
-A message queued for your own model is never sent to another provider and waits up to 14 days. After `recall maintenance credentials clear own`, waiting messages wait for an own model again and are given up after 14 days. After changing the `RECALL_OWN_LLM_*` variables, the background service has to be installed again to see them; until then the messages wait.
+A message queued for your own model is never sent to another provider and waits up to 14 days. Only a [check command](#a-stronger-check), when you set one, gets it as well. After `recall maintenance credentials clear own`, waiting messages wait for an own model again and are given up after 14 days. After changing the `RECALL_OWN_LLM_*` variables, the background service has to be installed again to see them; until then the messages wait.
 
 #### When the own server cannot take a message
 
@@ -593,9 +659,40 @@ Each message is tried on its own, so one that keeps failing does not hold back t
 |---|---|---|
 | The server cannot be used now: no connection, too slow, 401, 403, 404, 408, 429, 5xx, a refused address, or broken settings | No | After 15 minutes. The round ends there, so the server is asked once. |
 | The server refuses this message (any other 4xx, for example 400 for a text that is too long) | Yes | After 1 day. Given up after `max_attempts` (3), with the status as the reason. The text is not stored in the reason. |
-| The answer is not usable (not JSON, the wrong shape, or a secret that does not stand in the message) | Yes | After 1 hour. |
+| The answer is not usable (not JSON, the wrong shape, or a secret that does not stand in the message). A field beside the text that the model misspells ("dustainable" for "durable") does not make it so: it gets its usual value, and a line without a text is left out. When no line has one, the model looks once more, and only then the answer is not usable. | Yes | After 1 hour. |
 
-A message that waits is kept for 14 days at most, then it is given up. One call may take up to 2 minutes. A message that may hold a password needs two calls, and while a message is being tried it is claimed for 5 minutes.
+A message that waits is kept for 14 days at most, then it is given up. One call may take up to 2 minutes, and one about which the model thinks up to 5. When such a thought takes longer, the lines are saved as they are. A message needs up to 11 calls, mostly 3 to 7, and while it is being tried it is claimed for 32 minutes.
+
+#### A stronger check
+
+The question whether each line says [what you said](#path-a--llm-primary-default-when-a-provider-is-configured) needs the most understanding. "dont get biased, the private sector pays more" warns of the public sector, and a small model reads it the other way round. Set `RECALL_CHECK_COMMAND` to the absolute path of a program of yours, and Recall asks that program this one question, so that it can pass it on to a stronger model. Your own model still does everything else.
+
+In 45 real messages that nobody had looked at before, 9 settled something for good. One of these only spoke of "that proxy", and nobody can save that. With Claude Opus as the checker the other 8 were saved rightly, with an own model of 30 billion parameters alone 5, and without all these questions none. In the second exam it was 76 of 80 statements with it and 73 without, and no ordinary message brought a wrong line. It was asked 51 times for the 45 messages, and a message was read in about 19 seconds and no longer in 26, because the own model thinks longer.
+
+The program gets one JSON object on its standard input:
+
+| Field | Holds |
+|---|---|
+| `system`, `user` | The two parts of the question, with your message, what the agent wrote before it, and the lines |
+| `agent` | The agent in which you typed the message, such as `claude-code` |
+| `profile` | The folder of the account with which you typed it, such as `/Users/me/.claude-work`. So the program can use the same one, and no other account sees the message. It is missing when Recall does not know it. |
+
+It writes the JSON object for which the question asks on its standard output and ends with code 0. For example, with the command line of Claude Code:
+
+```bash
+#!/bin/bash
+question=$(cat)
+profile=$(jq -r '.profile // ""' <<< "$question")
+case "$profile" in
+  "$HOME/.claude") ;;                                       # the usual folder is not named
+  "$HOME"/.claude-*) export CLAUDE_CONFIG_DIR="$profile" ;;
+  *) exit 3 ;;                                              # not typed in Claude Code: your own model checks
+esac
+jq -r .user <<< "$question" | claude -p --model opus --system-prompt "$(jq -r .system <<< "$question")" \
+  --setting-sources "" --tools "" --strict-mcp-config --no-session-persistence
+```
+
+Recall starts it directly, without a shell and without its own keys and settings, and gives it two minutes at most (`RECALL_CHECK_TIMEOUT_MS`). When it ends with another code, writes something else or takes longer, your own model answers the question as before, and no message waits for it. What it has started ends with it, and both end with the service (on Windows only the program itself does). `recall doctor` shows how it ended the last time. What your own model takes for a [password, PIN, key or token](#passwords-pins-and-keys) is blanked before. It is not asked about what an agent reports, and without an own model it is not used.
 
 `recall doctor` shows the selected provider and the own server state: it answered, it answered without listing its models (a 404 on `/models` still means the server is there), it refused the key, or it could not be reached. `recall doctor` ends with exit code 1 when the own server cannot be reached or refuses the key.
 
@@ -639,6 +736,8 @@ The dispatcher handles all LLM-needing task kinds: `extract_rules_from_prompt` (
 | `RECALL_OWN_LLM_KEY_FILE` | — | File that holds this key, read at each call. It wins over `RECALL_OWN_LLM_KEY`. |
 | `RECALL_OWN_LLM_BODY` | — | JSON object merged into every own-model request. |
 | `RECALL_OWN_LLM_ANSWER_START` | — | Answer prefix for vLLM/SGLang prefilled-assistant continuation. |
+| `RECALL_CHECK_COMMAND` | — | Absolute path of a program that compares the lines with your message in place of your own model, for [a stronger check](#a-stronger-check). `recall daemon install` hands it to the background service. |
+| `RECALL_CHECK_TIMEOUT_MS` | `120000` | How long it may take. More than the default does not count. |
 
 ### Cleanup env vars
 
@@ -768,6 +867,19 @@ sync process, and makes no cloud request. Sync starts only after you choose
   launchd item. The child is tied to the daemon by an IPC channel, so it exits when
   the daemon stops or is killed. Disconnect reports success only after the child has
   actually exited.
+- **The same line on several computers**: what you say on one counts on the others, and the
+  line stands there once, with the last time you said it. That also goes for what you said on
+  two of them before they heard of each other, and for a line that only an agent had reported
+  there. What you did last holds: when you throw a line out, here or in the portal, it goes on
+  every computer, and when you say it again after that on any of them, it is back on every
+  one. An agent's report brings nothing back unless you asked the agent for exactly that. A
+  scan, a clean-up or a model that takes a line away on one computer does not know what you
+  say on the others, so what you say there after the last time it knows of stays. A line that
+  was merged or reworded somewhere does not stop you from saying it again. Which of two
+  things came last is told by the clocks of the computers.
+- **When the others know it**: after about five minutes. What a computer sends later, for
+  example because it slept, comes within the hour when it is less than three days old, and
+  otherwise once a day, when Recall compares everything.
 - **Status**: `GET /cloud/status` on the local daemon. "Syncing" is shown only after a
   full pull has succeeded; a running process alone is shown as checking credentials.
 - **Disconnect**: stops the child, disables sync, and removes the saved token and

@@ -16,6 +16,9 @@ import { clearOwnEnv, freshOwnStore, startOwnStub, useOwnEnv, type OwnStub } fro
 
 // Claude Code asks with cards. What the user picks there is a decision as much as what he types, and no message.
 
+// An agent may run these tests. Then the processes above say so, and here only the name is looked at.
+vi.mock("../src/hooks/started-by.js", async (load) => ({ ...await load<object>(), readProcesses: () => null }));
+
 const repo = "acme/shop";
 const NOTES = {
   question: "Where shall release notes go from now on?",

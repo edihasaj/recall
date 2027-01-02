@@ -61,21 +61,38 @@ const SynthesizeRepoResult = z.object({
 // LLM-primary capture: extract zero or more durable rules from a raw user
 // prompt. Empty list = "no rule worth saving here." This is the schema the
 // LLM commits to when it judges the prompt instead of the regex extractor.
+//
+// A small model misspells a word beside the text now and then: "dustainable" for
+// "durable". Asked again it says the same, and after three times all that it had
+// found was lost. So each field is read as well as it can be. In doubt a line is
+// less certain, more risky or not saved at all, and the others stay.
+const upTo = (most: number) => z.string().transform((text) => text.slice(0, most)).nullable().optional().catch(null);
+const durabilityOf = (value: unknown): unknown =>
+  (value === undefined || value === "ephemeral" ? value : /^\W*du[a-z]*ab/i.test(String(value)) ? "durable" : "ambiguous");
+/** "this_session", "seession", "current_task": all that is over soon is not saved. What else it makes up, such as "unknown", holds here. */
+const SOON_OVER =
+  /(?<![a-z])(?:se+s+(?:i\w*)?|tasks?|turns?|chats?|conver\w*|messages?|prompts?|threads?|requests?|temp(?:orary)?|ephemeral|transient|short|one.?off|now|once|today)(?![a-z])/i;
+const scopeOf = (value: unknown): unknown => (SOON_OVER.test(String(value)) ? "session" : /^\W*glo/i.test(String(value)) ? "global" : value);
 const ExtractedRule = z.object({
   text: z.string().min(1).max(2000),
-  type: z.enum(["rule", "decision", "review_pattern", "command", "gotcha"]),
-  scope: MemoryScope,
-  path_scope: z.string().max(512).nullable().optional(),
-  confidence: z.number().min(0).max(1),
+  type: z.enum(["rule", "decision", "review_pattern", "command", "gotcha"]).catch("rule"),
+  scope: z.preprocess(scopeOf, MemoryScope.catch("repo")),
+  // Two places at once are none, and the line holds in the project. Its text names them.
+  path_scope: z.preprocess((value) => (Array.isArray(value) ? value.length === 1 && value[0] : value) || null, z.string().max(512).nullable()).optional(),
+  confidence: z.number().min(0).max(1).catch(0.5),
   // Optional for compatibility with already-queued tasks and older model
   // responses. New extraction prompts require this semantic judgment.
-  durability: z.enum(["durable", "ephemeral", "ambiguous"]).optional(),
-  durability_evidence: z.string().max(500).nullable().optional(),
-  is_destructive_risky: z.boolean().optional(),
-  rationale: z.string().max(500).nullable().optional(),
+  durability: z.preprocess(durabilityOf, z.enum(["durable", "ephemeral", "ambiguous"]).optional()),
+  durability_evidence: upTo(500),
+  is_destructive_risky: z.boolean().optional().catch(true),
+  rationale: upTo(500),
   // What the rule should change later; stored as memories.note. Optional for
   // already-queued tasks and older model responses.
-  affects: z.string().max(600).nullable().optional(),
+  affects: upTo(600),
+  // The project of the older line that it changes, when there is one.
+  repo: z.string().nullable().optional().catch(null),
+  // Why nobody knows whether it holds in a project, when he said it outside of any. Null: it holds in each of them.
+  scope_unresolved: z.string().nullable().optional().catch(undefined),
 });
 
 const NoteMemoryResult = z.object({
@@ -83,9 +100,32 @@ const NoteMemoryResult = z.object({
   affects: z.string().max(600).nullable(),
 });
 
+/** Null and an empty text say that there is no rule. */
+const isNone = (rule: unknown): boolean => !rule || (typeof rule === "object" && "text" in rule && String(rule.text ?? "").trim() === "");
+/** Without a text, or with a place that nobody can read, one is no rule. When none of them is, the message is read again later. */
+const readable = (rules: unknown): unknown => {
+  if (!Array.isArray(rules)) return rules === null || rules === "none" ? [] : rules;
+  const told = rules.filter((rule) => !isNone(rule));
+  const read = told.filter((rule) => ExtractedRule.pick({ text: true, path_scope: true }).safeParse(rule).success);
+  return read.length > 0 ? read.slice(0, 10) : told;
+};
 const ExtractRulesFromPromptResult = z.object({
-  rules: z.array(ExtractedRule).max(10),
-  dropped_reason: z.string().max(500).nullable().optional(),
+  rules: z.preprocess(readable, z.array(ExtractedRule)),
+  dropped_reason: upTo(500),
+});
+
+/** The rules of an answer as they will be saved. Null when it holds none that can be read. */
+export function readRules(answer: unknown): ExtractRulesFromPromptResult | null {
+  const read = ExtractRulesFromPromptResult.safeParse(answer);
+  return read.success ? read.data : null;
+}
+
+const FinishedWorkResult = z.object({
+  lines: z.array(z.object({
+    text: z.string().min(1).max(400),
+    quote: z.string().min(1),
+    replaces: z.array(z.number().int()).optional().default([]),
+  })).max(2),
 });
 
 const RESULT_SCHEMAS: Record<MaintenanceTaskKind, z.ZodTypeAny> = {
@@ -97,6 +137,7 @@ const RESULT_SCHEMAS: Record<MaintenanceTaskKind, z.ZodTypeAny> = {
   synthesize_repo: SynthesizeRepoResult,
   extract_rules_from_prompt: ExtractRulesFromPromptResult,
   note_memory: NoteMemoryResult,
+  note_finished_work: FinishedWorkResult,
 };
 
 export type RefineCandidateResult = z.infer<typeof RefineCandidateResult>;
@@ -302,7 +343,8 @@ export function submitTask(
 
   const now = new Date().toISOString();
   // What the model set aside, and why, can repeat what the agent wrote before the message. That goes with the task.
-  const answer = "agent_said" in existing.payload ? {} : parsed.data as object;
+  // The finished-work answer and its quotes go with it too.
+  const answer = "agent_said" in existing.payload || existing.kind === "note_finished_work" ? {} : parsed.data as object;
   db.update(memoryMaintenanceTasks)
     .set({
       ...over("completed", now),

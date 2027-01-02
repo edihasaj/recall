@@ -1,13 +1,11 @@
-import { eq, and, sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import {
   asReports,
   EXPLICIT_CONFIRM_CONTEXT,
   hasNonDurableProvenance,
-  hasUsersYes,
   isUmpSourceRecord,
   isUserWritten,
 } from "../capture/provenance.js";
-import { isHighRiskRule } from "../capture/correction-detect.js";
 import type { RecallDb } from "../db/client.js";
 import { memories } from "../db/schema.js";
 import { memoryDedupeKey } from "./dedupe.js";
@@ -21,9 +19,9 @@ import {
   type EvidenceEntry,
   type CaptureContext,
 } from "../types.js";
-import { statusFromConfidence } from "./memory-create.js";
+import { lineThatSays, liveConfidence, statusFromConfidence, waitsForTheUser } from "./memory-create.js";
 import { getMemory } from "./memory-query.js";
-export { statusFromConfidence, createMemory, setMemoryNote } from "./memory-create.js";
+export { statusFromConfidence, createMemory, setMemoryNote, waitsForTheUser } from "./memory-create.js";
 export type { CreateMemoryInput } from "./memory-create.js";
 export { getMemory, queryMemories, listMemories, listRepos } from "./memory-query.js";
 export { recordFeedback, getMemoryFeedback, getMemoryFeedbackSummaries, FEEDBACK_MATURITY, feedbackWeightedScore } from "./memory-feedback.js";
@@ -85,10 +83,6 @@ export function promoteMemory(
   return true;
 }
 
-/** What is risky, and what nobody knows the place of, only becomes active by the user's own yes, however often it was said. */
-const waitsForTheUser = (memory: MemoryItem): boolean =>
-  (memory.capture_context?.scope_unresolved === true || isHighRiskRule(memory.text)) && !hasUsersYes(memory);
-
 export function demoteMemory(
   db: RecallDb,
   id: string,
@@ -97,7 +91,7 @@ export function demoteMemory(
   const mem = getMemory(db, id);
   if (!mem) return false;
 
-  const newConfidence = Math.max(0, mem.confidence - 0.3);
+  const newConfidence = liveConfidence(mem.confidence - 0.3);
   const newStatus = statusFromConfidence(newConfidence);
   const now = new Date().toISOString();
 
@@ -142,7 +136,7 @@ export function demoteGlobalMemory(
       .set({
         scope: "repo",
         repo: targetRepo,
-        dedupe_key: newDedupe,
+        dedupe_key: lineThatSays(db, newDedupe) ? null : newDedupe,
         updated_at: now,
       })
       .where(eq(memories.id, id))
@@ -153,6 +147,7 @@ export function demoteGlobalMemory(
         status: "rejected",
         confidence: 0,
         dedupe_key: null,
+        last_validated_at: now,
         updated_at: now,
       })
       .where(eq(memories.id, id))
@@ -163,6 +158,9 @@ export function demoteGlobalMemory(
   const updated = getMemory(db, id)!;
   return { ok: true, outcome: targetRepo ? "rescoped" : "rejected", memory: updated };
 }
+
+/** These only tidy up. What a scan or a model takes away here says nothing about the same words on another computer. */
+const TIDIES_UP = /^(?:system|scan_retraction|tool_outcome|maintenance:.*)$/;
 
 /**
  * Reject a memory.
@@ -176,8 +174,17 @@ export function demoteGlobalMemory(
  *
  * Defaults to "system" so an unattributed caller is never mistaken for a
  * deliberate human verdict.
+ *
+ * `at` is when the user decided against it, or null when he did not. The other
+ * computers compare that time with what he said there, so it stays while
+ * `updated_at` moves with each sync.
  */
-export function rejectMemory(db: RecallDb, id: string, actor = "system"): boolean {
+export function rejectMemory(
+  db: RecallDb,
+  id: string,
+  actor = "system",
+  at: Date | null = TIDIES_UP.test(actor) ? null : new Date(),
+): boolean {
   const mem = getMemory(db, id);
   if (!mem) return false;
 
@@ -186,9 +193,9 @@ export function rejectMemory(db: RecallDb, id: string, actor = "system"): boolea
   db.update(memories)
     .set({
       status: "rejected",
-      confidence: 0,
       dedupe_key: null,
       updated_at: new Date().toISOString(),
+      ...(at ? { confidence: 0, last_validated_at: at.toISOString() } : {}),
     })
     .where(eq(memories.id, id))
     .run();
@@ -219,10 +226,7 @@ export function reactivateMemory(
 
   const now = new Date().toISOString();
   const dedupeKey = memoryDedupeKey(mem);
-  const existing = db.select().from(memories)
-    .where(and(eq(memories.dedupe_key, dedupeKey), sql`${memories.status} != 'rejected'`))
-    .get();
-  if (existing && existing.id !== id) return false;
+  if (lineThatSays(db, dedupeKey)) return false;
 
   db.update(memories)
     .set({
@@ -255,6 +259,8 @@ export function appendEvidence(
   db.update(memories)
     .set({
       evidence: entries as any,
+      // What a scan had found is his line from the moment he says it himself.
+      ...(isUserWritten(evidence) && mem.source !== "user_reported_review" ? { source: "user_correction" as const } : {}),
       updated_at: now,
       last_validated_at: now,
     })
