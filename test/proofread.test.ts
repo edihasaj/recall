@@ -118,6 +118,7 @@ describe("what he said and no line says", () => {
   it.each([
     ["he has not typed its words", left("Arben decides on discounts.", "arben decides on refunds")], ["it has no words", left(LEFT_OUT, null)], ["it has no text", left(null)],
     ["a line says it already", left("That the user signs the contracts is settled.", "the contracts i sign myself")],
+    ["a line says it with another ending", left("The signing of contracts is the user's.", "the contracts i sign myself")],
     ["it is no list", { notes: [], left_out: LEFT_OUT }], ["it is a list of nothing", { notes: [], left_out: [null, 7] }],
   ])("is not saved when %s", async (_, answer) => {
     stub.corrected = answer;

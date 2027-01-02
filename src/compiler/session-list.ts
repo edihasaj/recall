@@ -138,6 +138,15 @@ export function toldLines(db: RecallDb, req: { repo: string; mode: SessionListMo
  * that is not his word.
  */
 export function sessionListGroup(memory: MemoryItem): SessionListGroup | null {
+  const group = groupOf(memory);
+  // "Use uv for the scripts", said outside of any project, can be about one of them. In one it waits for his yes.
+  return group === "waiting" && isUnplaced(memory) ? null : group;
+}
+
+const isUnplaced = (memory: MemoryItem): boolean => memory.capture_context?.scope_unresolved === true;
+
+/** The same outside of any project. There he said it. */
+function groupOf(memory: MemoryItem): SessionListGroup | null {
   if (!isUsersOwn(memory) || hasNonDurableProvenance(memory)) return null;
   // Other ones were switched off because nothing matched them. A command was, because nobody follows it.
   const isUnused = memory.type === "command" && !memory.auto_inject;
@@ -147,7 +156,6 @@ export function sessionListGroup(memory: MemoryItem): SessionListGroup | null {
   } else if (memory.status !== "candidate") return null;
   // What he confirmed on another computer arrives here as a candidate. His yes keeps it on the list of this one too.
   return (memory.auto_inject || (hasUsersYes(memory) && !isUnused))
-    && memory.capture_context?.scope_unresolved !== true
     && !isHighRiskRule(memory.text)
     ? "waiting"
     : null;
@@ -169,7 +177,7 @@ export function memoriesOnList(db: RecallDb, req: ListRequest): MemoryItem[] {
     .filter(({ scope, repo, text }) => scope === "global"
       || (repo !== null && (req.repo === null || here.includes(repo) || mentionsRepoName(text, here))));
   return filterSessionScoped(dedupeById(found), req.session_id).filter((memory) => {
-    const group = sessionListGroup(memory);
+    const group = req.repo === null ? groupOf(memory) : sessionListGroup(memory);
     return group && (group === "confirmed" || req.mode !== "confirmed") && canonicalInjectionText(memory);
   });
 }
@@ -200,7 +208,11 @@ export function endedOnList(db: RecallDb, repo: string | null, lines: readonly M
 /** In the order in which the user last said it. */
 function memoriesHere(db: RecallDb, req: ListRequest): ListedMemory[] {
   const here = namesHere(db, req.repo);
-  const found = memoriesOnList(db, req).map((memory) => toListedMemory(memory, sessionListGroup(memory)!, otherProject(memory, here)));
+  const onList = memoriesOnList(db, req);
+  // What he also said in a project, or for all of them, has its place.
+  const placed = new Set(onList.filter((memory) => !isUnplaced(memory)).map(canonicalInjectionText));
+  const found = onList.filter((memory) => !isUnplaced(memory) || !placed.has(canonicalInjectionText(memory)))
+    .map((memory) => toListedMemory(memory, groupOf(memory)!, otherProject(memory, here)));
   // The same words for the same place stand there once: as confirmed when one of them is, with the last time of all. Where
   // they hold here already, the same words for another project say nothing more, and change nothing.
   const byWords = new Map<string, ListedMemory>();

@@ -144,12 +144,11 @@ export function applyExtractRulesFromPrompt(
     const decision = decideCaptureScope(knownRepos, home, rule.text, rule.scope, rule.path_scope ?? null);
     const ruleRepo = decision.repo;
     const ruleProfile = ruleRepo === repo ? profile : getRepoQualityProfile(db, ruleRepo ?? undefined);
+    const unresolved = decision.scope_unresolved ?? (ruleRepo === null ? rule.scope_unresolved : undefined);
     const ruleContext: CaptureContext = {
       ...captureContext,
       repo: ruleRepo,
-      ...(decision.scope_unresolved
-        ? { scope_unresolved: true, scope_reason: decision.scope_unresolved }
-        : {}),
+      ...(unresolved ? { scope_unresolved: true, scope_reason: unresolved } : {}),
     };
     const isRisky = rule.is_destructive_risky || isHighRiskRule(rule.text);
     const memoryType = (rule.type as MemoryType) ?? "rule";

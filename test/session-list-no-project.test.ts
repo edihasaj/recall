@@ -44,9 +44,16 @@ describe("a session outside of any project", () => {
     expect(intro).toMatch(/^Recall: what the user has told you about working with them\. .* Follow it without asking which one is right\. A line with a project in brackets holds for that project, also when you work on it from here\.$/);
     expect(groups).toEqual([
       `${SESSION_LIST_CONFIRMED_HEADING}\n${SAID_AT} Answer in short sentences.`,
-      `${SESSION_LIST_WAITING_HEADING}\n${SAID_AT} Ask before you send a mail.\n${SAID_AT} (in the project acme/shop) Use tabs in the shop.`,
+      // For which project he said the second one nobody knows. Here it stands as he said it.
+      `${SESSION_LIST_WAITING_HEADING}\n${SAID_AT} Ask before you send a mail.\n${SAID_AT} Run the seed script first.\n${SAID_AT} (in the project acme/shop) Use tabs in the shop.`,
     ]);
     expect(await nextMessage()).toBe(SESSION_LIST_REMINDER);
+  });
+
+  it("gets what he also said in a project with its project only", async () => {
+    tell("Use tabs.", { capture_context: { scope_unresolved: true, scope_reason: "tool name" } });
+    tell("Use tabs.", { scope: "repo", repo: "acme/shop" });
+    expect((await start())!.split("\n").filter((line) => line.includes("Use tabs."))).toEqual([`${SAID_AT} (in the project acme/shop) Use tabs.`]);
   });
 
   it("gets the line of a project, and the reminder of it, when nothing holds everywhere", async () => {
@@ -67,6 +74,7 @@ describe("a session outside of any project", () => {
     const inShop = await start({ source: "resume", repo: "acme/shop" });
     expect(inShop).toMatch(/^Recall \(acme\/shop\): what the user has told you about this project and about working with them\./);
     expect(inShop).toContain("Use tabs in the shop.");
+    expect(inShop).not.toContain("Run the seed script first.");
   });
 
   it("gets a long list in parts", async () => {

@@ -143,8 +143,9 @@ export function readAboutLines(task: MaintenanceTask, lines: readonly MemoryItem
       const [words, now] = [String(one?.words ?? "").trim(), String(one?.now ?? "").trim()];
       if (!older || read.has(older) || !words || !message.includes(flat(words)) || !isNewVersionOf(older, now, message)) return [];
       read.add(older);
-      const { type, scope, path_scope, note, repo } = older;
-      return [{ older, rule: { text: now, type, scope, path_scope, confidence: 0.8, durability: "durable" as const, durability_evidence: words.slice(0, 500), affects: note, ...(repo ? { repo } : {}) } }];
+      const { type, scope, path_scope, note, repo, capture_context } = older;
+      const scope_unresolved = capture_context?.scope_unresolved ? capture_context.scope_reason : undefined;
+      return [{ older, rule: { text: now, type, scope, path_scope, confidence: 0.8, durability: "durable" as const, durability_evidence: words.slice(0, 500), affects: note, scope_unresolved, ...(repo ? { repo } : {}) } }];
     }),
     faults: listed(faults).filter(lineOf).map((one) => String(one?.words ?? "")),
   };
@@ -208,7 +209,7 @@ const DENIED = /(?:\b(?:never|instead of|rather than)|(?:\b(?:can)?not|n['’]t)
 
 /** Numbers whole, and of a word that tells something the beginning, because an ending changes with the sentence. */
 export const stemsOf = (text: string): string[] =>
-  (text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter((word) => !isFunctionWord(word)).map((word) => (/\p{N}/u.test(word) ? word : word.slice(0, 5)));
+  (text.toLowerCase().replace(/['’]s\b/g, "").match(/[\p{L}\p{N}]+/gu) ?? []).filter((word) => !isFunctionWord(word)).map((word) => (/\p{N}/u.test(word) ? word : word.slice(0, 5)));
 
 /** How much of a statement a line has to hold to be about the same. */
 const HOLDS_IT = 0.6;

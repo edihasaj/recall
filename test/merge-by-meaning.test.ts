@@ -252,6 +252,14 @@ describe("what gives way in a merge", () => {
     }
   });
 
+  it("the older one of two also when he said the same later, and nobody knows for which project", () => {
+    const db = freshDb();
+    const [first, second, nowhere] = [on(db, "Use pnpm for installs", 1), on(db, "Install packages with pnpm", 2), on(db, "Use pnpm for package installs", 3)];
+    set(db, nowhere, { capture_context: { scope_unresolved: true } });
+    merge(db, nowhere, first, second);
+    expect(isGone(db, first, second, nowhere)).toEqual([true, false, false]);
+  });
+
   it("a report before his own words, also when it came later and neither stands on the list", () => {
     const db = freshDb();
     const own = on(db, "Install packages with pnpm", 1);
