@@ -61,23 +61,33 @@ const SynthesizeRepoResult = z.object({
 // LLM-primary capture: extract zero or more durable rules from a raw user
 // prompt. Empty list = "no rule worth saving here." This is the schema the
 // LLM commits to when it judges the prompt instead of the regex extractor.
+//
+// A small model misspells a word beside the text now and then: "dustainable" for
+// "durable". Asked again it says the same, and after three times all that it had
+// found was lost. So each field is read as well as it can be. In doubt a line is
+// less certain, more risky or not saved at all, and the others stay.
+const upTo = (most: number) => z.string().transform((text) => text.slice(0, most)).nullable().optional().catch(null);
+const durabilityOf = (value: unknown): unknown =>
+  (value == null ? undefined : /^d\w*able$/i.test(String(value)) ? "durable" : value === "ephemeral" ? value : "ambiguous");
 const ExtractedRule = z.object({
   text: z.string().min(1).max(2000),
-  type: z.enum(["rule", "decision", "review_pattern", "command", "gotcha"]),
-  scope: MemoryScope,
+  type: z.enum(["rule", "decision", "review_pattern", "command", "gotcha"]).catch("rule"),
+  scope: z.preprocess((value) => (/ses/i.test(String(value)) ? "session" : value), MemoryScope.catch("repo")),
   path_scope: z.string().max(512).nullable().optional(),
-  confidence: z.number().min(0).max(1),
+  confidence: z.number().min(0).max(1).catch(0.5),
   // Optional for compatibility with already-queued tasks and older model
   // responses. New extraction prompts require this semantic judgment.
-  durability: z.enum(["durable", "ephemeral", "ambiguous"]).optional(),
-  durability_evidence: z.string().max(500).nullable().optional(),
-  is_destructive_risky: z.boolean().optional(),
-  rationale: z.string().max(500).nullable().optional(),
+  durability: z.preprocess(durabilityOf, z.enum(["durable", "ephemeral", "ambiguous"]).optional()),
+  durability_evidence: upTo(500),
+  is_destructive_risky: z.boolean().optional().catch(true),
+  rationale: upTo(500),
   // What the rule should change later; stored as memories.note. Optional for
   // already-queued tasks and older model responses.
-  affects: z.string().max(600).nullable().optional(),
+  affects: upTo(600),
   // The project of the older line that it changes, when there is one.
-  repo: z.string().nullable().optional(),
+  repo: z.string().nullable().optional().catch(null),
+  // Why nobody knows the project of the older line that it changes.
+  scope_unresolved: z.string().optional().catch(undefined),
 });
 
 const NoteMemoryResult = z.object({
@@ -86,9 +96,19 @@ const NoteMemoryResult = z.object({
 });
 
 const ExtractRulesFromPromptResult = z.object({
-  rules: z.array(ExtractedRule).max(10),
-  dropped_reason: z.string().max(500).nullable().optional(),
+  // Without a text, or with a place that nobody can read, one is no rule.
+  rules: z.preprocess(
+    (rules) => (Array.isArray(rules) ? rules.filter((rule) => ExtractedRule.pick({ text: true, path_scope: true }).safeParse(rule).success).slice(0, 10) : rules),
+    z.array(ExtractedRule),
+  ),
+  dropped_reason: upTo(500),
 });
+
+/** The rules of an answer as they will be saved. Null when it holds none that can be read. */
+export function readRules(answer: unknown): ExtractRulesFromPromptResult | null {
+  const read = ExtractRulesFromPromptResult.safeParse(answer);
+  return read.success ? read.data : null;
+}
 
 const FinishedWorkResult = z.object({
   lines: z.array(z.object({

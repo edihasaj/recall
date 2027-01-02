@@ -3,6 +3,7 @@ import { buildSessionList } from "../src/compiler/session-list.js";
 import { closeDb, type RecallDb } from "../src/db/client.js";
 import { dispatchPendingTasks } from "../src/maintenance/dispatcher.js";
 import { secondLook } from "../src/maintenance/second-look.js";
+import { readRules } from "../src/maintenance/task-protocol.js";
 import { enqueueExtractRulesFromPrompt, listTasks } from "../src/maintenance/tasks.js";
 import { queryMemories } from "../src/models/memory.js";
 import type { MaintenanceTask } from "../src/types.js";
@@ -51,6 +52,35 @@ describe("the second look", () => {
     const [first, second] = [questions(stub.requests[0]!), questions(stub.secondLooks[0]!)];
     expect(second[0]).toEqual(first[0]);
     expect(second[1]!.content.startsWith(`${first[1]!.content}\n${SENTENCE}`)).toBe(true);
+  });
+
+  it("is not needed when the model only misspelled a field, and the line is saved as it usually is", async () => {
+    const line = { ...found("Drita owns the support queue.", "dustainable"), type: "descision", scope: "project", confidence: "high", durability_evidence: MESSAGE.repeat(20), affects: "a".repeat(700), rationale: [], repo: 3 };
+    // Without a text, or with a place that nobody can read, one is no rule. The others stay.
+    const unreadable = [{ ...line, text: null }, { ...line, text: 7 }, { ...line, text: "The queue is open at night.", path_scope: ["src"] }];
+    expect(await read({ rules: [...unreadable, line], dropped_reason: "b".repeat(600) }, { rules: [] })).toEqual(["Drita owns the support queue."]);
+    expect(queryMemories(db, {})).toMatchObject([{ type: "rule", scope: "repo", path_scope: null, status: "candidate", note: "a".repeat(600) }]);
+    expect([stub.secondLooks.length, listTasks(db, { status: "pending" }).length]).toEqual([0, 0]);
+  });
+
+  it.each([{ durability: "ephemral" }, { durability: "dont_know" }, { scope: "this_session" }])("saves nothing that was perhaps meant for now: %j", async (field) => {
+    expect(await read({ rules: [{ ...found("Drita owns the support queue."), ...field }] }, { rules: [] })).toEqual([]);
+    expect(listTasks(db, { status: "pending" })).toHaveLength(0);
+  });
+
+  it("leaves a line for his yes when it is not clear whether it is risky", async () => {
+    stub.respond(() => answer({ rules: [{ ...found("Drita owns the support queue."), is_destructive_risky: "true" }] }));
+    for (const session of ["s1", "s2", "s3"]) {
+      enqueueExtractRulesFromPrompt(db, { prompt_id: `m-${session}`, raw_prompt: MESSAGE, repo: "acme/shop", path: null, agent: "claude-code", session_id: session, queued_for: "own" });
+      await dispatchPendingTasks(db, { provider: "own" });
+    }
+    expect(queryMemories(db, {})).toMatchObject([{ status: "candidate", repetition_count: 2 }]);
+  });
+
+  it("takes the first ten of more lines than an answer may bring", () => {
+    const lines = Array.from({ length: 11 }, (_, at) => found(`Shop ${at} is open.`));
+    expect(readRules({ rules: [null, ...lines] })?.rules.map(({ text }) => text)).toEqual(lines.slice(0, 10).map(({ text }) => text));
+    expect(readRules({ lines })).toBeNull();
   });
 
   it("is not needed when something was found", async () => {

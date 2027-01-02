@@ -8,7 +8,7 @@ import { onlyFinished } from "./finished-work.js";
 import { proofread } from "./proofread.js";
 import { overWithTheWork } from "./still-holds.js";
 import { tasteBehind } from "./taste.js";
-import type { ExtractedRule } from "./tasks.js";
+import { type ExtractedRule, readRules } from "./task-protocol.js";
 
 // People settle most things in passing, as an order: "you can use resend instead", "don't send it to them, they never
 // answered". Read for rules and facts, such a message is a task of the day. Of 21 real messages that settled something the
@@ -16,10 +16,10 @@ import type { ExtractedRule } from "./tasks.js";
 // for 4, two of them right after all. Measure again after a change.
 const LOOK_AGAIN = [
   "A first reader found nothing in this prompt. Now look only for what the user settles in it.",
-  "People mostly settle things in passing, as an order or beside one: 'use stripe for that instead', 'take the shop off the office pc, put it in some cloud where we have credit', 'don't write to Nora again, she never answered', 'keep it in a settings file in case somebody breaks in', 'I won't pay for maps', 'it has to run by itself and I want to look at it any time'.",
-  "The order is carried out once. What it settles stays true afterwards: which tool, service, account, place or way is used and which is not any more; who gets something and who does not; what he does not want, allow or pay for; how a product has to be or to behave. Somebody who does not know it would do it the other way next month.",
+  "People mostly settle things in passing, as an order or beside one: 'use stripe for that instead', 'take the shop off the office pc, put it in some cloud where we have credit', 'don't write to Nora again, she never answered', 'keep it in a settings file in case somebody breaks in', 'I won't pay for maps', 'it has to run by itself and I want to look at it any time', 'don't touch the payments until i am back from skopje'.",
+  "The order is carried out once. What it settles stays true afterwards: which tool, service, account, place or way is used and which is not any more; who gets something and who does not; what he does not want, allow or pay for; how a product has to be or to behave; what is forbidden or has to stay until a later day or event, and what he wants to be reminded of on a later day. Somebody who does not know it would do it the other way next month.",
   "Return each such decision as one statement of what holds from now on, with the thing it is about and his reason when he gives one: 'Payments go through Stripe.', 'Nora gets no more mails from us, because she never answered.'",
-  "These settle nothing: steps of the work (do, fix, check, test, deploy, push, continue, clean up, answer, look for it), what he leaves out of this task or session, what comes first or what to focus on now, how many agents help, what he asks or only considers, and what a pasted mail, chat, alert or log says.",
+  "These settle nothing: steps of the work (do, fix, check, test, deploy, push, continue, clean up, answer, look for it), what he leaves out of this task or session, what comes first or what to focus on now, what holds only for today or until tomorrow, how many agents help, what he asks or only considers, and what a pasted mail, chat, alert or log says.",
   "When he settles nothing, return {\"rules\": []}.",
 ].join(" ");
 
@@ -56,7 +56,8 @@ async function whatLasts(db: RecallDb, task: MaintenanceTask, question: Prompt, 
   // What an agent reports ends no line of his. Only a word of his own does that.
   const older = task.payload.reported_by_agent === true ? [] : await linesAbout(db, task);
   const about = readAboutLines(task, older, older.length > 0 ? await ask(changeQuestion(task, older), "what_changed") : null);
-  const look = async (said: unknown): Promise<unknown> => {
+  const look = async (answered: unknown): Promise<unknown> => {
+    const said = readRules(answered) ?? answered;
     const found = about.changed.length + about.faults.length > 0 ? { rules: withAboutLines(task, rulesOf(said), about) } : said;
     // An agent that has heard the whole conversation knows what lasts, and after a few words another question asks that.
     if (task.payload.reported_by_agent === true || canBeTheAgents(task)) return found;
