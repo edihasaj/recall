@@ -33,6 +33,8 @@ export interface CorrectionContext {
   repo?: string;
   path?: string;
   agent?: string;
+  /** The folder of the account with which he typed it. */
+  profile?: string;
   prev_assistant_turn?: string;
   /** The end of what the agent wrote before the message. Only the own model reads it, and it is not kept with a line. */
   agent_said?: string;
@@ -128,7 +130,7 @@ export async function processCorrection(
       reported_by_agent: ctx.reported_by_agent === true,
       typed: ctx.typed === true,
       // Later another process may see other settings. It must not send this to anybody else.
-      ...(selectedProvider === "own" ? { queued_for: "own" as const } : {}),
+      ...(selectedProvider === "own" ? { queued_for: "own" as const, profile: ctx.profile } : {}),
       ...(onlySecrets && !ctx.force_semantic_capture ? { only_secrets: true } : {}),
     });
     // Best-effort wake-up; missing daemon is fine, the timer-based cycle

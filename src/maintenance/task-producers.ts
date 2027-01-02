@@ -36,6 +36,8 @@ export function enqueueExtractRulesFromPrompt(
     repo: string | null;
     path: string | null;
     agent: string | null;
+    /** The folder of the account with which he typed it, for the program that checks the lines. */
+    profile?: string;
     session_id: string;
     prev_assistant_turn?: string | null;
     /** What the agent wrote before the message, for the own model only. */
@@ -61,6 +63,7 @@ export function enqueueExtractRulesFromPrompt(
       repo: payload.repo,
       path: payload.path,
       agent: payload.agent,
+      ...(payload.profile ? { profile: payload.profile } : {}),
       session_id: payload.session_id,
       prev_assistant_turn: payload.prev_assistant_turn ?? null,
       ...(payload.agent_said ? { agent_said: payload.agent_said } : {}),

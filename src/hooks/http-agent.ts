@@ -66,7 +66,7 @@ export async function handleAgentHttpHook(
       if (!name) throw new Error("tool_name required");
       if (agent === "claude-code" && name === QUESTION_CARD) {
         const writer = writtenBy(claudeWriter(headers));
-        result = await handleToolHook({ ...common, name, exit_code: 0, answers: answersOnCard(payload.tool_response), ...writer }, { db, source: "daemon" });
+        result = await handleToolHook({ ...common, name, exit_code: 0, answers: answersOnCard(payload.tool_response), transcript_path: text(payload, "transcript_path"), ...writer }, { db, source: "daemon" });
         break;
       }
       const outcome = toolOutcomeFromPayload({ ...payload, hook_event_name: event });

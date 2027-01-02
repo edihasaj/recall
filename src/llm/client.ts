@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import {
   getProviderConfig,
   type AzureOpenAiConfig,
@@ -6,11 +5,11 @@ import {
   type OwnLlmConfig,
 } from "../credentials/keychain.js";
 import type { RecallDb } from "../db/client.js";
-import { llmUsage } from "../db/schema.js";
 import { LlmCredentialError, LlmRequestError } from "./errors.js";
 import { callOwn } from "./own-client.js";
+import { recordUsage, type LlmUsageRow } from "./usage.js";
 
-export type { LlmProvider };
+export type { LlmProvider, LlmUsageRow };
 export {
   LlmCredentialError,
   LlmRequestError,
@@ -39,13 +38,6 @@ export interface LlmCallInput {
   timeout_ms?: number;
   /** Let the own model think first, also when its answers begin with closed thoughts. */
   think?: boolean;
-}
-
-export interface LlmUsageRow {
-  prompt_tokens: number;
-  completion_tokens: number;
-  total_tokens: number;
-  cost_usd: number | null;
 }
 
 export interface LlmCallResult {
@@ -326,38 +318,6 @@ function isReasoningModel(model: string): boolean {
 function claudeRejectsSamplingParams(model: string): boolean {
   const normalized = model.trim().toLowerCase();
   return /^claude-(?:opus|sonnet|haiku)-5(?:-|$)/.test(normalized);
-}
-
-async function recordUsage(
-  db: RecallDb,
-  row: {
-    provider: LlmProvider;
-    model: string;
-    task_kind: string;
-    task_id: string | null;
-    repo: string | null;
-    usage: LlmUsageRow;
-    duration_ms: number;
-    ok: boolean;
-    error?: string;
-  },
-): Promise<void> {
-  await db.insert(llmUsage).values({
-    id: randomUUID(),
-    provider: row.provider,
-    model: row.model,
-    task_kind: row.task_kind,
-    task_id: row.task_id,
-    repo: row.repo,
-    prompt_tokens: row.usage.prompt_tokens,
-    completion_tokens: row.usage.completion_tokens,
-    total_tokens: row.usage.total_tokens,
-    cost_usd: row.usage.cost_usd ?? null,
-    duration_ms: row.duration_ms,
-    ok: row.ok,
-    error: row.error ?? null,
-    created_at: new Date().toISOString(),
-  });
 }
 
 function missingCredentialMessage(provider: LlmProvider): string {

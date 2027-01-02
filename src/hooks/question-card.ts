@@ -1,6 +1,7 @@
 import { processCorrection } from "../capture/correction.js";
 import { forOwnModel } from "../capture/own-capture.js";
 import { initDb, type RecallDb } from "../db/client.js";
+import { profileOf } from "../llm/check-command.js";
 import { createActivityEvent } from "../models/activity.js";
 import { redactTypedMessage } from "../security/redaction.js";
 import { resolveHookSource, resolveRepo } from "./hook-shared.js";
@@ -49,7 +50,7 @@ export async function handleCard(given: ToolHookInput, opts: HookRuntimeOptions 
     const forModel = forOwnModel(redactTypedMessage(text), () => asked);
     if (!forModel) continue;
     const { pendingTaskId, reason_code } = await processCorrection(db, forModel.text, {
-      sessionId, repo: repo ?? undefined, agent: given.agent, typed: given.typed === true, agent_said: forModel.agent_said, picked,
+      sessionId, repo: repo ?? undefined, agent: given.agent, profile: profileOf(given.transcript_path), typed: given.typed === true, agent_said: forModel.agent_said, picked,
     });
     createActivityEvent(db, {
       session_id: sessionId,

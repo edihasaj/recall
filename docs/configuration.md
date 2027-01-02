@@ -397,7 +397,7 @@ A model judges what lasts. The patterns of path B only decide who is asked:
    - Whether each line still holds when the work of the message is done. "Fix the failing login and send the orders with the new courier" settles one thing: the courier. Over are also what you say about this one session, how a server or a page is right now, what you only ask, what stands only in a text that you pasted, and what you say for fun. Of 548 right lines it kept 544, and of 33 wrong ones it refused 26.
    - To look once more, when nothing is left of what it found: what you settle in passing, mostly as an order ("use Resend for that instead", "don't write to them again, they never answered"), and what has to stay until a later day ("don't touch the payments until I am back"). Of 21 real messages that settled something, both questions together found 20, and 18 were left after the question above.
    - To think about the message, when neither of both found anything. "Get the long cable, the socket is behind the sofa" orders one cable, and the socket stays where it is. Of 8 invented messages that both questions had passed over it found 6, and of 198 ordinary ones it took a line from one. In 129 real messages for which both had found nothing it found a line in 8, all of them right. What you answer with a mere "ok" is the agent's sentence and no line.
-   - Whether each line says what you said. The model goes through your message once more, and here it thinks before it answers. It looks for a line that makes an order of what you do yourself ("the contracts I sign myself"), that holds only for the table in hand where you said "in every table", or for more than you said, that has lost a "not", an "except" or your reason ("no csv, I read on my phone"), and that nobody understands who has not read your message. It writes such a line again, and adds what you said for good and no line says ("I decide on prices, not you"). Then it compares them all once more, because it can also be wrong about what it has written itself. In two exams of 160 invented messages each, which nobody had looked at before, 139 of 160 statements were saved wholly right with all these questions, and 128 without them. Of the 160 ordinary messages one brought a wrong line, and four did without them. A message of fewer than four words or of more than 1,500 characters is left out, and so is a line that changes an older one, because that one also holds what you said before.
+   - Whether each line says what you said. The model goes through your message once more, and here it thinks before it answers. It looks for a line that makes an order of what you do yourself ("the contracts I sign myself"), that holds only for the table in hand where you said "in every table", or for more than you said, that has lost a "not", an "except" or your reason ("no csv, I read on my phone"), and that nobody understands who has not read your message. It writes such a line again, and adds what you said for good and no line says ("I decide on prices, not you"). Then it compares them all once more, because it can also be wrong about what it has written itself. In two exams of 160 invented messages each, which nobody had looked at before, 139 of 160 statements were saved wholly right with all these questions, and 128 without them. Of the 160 ordinary messages one brought a wrong line, and four did without them. A [program of yours](#a-stronger-check) can answer this question with a stronger model. A message of fewer than four words or of more than 1,500 characters is left out, and so is a line that changes an older one, because that one also holds what you said before.
    - When nothing in the message lasts, whether your taste is behind it. "Looks like a school report, just the numbers please" changes one report, and you want the next one like that, too. The line is about all things of that kind and about their form only: how long, in which order, tone or style, with how much decoration, what you want to be told and what not. It holds in the project in which you say it, and what you say outside of any project holds only in such sessions. A message of fewer than four words says too little for that. What looks like taste at first sight the model thinks about once more, because most such messages change one detail ("make this button bigger"). Of 50 invented messages with a taste behind them it kept 49 rightly, and for 50 that change one detail it saved 9 lines, 2 of them wrong.
    - After an answer of fewer than four words ("yes", "the second one") and after a way that you pick on a card, whether you have decided each line by it. All that such a line says comes from the agent, and "it should always be on top, I think. Shall I print them now?" is no question about the top. Of 110 invented lines that misread such an answer it refused all, and of 46 right ones it kept 45. In place of a line that it refuses, Recall saves what your message says by itself about the same thing, read without the agent's text: after "The gallery branch is rebased. Shall I open the pull request now?" your "never force-push" becomes "Never force-push.", and not a line about that branch. It does so only when you say "never" or "from now on", or something else that the agent did not name at the end of its text or on the card, and never for a way that you pick, because the agent has written it. "english notes" after "Shall I write these notes in English or in German?" picks one of the two for now.
    - After an agent's report, whether [you said it yourself](#what-an-agent-reports).
@@ -649,7 +649,7 @@ Two optional settings handle models that think first:
 
 Other agents do not see these messages. `maintenance_peek`, `maintenance_claim`, and the session start line leave them out.
 
-A message queued for your own model is never sent to another provider and waits up to 14 days. After `recall maintenance credentials clear own`, waiting messages wait for an own model again and are given up after 14 days. After changing the `RECALL_OWN_LLM_*` variables, the background service has to be installed again to see them; until then the messages wait.
+A message queued for your own model is never sent to another provider and waits up to 14 days. Only a [check command](#a-stronger-check), when you set one, gets it as well. After `recall maintenance credentials clear own`, waiting messages wait for an own model again and are given up after 14 days. After changing the `RECALL_OWN_LLM_*` variables, the background service has to be installed again to see them; until then the messages wait.
 
 #### When the own server cannot take a message
 
@@ -661,7 +661,33 @@ Each message is tried on its own, so one that keeps failing does not hold back t
 | The server refuses this message (any other 4xx, for example 400 for a text that is too long) | Yes | After 1 day. Given up after `max_attempts` (3), with the status as the reason. The text is not stored in the reason. |
 | The answer is not usable (not JSON, the wrong shape, or a secret that does not stand in the message). A field beside the text that the model misspells ("dustainable" for "durable") does not make it so: it gets its usual value, and a line without a text is left out. When no line has one, the model looks once more, and only then the answer is not usable. | Yes | After 1 hour. |
 
-A message that waits is kept for 14 days at most, then it is given up. One call may take up to 2 minutes, and one about which the model thinks up to 5. When such a thought takes longer, the lines are saved as they are. A message needs up to 11 calls, mostly 3 to 7, and while it is being tried it is claimed for 28 minutes.
+A message that waits is kept for 14 days at most, then it is given up. One call may take up to 2 minutes, and one about which the model thinks up to 5. When such a thought takes longer, the lines are saved as they are. A message needs up to 11 calls, mostly 3 to 7, and while it is being tried it is claimed for 32 minutes.
+
+#### A stronger check
+
+The question whether each line says [what you said](#path-a--llm-primary-default-when-a-provider-is-configured) needs the most understanding. "dont get biased, the private sector pays more" warns of the public sector, and a small model reads it the other way round. Set `RECALL_CHECK_COMMAND` to the absolute path of a program of yours, and Recall asks that program this one question, so that it can pass it on to a stronger model. Your own model still does everything else.
+
+In 45 real messages that nobody had looked at before, 9 settled something for good. One of these only spoke of "that proxy", and nobody can save that. With Claude Opus as the checker the other 8 were saved rightly, with an own model of 30 billion parameters alone 5, and without all these questions none. In the second exam it was 76 of 80 statements with it and 73 without, and no ordinary message brought a wrong line. It was asked 51 times for the 45 messages, and a message was read in about 19 seconds and no longer in 26, because the own model thinks longer.
+
+The program gets one JSON object on its standard input:
+
+| Field | Holds |
+|---|---|
+| `system`, `user` | The two parts of the question, with your message, what the agent wrote before it, and the lines |
+| `agent` | The agent in which you typed the message, such as `claude-code` |
+| `profile` | The folder of the account with which you typed it, such as `/Users/me/.claude-work`. So the program can use the same one, and no other account sees the message. It is missing when Recall does not know it. |
+
+It writes the JSON object for which the question asks on its standard output and ends with code 0. For example, with the command line of Claude Code:
+
+```bash
+#!/bin/bash
+question=$(cat)
+export CLAUDE_CONFIG_DIR=$(jq -r .profile <<< "$question")
+jq -r .user <<< "$question" | claude -p --model opus --system-prompt "$(jq -r .system <<< "$question")" \
+  --setting-sources "" --tools "" --strict-mcp-config --no-session-persistence
+```
+
+Recall starts it directly, without a shell and without its own keys and settings, and gives it two minutes at most (`RECALL_CHECK_TIMEOUT_MS`). When it ends with another code, writes something else or takes longer, your own model answers the question as before, and no message waits for it. `recall doctor` shows how it ended the last time. Passwords are taken out of the message before. It is not asked about what an agent reports, and without an own model it is not used.
 
 `recall doctor` shows the selected provider and the own server state: it answered, it answered without listing its models (a 404 on `/models` still means the server is there), it refused the key, or it could not be reached. `recall doctor` ends with exit code 1 when the own server cannot be reached or refuses the key.
 
@@ -705,6 +731,8 @@ The dispatcher handles all LLM-needing task kinds: `extract_rules_from_prompt` (
 | `RECALL_OWN_LLM_KEY_FILE` | — | File that holds this key, read at each call. It wins over `RECALL_OWN_LLM_KEY`. |
 | `RECALL_OWN_LLM_BODY` | — | JSON object merged into every own-model request. |
 | `RECALL_OWN_LLM_ANSWER_START` | — | Answer prefix for vLLM/SGLang prefilled-assistant continuation. |
+| `RECALL_CHECK_COMMAND` | — | Absolute path of a program that compares the lines with your message in place of your own model, for [a stronger check](#a-stronger-check). `recall daemon install` hands it to the background service. |
+| `RECALL_CHECK_TIMEOUT_MS` | `120000` | How long it may take. More than the default does not count. |
 
 ### Cleanup env vars
 

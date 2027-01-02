@@ -26,14 +26,18 @@ export function readDispatcherHealth(dbPath: string): DispatcherHealth | null {
 
     let lastAt: string | null = null;
     let lastOk: "ok" | "error" | null = null;
+    let lastCheck: DispatcherHealth["last_check"] = null;
     if (names.has("llm_usage")) {
       const row = sqlite.prepare(
-        "SELECT created_at, ok FROM llm_usage ORDER BY created_at DESC LIMIT 1",
+        "SELECT created_at, ok FROM llm_usage WHERE provider <> 'check' ORDER BY created_at DESC LIMIT 1",
       ).get() as { created_at: string; ok: number } | undefined;
       if (row) {
         lastAt = row.created_at;
         lastOk = row.ok ? "ok" : "error";
       }
+      lastCheck = sqlite.prepare(
+        "SELECT created_at AS at, error FROM llm_usage WHERE provider = 'check' ORDER BY created_at DESC LIMIT 1",
+      ).get() as DispatcherHealth["last_check"] ?? null;
     }
 
     return {
@@ -44,6 +48,7 @@ export function readDispatcherHealth(dbPath: string): DispatcherHealth | null {
       pending_tasks: pending,
       last_dispatch_at: lastAt,
       last_dispatch_outcome: lastOk,
+      last_check: lastCheck,
     };
   } catch {
     return null;

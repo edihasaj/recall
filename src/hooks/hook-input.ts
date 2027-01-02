@@ -96,8 +96,8 @@ async function readPromptInputFromStdin(agent: "claude-code" | "codex"): Promise
 async function readToolInputFromStdin(agent: "claude-code" | "codex"): Promise<ToolHookInput> {
   const payload = await readClaudeCodeHookPayloadFromStdin();
   if (agent === "claude-code" && payload.tool_name === QUESTION_CARD) {
-    const { cwd: repo_path, session_id, tool_response } = payload;
-    return { agent, name: QUESTION_CARD, exit_code: 0, answers: answersOnCard(tool_response), repo_path, session_id, ...writtenBy(claudePromptWriter(process.env)) };
+    const { cwd: repo_path, session_id, tool_response, transcript_path } = payload;
+    return { agent, name: QUESTION_CARD, exit_code: 0, answers: answersOnCard(tool_response), repo_path, session_id, transcript_path, ...writtenBy(claudePromptWriter(process.env)) };
   }
   // Hardcoding 0 here recorded every failed command as a success.
   const outcome = toolOutcomeFromPayload(payload);

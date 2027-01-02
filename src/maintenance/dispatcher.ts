@@ -20,6 +20,7 @@ import {
   type LlmProvider,
 } from "../llm/client.js";
 import { resolveLlmProvider } from "../credentials/keychain.js";
+import { askCheckCommand } from "../llm/check-command.js";
 import { MaintenanceTaskKind as MaintenanceTaskKindSchema } from "../types/maintenance.js";
 import { buildPrompt, type Prompt } from "./dispatcher-prompts.js";
 import { withHisWords } from "./his-words.js";
@@ -212,6 +213,13 @@ async function runSingle(
     task_id: claimed.id,
     repo: claimed.repo,
   });
+  // What the lines say is compared with the message by a program of the user, when he has one. It can ask a stronger model.
+  const check = (question: Prompt): Promise<unknown> => askCheckCommand(db, {
+    system: question.system, user: withKosovoWords(question.user, claimed.payload.raw_prompt), agent: claimed.payload.agent, profile: claimed.payload.profile,
+  }, claimed, (text) => {
+    const answer = parseJson(text);
+    return Array.isArray(Object(answer).notes) ? answer : null;
+  });
   const unusable = (answer: LlmCallResult, reason: string): DispatchOutcome => {
     submitTask(db, claimed.id, DISPATCH_AGENT, {});
     waitAfterBadAnswer(db, provider, claimed.id);
@@ -249,10 +257,13 @@ async function runSingle(
     if (provider === "own") {
       // These only make the first answer better. Without a usable one it stays as it is, and the message is not lost. An
       // answer without the thoughts that it needs is none.
-      const more = (question: Prompt, kind: string): Promise<unknown> => ask(question, kind).then(({ text, thought }) => (question.think && !thought ? null : parseJson(text)), (error) => {
-        if (error instanceof LlmRequestError) return null;
-        throw error;
-      });
+      const more = async (question: Prompt, kind: string): Promise<unknown> => {
+        const checked = kind === "proofread" ? await check(question) : null;
+        return checked ?? ask(question, kind).then(({ text, thought }) => (question.think && !thought ? null : parseJson(text)), (error) => {
+          if (error instanceof LlmRequestError) return null;
+          throw error;
+        });
+      };
       parsed = await lookCloser(db, claimed, prompt, parsed, more);
       if (readRules(parsed)) parsed = await withHisWords(db, claimed, parsed, more);
     }

@@ -7,6 +7,7 @@ import { agentAuthoredEnvelope, carriesUserMessage, isAgentAuthoredPrompt, userA
 import { markedIn, typedPart } from "../capture/attached.js";
 import { skipReason, type CaptureReason } from "../capture/outcome.js";
 import { forOwnModel } from "../capture/own-capture.js";
+import { profileOf } from "../llm/check-command.js";
 import { captureCorrectionFallback } from "../mcp/fallback.js";
 import {
   detectAndRecordRetrievalMissesSemantic,
@@ -110,6 +111,7 @@ export async function handlePromptHook(
       repo: repo ?? undefined,
       path: input.path,
       agent: input.agent,
+      profile: profileOf(input.transcript_path),
       typed: input.typed === true,
       prev_assistant_turn: truncateOptionalText(
         input.prev_assistant_turn ? redactSensitiveText(input.prev_assistant_turn) : undefined,

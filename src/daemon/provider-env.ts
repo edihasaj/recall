@@ -12,6 +12,8 @@ export const DAEMON_PROVIDER_ENV_KEYS = [
   "RECALL_OWN_LLM_BODY",
   "RECALL_OWN_LLM_ANSWER_START",
   "RECALL_DISPATCHER_KINDS",
+  "RECALL_CHECK_COMMAND",
+  "RECALL_CHECK_TIMEOUT_MS",
 ] as const;
 
 export type DaemonProviderEnvironment = Partial<

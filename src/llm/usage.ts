@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { desc, gte, sql } from "drizzle-orm";
 import type { RecallDb } from "../db/client.js";
 import { llmUsage } from "../db/schema.js";
@@ -147,4 +148,44 @@ function defaultSinceIso(): string {
   const d = new Date();
   d.setUTCDate(d.getUTCDate() - 30);
   return d.toISOString();
+}
+
+export interface LlmUsageRow {
+  prompt_tokens: number;
+  completion_tokens: number;
+  total_tokens: number;
+  cost_usd: number | null;
+}
+
+export async function recordUsage(
+  db: RecallDb,
+  row: {
+    /** A provider, or "check" for the program of the user that answers in place of his own model. */
+    provider: string;
+    model: string;
+    task_kind: string;
+    task_id: string | null;
+    repo: string | null;
+    usage: LlmUsageRow;
+    duration_ms: number;
+    ok: boolean;
+    error?: string;
+  },
+): Promise<void> {
+  await db.insert(llmUsage).values({
+    id: randomUUID(),
+    provider: row.provider,
+    model: row.model,
+    task_kind: row.task_kind,
+    task_id: row.task_id,
+    repo: row.repo,
+    prompt_tokens: row.usage.prompt_tokens,
+    completion_tokens: row.usage.completion_tokens,
+    total_tokens: row.usage.total_tokens,
+    cost_usd: row.usage.cost_usd ?? null,
+    duration_ms: row.duration_ms,
+    ok: row.ok,
+    error: row.error ?? null,
+    created_at: new Date().toISOString(),
+  });
 }
