@@ -1,7 +1,7 @@
 import { Command } from "commander";
 import { initDb } from "../db/client.js";
-import { join } from "node:path";
 import { getHookCallStats } from "../hooks/calls.js";
+import { logHookError } from "../hooks/hook-errors.js";
 import {
   dispatchCodexNotify,
   executeAssistantCompletionHook,
@@ -62,33 +62,7 @@ export function registerHookCommands(program: Command): void {
       try {
         return await action(...args);
       } catch (error) {
-        let logPath = "~/.recall/logs/hook-errors.log";
-        try {
-          const { appendFileSync, mkdirSync, statSync, renameSync, rmSync } = await import("node:fs");
-          const { homedir } = await import("node:os");
-          const dir = join(homedir(), ".recall", "logs");
-          mkdirSync(dir, { recursive: true });
-          logPath = join(dir, "hook-errors.log");
-          try {
-            const maxBytes = parseInt(process.env.RECALL_HOOK_LOG_MAX_BYTES ?? String(1024 * 1024), 10);
-            if (maxBytes > 0 && statSync(logPath).size >= maxBytes) {
-              const rotated = `${logPath}.1`;
-              try { rmSync(rotated, { force: true }); } catch {}
-              renameSync(logPath, rotated);
-            }
-          } catch {
-            // file missing is fine
-          }
-          const message = error instanceof Error
-            ? error.stack ?? error.message
-            : String(error);
-          appendFileSync(
-            logPath,
-            `${new Date().toISOString()} ${event} ${message}\n`,
-          );
-        } catch {
-          // Logging best-effort only — never throw from the safety net.
-        }
+        const logPath = logHookError(event, error);
         // Single-line heads-up so the host TUI doesn't get flooded by stack
         // traces if it surfaces stderr. Full detail lives in the log file.
         process.stderr.write(
@@ -129,7 +103,8 @@ export function registerHookCommands(program: Command): void {
               recent_tool_calls: parseRecentToolCallsOption(opts.recentTools),
             };
       const result = await executePromptHook(input);
-      if (stdinAgent && result.injection) {
+      // The service does not know with which settings this agent was started.
+      if (stdinAgent && result.injection && process.env.RECALL_HOOK_INJECT_PROMPT !== "false") {
         const output = {
           hookSpecificOutput: {
             hookEventName: "UserPromptSubmit",

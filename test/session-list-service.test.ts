@@ -90,6 +90,20 @@ describe("the parts of the session list through the service", () => {
     expect(await run("4")).toBe("");
   }, 60_000);
 
+  it("says nothing to the messages of an agent that was started with the opt-out", async () => {
+    const answerTo = async (more: NodeJS.ProcessEnv): Promise<string> => {
+      const result = promisify(execFile)(process.execPath, [
+        tsx, resolve(process.cwd(), "src/cli.ts"), "hook", "prompt", "--claude-code-stdin",
+      ], { env: { ...env, ...more }, cwd: home, encoding: "utf8", timeout: 25_000 });
+      result.child.stdin?.end(JSON.stringify({ session_id: "s3", cwd: home, hook_event_name: "UserPromptSubmit", prompt: "How are you?" }));
+      return (await result).stdout;
+    };
+    // Only who has got the list is reminded of it.
+    await ask({ session_id: "s3", agent: "claude-code", repo: "owner/widget", part: 2 });
+    expect(await answerTo({})).toContain("Before you answer");
+    expect(await answerTo({ RECALL_HOOK_INJECT_PROMPT: "false" })).toBe("");
+  }, 60_000);
+
   it("gives all of it to another program as data", async () => {
     const response = await fetch(`${url}/told?repo=owner/widget`);
     expect([response.status, (await response.json() as { lines: unknown[] }).lines.length]).toEqual([200, 200]);
