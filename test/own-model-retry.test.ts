@@ -4,8 +4,8 @@ import { memoryMaintenanceTasks } from "../src/db/schema.js";
 import { closeDb } from "../src/db/client.js";
 import { dispatchPendingTasks } from "../src/maintenance/dispatcher.js";
 import { dispatchBatchNeedsContinuation } from "../src/maintenance/dispatch-scheduling.js";
-import { DEFAULT_ENQUEUE_CONFIG, enqueueExtractRulesFromPrompt, enqueueMaintenanceTasks, listTasks, insertTaskIdempotent, expireStalePendingTasks } from "../src/maintenance/tasks.js";
-import { getTask } from "../src/maintenance/task-queue.js";
+import { claimTask, DEFAULT_ENQUEUE_CONFIG, enqueueExtractRulesFromPrompt, enqueueMaintenanceTasks, listTasks, insertTaskIdempotent, expireStalePendingTasks } from "../src/maintenance/tasks.js";
+import { getTask, nextWaitingAt } from "../src/maintenance/task-queue.js";
 import { OWN_LEASE_SECONDS } from "../src/maintenance/own-retry.js";
 import {
   OK_ANSWER, clearOwnEnv, freshOwnStore, keepEnv, startOwnStub, useOwnEnv, type OwnStub,
@@ -52,6 +52,46 @@ afterEach(async () => {
   closeDb();
   await stub.close();
   vi.unstubAllGlobals();
+});
+
+describe("a message that has to wait", () => {
+  const start = new Date();
+
+  it("says when it can be read, and nobody waits for one that can be read now", async () => {
+    const db = freshOwnStore();
+    expect(nextWaitingAt(db, start)).toBeNull();
+    enqueue(db, "one", "we use pnpm in this repo", "own");
+    expect(nextWaitingAt(db, start)).toBeNull();
+    stub.respond(() => ({ status: 503, json: {} }));
+    await dispatchPendingTasks(db, { provider: "own" });
+    const { id, not_before } = allTasks(db)[0]!;
+    expect(Date.parse(not_before!) - Date.now()).toBeGreaterThan(14 * MINUTE);
+    enqueue(db, "two", "the office is closed on fridays", "own");
+    expect(nextWaitingAt(db, start)).toBe(not_before);
+    expect(nextWaitingAt(db, start, { kinds: ["extract_rules_from_prompt"] })).toBe(not_before);
+    expect([nextWaitingAt(db, start, { kinds: ["summarize_session"] }), nextWaitingAt(db, start, { excludeOwnQueued: true })]).toEqual([null, null]);
+    // Whoever has read it at that time does not wait for it.
+    expect(nextWaitingAt(db, new Date(not_before!))).toBeNull();
+    letWaitEnd(db);
+    const { task } = claimTask(db, id, "recall:dispatcher", 60);
+    expect(nextWaitingAt(db, start)).toBe(task.claim_expires_at);
+  });
+
+  it("is read again when the service was restarted while it read it", async () => {
+    const db = freshOwnStore();
+    enqueue(db, "one", "we use pnpm in this repo", "own");
+    claimTask(db, allTasks(db)[0]!.id, "recall:dispatcher", 60);
+    expect((await dispatchPendingTasks(db, { provider: "own" })).attempted).toBe(0);
+    db.update(memoryMaintenanceTasks).set({ claim_expires_at: new Date(Date.now() - 1_000).toISOString() }).run();
+    expect((await dispatchPendingTasks(db, { provider: "own" })).applied).toBe(1);
+    // After three of them it is given up.
+    enqueue(db, "two", "the office is closed on fridays", "own");
+    const { id } = allTasks(db).find(({ status }) => status === "pending")!;
+    claimTask(db, id, "recall:dispatcher", 60);
+    db.update(memoryMaintenanceTasks).set({ claim_expires_at: new Date(Date.now() - 1_000).toISOString(), attempts: 2 }).where(eq(memoryMaintenanceTasks.id, id)).run();
+    expect((await dispatchPendingTasks(db, { provider: "own" })).attempted).toBe(0);
+    expect(getTask(db, id)?.status).toBe("abandoned");
+  });
 });
 
 describe("own model retry: a message the server refuses", () => {

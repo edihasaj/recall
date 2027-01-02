@@ -276,6 +276,23 @@ export function listTasks(db: RecallDb, query: ListTasksQuery = {}): Maintenance
   return stmt.all().map(rowToTask);
 }
 
+/**
+ * When the next task can be taken that could not be at `since`: one that is put off, or one whose claim ends without an
+ * answer, because the service was restarted meanwhile. Null when none waits.
+ */
+export function nextWaitingAt(db: RecallDb, since: Date, query: Pick<ListTasksQuery, "kinds" | "excludeOwnQueued"> = {}): string | null {
+  const { status, not_before, claim_expires_at, kind } = memoryMaintenanceTasks;
+  const at = sql<string>`case ${status} when 'pending' then ${not_before} when 'claimed' then ${claim_expires_at} end`;
+  return db.select({ next: sql<string | null>`min(${at})` })
+    .from(memoryMaintenanceTasks)
+    .where(and(
+      sql`${at} > ${since.toISOString()}`,
+      query.kinds ? inArray(kind, query.kinds) : undefined,
+      query.excludeOwnQueued ? NOT_QUEUED_FOR_OWN : undefined,
+    ))
+    .get()?.next ?? null;
+}
+
 export function sweepExpiredLeases(db: RecallDb, now: Date = new Date()): number {
   const nowIso = now.toISOString();
   const result = db.update(memoryMaintenanceTasks)

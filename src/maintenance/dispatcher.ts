@@ -4,11 +4,13 @@ import {
   TaskClaimConflictError,
   abandonInvalidOpenTasks,
   abandonClaimedTask,
+  abandonOverAttemptTasks,
   claimTask,
   deferPendingTask,
   listTasks,
   releaseTask,
   submitTask,
+  sweepExpiredLeases,
 } from "./tasks.js";
 import { readRules } from "./task-protocol.js";
 import { OWN_LEASE_SECONDS, ownNotBeforeAfterBadAnswer, settleOwnFailure } from "./own-retry.js";
@@ -115,6 +117,8 @@ export async function dispatchPendingTasks(
   if (!provider) return report;
   if (options.kinds && options.kinds.length === 0) return report;
 
+  sweepExpiredLeases(db);
+  abandonOverAttemptTasks(db);
   abandonInvalidOpenTasks(db);
   const pending = listTasks(db, {
     status: "pending",

@@ -4,9 +4,11 @@ import { emit as emitEvent } from "./events.js";
 import { loadMaintenanceConfigFromEnv, runMaintenanceCycle } from "../maintenance/lifecycle.js";
 import { formatMaintenanceSummary, shouldLogMaintenance } from "../maintenance/logging.js";
 import { dispatchPendingTasks, parseDispatcherKinds } from "../maintenance/dispatcher.js";
+import { nextWaitingAt } from "../maintenance/task-queue.js";
 import {
   dispatchBatchNeedsContinuation,
   dispatcherDormantMessage,
+  dispatchRounds,
   maintenanceCreatedDispatchableTasks,
   scheduleDispatcherStartupWake,
 } from "../maintenance/dispatch-scheduling.js";
@@ -35,7 +37,6 @@ const dispatcherConfig = {
   intervalSeconds: parseInt(process.env.RECALL_DISPATCHER_INTERVAL_SECONDS ?? "86400", 10),
   maxTasksPerRun: parseInt(process.env.RECALL_DISPATCHER_MAX_TASKS_PER_RUN ?? "5", 10),
 };
-let dispatcherRunning = false;
 
 const cleanupConfig = {
   enabled: process.env.RECALL_CLEANUP_ENABLED !== "false",
@@ -99,24 +100,22 @@ function scheduleMaintenanceLoop() {
 
 let dispatcherDormantLogged = false;
 
-async function runDispatcherOnce(): Promise<void> {
-  if (dispatcherRunning) return;
-  const hasKey = resolveLlmProvider() != null;
-  if (!hasKey) {
+/** When the next task that has to wait can be taken. */
+async function dispatchRound(): Promise<string | null> {
+  const provider = resolveLlmProvider();
+  if (provider == null) {
     if (!dispatcherDormantLogged) {
       console.log(dispatcherDormantMessage(ownConfigIssue()));
       dispatcherDormantLogged = true;
     }
-    return;
+    return null;
   }
   dispatcherDormantLogged = false;
 
-  dispatcherRunning = true;
+  const kinds = parseDispatcherKinds(process.env.RECALL_DISPATCHER_KINDS);
+  const started = new Date();
   try {
-    const report = await dispatchPendingTasks(db, {
-      kinds: parseDispatcherKinds(process.env.RECALL_DISPATCHER_KINDS),
-      maxTasks: dispatcherConfig.maxTasksPerRun,
-    });
+    const report = await dispatchPendingTasks(db, { kinds, maxTasks: dispatcherConfig.maxTasksPerRun });
     if (report.attempted > 0 || report.applied > 0) {
       console.log(
         `[recall] dispatcher ${report.provider}: attempted=${report.attempted} applied=${report.applied} rejected=${report.rejected} released=${report.released}`,
@@ -134,32 +133,22 @@ async function runDispatcherOnce(): Promise<void> {
   } catch (error) {
     const message = error instanceof Error ? error.stack ?? error.message : String(error);
     console.error(`[recall] dispatcher failed: ${message}`);
-  } finally {
-    dispatcherRunning = false;
   }
+  return nextWaitingAt(db, started, { kinds, excludeOwnQueued: provider !== "own" });
 }
 
-// Wake-up: triggered by the hook after enqueuing a task. Debounced so a
-// burst of hook calls (e.g. parallel sessions) collapses to one dispatch
-// run a few seconds later — that lets the dispatcher batch tasks and not
-// hammer the LLM provider per prompt.
-let dispatchWakeTimer: NodeJS.Timeout | null = null;
-export const DISPATCH_WAKE_DEBOUNCE_MS = 3_000;
+const dispatcherRounds = dispatchRounds(dispatchRound);
+
+/** Wake-up: triggered by the hook after enqueuing a task. */
 export function wakeDispatcherDebounced(): void {
-  if (!dispatcherConfig.enabled) return;
-  if (dispatchWakeTimer) return;
-  dispatchWakeTimer = setTimeout(() => {
-    dispatchWakeTimer = null;
-    void runDispatcherOnce();
-  }, DISPATCH_WAKE_DEBOUNCE_MS);
-  dispatchWakeTimer.unref?.();
+  if (dispatcherConfig.enabled) dispatcherRounds.wake();
 }
 
 function scheduleDispatcherLoop() {
   if (!dispatcherConfig.enabled) return;
-  scheduleDispatcherStartupWake(() => void runDispatcherOnce());
+  scheduleDispatcherStartupWake(() => void dispatcherRounds.run());
   const timer = setInterval(() => {
-    void runDispatcherOnce();
+    void dispatcherRounds.run();
   }, Math.max(60, dispatcherConfig.intervalSeconds) * 1000);
   timer.unref?.();
 }
@@ -336,6 +325,19 @@ function scheduleReliabilityVerdictLoop() {
   timer.unref?.();
 }
 
+// The start of the service makes the backup of the day, and it can run for weeks. Made in a process of its own, because
+// hooks would wait for a large store. A day that has its backup gets no second one.
+const BACKUP_INTERVAL_MS = 6 * 3_600_000;
+
+function scheduleDailyBackupLoop() {
+  const timer = setInterval(() => {
+    execFile(process.execPath, [cliPath, "db", "backup"], { env: process.env, timeout: 600_000 }, (error) => {
+      if (error) console.error(`[recall] daily backup failed: ${error.message}`);
+    });
+  }, BACKUP_INTERVAL_MS);
+  timer.unref?.();
+}
+
 function runReliabilityProbeSubprocess(realEmbeddings: boolean): Promise<ReliabilityProbeResult> {
   const args = [cliPath, "reliability", "--probe"];
   if (realEmbeddings) args.push("--real-embeddings");
@@ -374,6 +376,7 @@ export function startBackgroundLoops(recallDb: RecallDb, recallCliPath: string):
   scheduleQualitySnapshotLoop();
   scheduleReliabilityProbeLoop();
   scheduleReliabilityVerdictLoop();
+  scheduleDailyBackupLoop();
 }
 
 export function reliabilityState(): { probe: ReliabilityProbeResult | null; verdict: ReliabilityVerdict | null; notify: boolean } {

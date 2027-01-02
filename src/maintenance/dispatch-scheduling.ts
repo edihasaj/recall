@@ -14,6 +14,42 @@ interface DispatchBatch {
 }
 
 export const DISPATCHER_STARTUP_DELAY_MS = 3_000;
+export const DISPATCH_WAKE_DEBOUNCE_MS = 3_000;
+
+/**
+ * One round of the dispatcher at a time. A wake starts it a few seconds later, so that a burst of hooks makes one round.
+ * What comes in while it runs gets a round of its own right after it, and what has to wait is taken up when its time has
+ * come: a round says when that is. Without this a message could wait until he types the next one.
+ */
+export function dispatchRounds(round: () => Promise<string | null>): { run: () => Promise<void>; wake: () => void } {
+  let soon: NodeJS.Timeout | null = null;
+  let later: NodeJS.Timeout | undefined;
+  let isRunning = false;
+  let isAsked = false;
+  const wake = (): void => {
+    if (soon) return;
+    soon = setTimeout(() => {
+      soon = null;
+      void run();
+    }, DISPATCH_WAKE_DEBOUNCE_MS);
+    soon.unref?.();
+  };
+  const run = async (): Promise<void> => {
+    if (isRunning) {
+      isAsked = true;
+      return;
+    }
+    isRunning = true;
+    isAsked = false;
+    const next = await round().catch(() => null);
+    isRunning = false;
+    if (isAsked) wake();
+    clearTimeout(later);
+    later = next === null ? undefined : setTimeout(wake, Date.parse(next) - Date.now());
+    later?.unref?.();
+  };
+  return { run, wake };
+}
 
 /** Why the dispatcher has no provider: broken own settings are named, not hidden as "none". */
 export function dispatcherDormantMessage(ownIssue: string | null): string {

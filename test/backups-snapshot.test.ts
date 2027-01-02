@@ -9,6 +9,7 @@ import {
   utimesSync,
   writeFileSync,
 } from "node:fs";
+import { execFileSync } from "node:child_process";
 import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import Database from "better-sqlite3";
@@ -54,6 +55,24 @@ describe("daily database snapshot", () => {
 
     expect(second.created).toBeNull();
     expect(readFileSync(first.created!, "utf8")).toBe("original-db-bytes");
+  });
+
+  it("leaves the process that has the store open its locks, so that nobody removes the log into which it writes", () => {
+    const dbPath = join(mkdtempSync(join(tmpdir(), "recall-backup-locks-")), "recall.db");
+    const inAnotherProgram = (use: string): string =>
+      execFileSync(process.execPath, ["-e", `const db = new (require("better-sqlite3"))(${JSON.stringify(dbPath)}); ${use}; db.close();`], { encoding: "utf8" });
+    const live = new Database(dbPath);
+    try {
+      live.pragma("journal_mode = WAL");
+      live.exec("create table proof(value text)");
+      ensureDailyBackup({ dbPath });
+      inAnotherProgram("db.prepare('select value from proof').all()");
+      expect(existsSync(`${dbPath}-wal`)).toBe(true);
+      live.exec("insert into proof values ('written later')");
+      expect(inAnotherProgram("process.stdout.write(db.prepare('select value from proof').pluck().get())")).toBe("written later");
+    } finally {
+      live.close();
+    }
   });
 
   it("includes committed WAL rows in a consistent SQLite snapshot", () => {

@@ -5,7 +5,6 @@ import {
   existsSync,
   lstatSync,
   mkdirSync,
-  readFileSync,
   readdirSync,
   renameSync,
   rmSync,
@@ -326,10 +325,20 @@ function atomicSnapshotFile(source: string, target: string): void {
   }
 }
 
+/**
+ * SQLite answers this, and nobody reads the file himself. When a process closes the file of a store that it has open, the
+ * system drops all its locks on it. The next program that closes the store then takes itself for the last one and removes
+ * the log into which the first one goes on writing: nobody sees what it writes, and after its end it is lost.
+ */
 function isSqliteDatabase(path: string): boolean {
+  const sqlite = new Database(path, { readonly: true, fileMustExist: true });
   try {
-    return readFileSync(path).subarray(0, 16).toString("utf8") === "SQLite format 3\u0000";
-  } catch {
-    return false;
+    sqlite.pragma("schema_version");
+    return true;
+  } catch (error) {
+    if ((error as { code?: unknown }).code === "SQLITE_NOTADB") return false;
+    throw error;
+  } finally {
+    sqlite.close();
   }
 }

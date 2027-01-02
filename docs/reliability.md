@@ -234,8 +234,9 @@ reverse it. An explicit restore restarts the clock. Set
 
 ## Backup guarantees
 
-Daily backups use SQLite `VACUUM INTO`, which includes committed WAL data in a
-consistent snapshot. Recall runs `quick_check` before placing the snapshot into
+The daemon makes a backup when it starts and, while it goes on, one for each
+later day. Daily backups use SQLite `VACUUM INTO`, which includes committed WAL
+data in a consistent snapshot. Recall runs `quick_check` before placing the snapshot into
 rotation. A failed snapshot is deleted and the existing backups remain intact.
 Recall keeps two daily snapshots and the newest versioned install snapshot.
 The daily reliability probe rechecks the newest retained backup.
