@@ -38,9 +38,14 @@ describe("an agent above another one", () => {
 });
 
 describe("`claude -p` whose shell has ended", () => {
-  it("still tells by having no terminal", () => {
-    expect(isProgram(ASKED_ONCE)).toBe(true);
-    expect(isProgram("claude --model m --print Write the notes.")).toBe(true);
+  it.each([
+    ASKED_ONCE,
+    "claude --model m --print Write the notes.",
+    "node /usr/lib/node_modules/@anthropic-ai/claude-code/cli.js -p Write the notes.",
+    "/Users/u/Library/Application Support/Claude/claude-code/2.1.299/4fa9/claude.app/Contents/MacOS/claude --model m -p Write the notes.",
+    "claude --allowedTools Bash Read Edit -p Write the notes.",
+  ])("still tells by having no terminal: %s", (line) => {
+    expect(isProgram(line)).toBe(true);
   });
 
   it.each([
@@ -48,6 +53,7 @@ describe("`claude -p` whose shell has ended", () => {
     ["for a program that sends one message after the other", "claude -p --input-format stream-json --verbose"],
     ["only in the words of the message", "claude what does mkdir -p do"],
     ["only in the words of a setting", "claude --append-system-prompt Never use mkdir -p here."],
+    ["only in the words of the message, for a script of Node", "node /usr/lib/node_modules/@anthropic-ai/claude-code/cli.js what does mkdir -p do"],
   ])("but not %s", (_, line) => {
     expect(isProgram(line)).toBe(false);
   });

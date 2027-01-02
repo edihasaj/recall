@@ -105,12 +105,23 @@ describe("the whole list", () => {
     expect(joined(db, null)).toContain("A line with a project in brackets holds for that project");
   });
 
-  it("toldLines keeps cross-project lines with everywhere false", () => {
+  it("other programs that ask for a project get nothing that was said for another one", () => {
     const db = freshDb();
     add(db, "own rule", "owner/widget", 0);
-    add(db, "mention widget here", "acme/shop", 1);
-    const lines = toldLines(db, { repo: "owner/widget", mode: "all" });
-    expect(lines.find((l) => l.text === "mention widget here")).toMatchObject({ everywhere: false });
+    add(db, "rule for all", undefined, 1);
+    add(db, "mention widget here", "acme/shop", 2);
+    expect(toldLines(db, { repo: "owner/widget", mode: "all" }).map(({ text }) => text)).toEqual(["own rule", "rule for all"]);
+  });
+
+  it.each([["for it", "owner/widget"], ["for all", undefined]])("the same words for another project change nothing about those that hold here %s", (_, place) => {
+    const db = freshDb();
+    add(db, "Widget deploys go out on Monday.", place, 0);
+    add(db, "Widget deploys go out on Monday.", "acme/shop", 1, true);
+    const list = joined(db, "owner/widget");
+    expect(list).toMatch(/Said once so far[^]*2026-01-01 \S+ Widget deploys go out on Monday\./);
+    expect(list).not.toContain("acme/shop");
+    add(db, "Widget deploys go out on Friday now, no longer on Monday.", "owner/widget", 2);
+    expect(joined(db, "owner/widget")).not.toContain("Widget deploys go out on Monday.");
   });
 
   it("compact keeps in a project what was said for it, before what was said for another one", () => {

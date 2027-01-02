@@ -118,10 +118,10 @@ export function buildSessionList(
   return { repo: req.repo, ...pack(req.repo, of("confirmed"), of("waiting")) };
 }
 
-/** The same lines, oldest first, and also the ones that have no room on the list of a session. */
+/** The lines of this project and those for all, oldest first, also the ones that have no room on the list of a session. */
 export function toldLines(db: RecallDb, req: { repo: string; mode: SessionListMode }): ToldLine[] {
   if (req.mode === "off") return [];
-  return memoriesHere(db, req).map(({ id, text, said_at, group, is_everywhere, instead }) => ({
+  return memoriesHere(db, req).filter(({ project }) => project === null).map(({ id, text, said_at, group, is_everywhere, instead }) => ({
     memory_id: id,
     text,
     said_at: new Date(said_at).toISOString(),
@@ -201,12 +201,13 @@ export function endedOnList(db: RecallDb, repo: string | null, lines: readonly M
 function memoriesHere(db: RecallDb, req: ListRequest): ListedMemory[] {
   const here = namesHere(db, req.repo);
   const found = memoriesOnList(db, req).map((memory) => toListedMemory(memory, sessionListGroup(memory)!, otherProject(memory, here)));
-  // The same words for the same place stand there once: as confirmed when one of them is, with the last time of all. What
-  // holds here comes first, because the same words for another project say nothing more.
+  // The same words for the same place stand there once: as confirmed when one of them is, with the last time of all. Where
+  // they hold here already, the same words for another project say nothing more, and change nothing.
   const byWords = new Map<string, ListedMemory>();
   for (const entry of [...found].sort((a, b) => Number(a.project !== null) - Number(b.project !== null))) {
     const keyFor = (project: string | null): string => JSON.stringify([canonicalInjectionText(entry.said_last), entry.said_last.path_scope, project]);
-    const key = byWords.has(keyFor(null)) ? keyFor(null) : keyFor(entry.project);
+    if (entry.project !== null && byWords.has(keyFor(null))) continue;
+    const key = keyFor(entry.project);
     const known = byWords.get(key);
     const shown = known && (known.group === "confirmed" || entry.group === "waiting") ? known : entry;
     const { said_at, said_last } = known && known.said_at > entry.said_at ? known : entry;

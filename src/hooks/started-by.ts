@@ -25,15 +25,30 @@ function isAgent(args: readonly string[]): boolean {
     || DESKTOP_AGENT.test(args.slice(0, 8).join(" "));
 }
 
+/** Behind these may stand several words. */
+const WITH_SEVERAL = /^--(?:allowed-?tools|disallowed-?tools|tools|add-dir|mcp-config|betas|plugin-dir)$/i;
+
+/** Where the options of Claude begin: behind the program, behind the script that Node runs, or behind a path with a space in it. */
+function optionsOf(args: readonly string[]): readonly string[] {
+  if (NODE.test(args[0] ?? "")) return args.slice(2);
+  const end = DESKTOP_AGENT.test(args.slice(0, 8).join(" ")) ? args.findIndex((arg) => arg.endsWith("/claude")) : 0;
+  return args.slice(end + 1);
+}
+
 /**
  * `claude -p` answers once and leaves. An app that keeps a conversation going with it sends the messages as a stream.
  * Behind two words in a row stands free text, and "what does mkdir -p do" has no option in it.
  */
 function isAskedOnce(args: readonly string[]): boolean {
   if (args.includes("--input-format")) return false;
-  const isOption = (at: number): boolean => args[at]!.startsWith("-");
-  const freeText = args.findIndex((_, at) => at > 0 && !isOption(at) && !isOption(at - 1));
-  return args.slice(0, freeText < 0 ? undefined : freeText).some((arg) => arg === "-p" || arg === "--print");
+  let option = "";
+  let words = 1;
+  for (const arg of optionsOf(args)) {
+    if (arg === "-p" || arg === "--print") return true;
+    if (arg.startsWith("-")) [option, words] = [arg, 0];
+    else if (++words > 1 && !WITH_SEVERAL.test(option)) return false;
+  }
+  return false;
 }
 
 /**
