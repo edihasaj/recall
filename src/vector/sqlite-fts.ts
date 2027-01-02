@@ -36,17 +36,20 @@ function emitToken(token: string, prefixDisabled: boolean): string {
     : `"${token}"`;
 }
 
-function expandTokenWithSynonyms(
+function expandQueryToken(
   token: string,
   prefixDisabled: boolean,
   synonymsDisabled: boolean,
 ): string {
-  const base = emitToken(token, prefixDisabled);
-  if (synonymsDisabled) return base;
-  const syns = getSynonyms(token);
-  if (syns.length === 0) return base;
-  const alts = syns.map((s) => emitToken(s, prefixDisabled));
-  return `(${[base, ...alts].join(" OR ")})`;
+  const terms = [emitToken(token, prefixDisabled)];
+  // Porter indexes "status" as "statu" and "statuses" as "status".
+  // Query both forms so existing index rows match in either direction.
+  const statusWord = /^status(es)?[.:]*$/i.exec(token);
+  if (statusWord) terms.push(emitToken(statusWord[1] ? "status" : "statuses", true));
+  if (!synonymsDisabled) {
+    terms.push(...getSynonyms(token).map((synonym) => emitToken(synonym, prefixDisabled)));
+  }
+  return terms.length === 1 ? terms[0] : `(${terms.join(" OR ")})`;
 }
 
 function buildFtsQuery(query: string, mode?: "and" | "or") {
@@ -60,16 +63,14 @@ function buildFtsQuery(query: string, mode?: "and" | "or") {
   // coding-rule queries we ship for. Set RECALL_FTS_MODE=or for natural-
   // language haystacks (e.g. LongMemEval) where AND is too strict.
   // FTS5 needs an explicit `AND` keyword when joining a parenthesized
-  // synonym group with the next token (implicit-AND via whitespace is only
+  // group with the next token (implicit-AND via whitespace is only
   // valid between bare phrases) — use the keyword form universally so both
   // shapes work.
   const join = (mode ?? (process.env.RECALL_FTS_MODE === "or" ? "or" : "and")) === "or" ? " OR " : " AND ";
   const prefixDisabled = process.env.RECALL_FTS_PREFIX === "false";
   const synonymsDisabled = process.env.RECALL_SYNONYMS === "false";
   return tokens
-    .map((token) =>
-      expandTokenWithSynonyms(token, prefixDisabled, synonymsDisabled),
-    )
+    .map((token) => expandQueryToken(token, prefixDisabled, synonymsDisabled))
     .join(join);
 }
 
