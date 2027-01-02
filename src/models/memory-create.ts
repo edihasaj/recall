@@ -2,7 +2,7 @@ import { eq } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import type { RecallDb } from "../db/client.js";
 import { memories } from "../db/schema.js";
-import { memoryDedupeKey, normalizeDedupeText } from "./dedupe.js";
+import { memoryDedupeKey } from "./dedupe.js";
 import { normalizeNote } from "./retrieval-text.js";
 import { queueMemoryEmbeddingSync } from "../embeddings/embeddings.js";
 import {
@@ -58,12 +58,13 @@ export function storedPlace(input: Pick<CreateMemoryInput, "scope" | "repo" | "p
 
 /**
  * The line that says these words, when there is one. A line that Recall Cloud has rejected or reworded comes back with
- * the key of its old words. It does not say them any more, so it gives the key away. Before, whatever the user said
- * again in these words was lost in it: 705 rejected lines of one store still held their key.
+ * the key of its old words, and one that now holds for a single folder keeps the key of the whole project. None of them
+ * says it any more, so it gives the key away. Before, whatever the user said again in these words was lost in it: 705
+ * rejected lines of one store still held their key.
  */
-export function lineThatSays(db: RecallDb, key: string, text: string): typeof memories.$inferSelect | null {
+export function lineThatSays(db: RecallDb, key: string): typeof memories.$inferSelect | null {
   const holder = db.select().from(memories).where(eq(memories.dedupe_key, key)).get();
-  if (!holder || (holder.status !== "rejected" && normalizeDedupeText(holder.text) === normalizeDedupeText(text))) return holder ?? null;
+  if (!holder || (holder.status !== "rejected" && memoryDedupeKey(holder) === key)) return holder ?? null;
   db.update(memories).set({ dedupe_key: null }).where(eq(memories.id, holder.id)).run();
   return null;
 }
@@ -87,8 +88,8 @@ export function createMemory(db: RecallDb, input: CreateMemoryInput): string {
   const note = normalizeNote(input.note);
   if (dedupeKey) {
     // A scan finds the same facts each time. For it, a line that was rejected or reworded still stands for them.
-    const existing = input.source === "user_correction"
-      ? lineThatSays(db, dedupeKey, input.text)
+    const existing = input.source === "user_correction" || input.source === "user_reported_review"
+      ? lineThatSays(db, dedupeKey)
       : db.select().from(memories).where(eq(memories.dedupe_key, dedupeKey)).get();
     if (existing && existing.status !== "rejected") {
       // A repeat capture can carry the note the first one lacked.

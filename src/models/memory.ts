@@ -142,7 +142,7 @@ export function demoteGlobalMemory(
       .set({
         scope: "repo",
         repo: targetRepo,
-        dedupe_key: lineThatSays(db, newDedupe, mem.text) ? null : newDedupe,
+        dedupe_key: lineThatSays(db, newDedupe) ? null : newDedupe,
         updated_at: now,
       })
       .where(eq(memories.id, id))
@@ -219,7 +219,7 @@ export function reactivateMemory(
 
   const now = new Date().toISOString();
   const dedupeKey = memoryDedupeKey(mem);
-  if (lineThatSays(db, dedupeKey, mem.text)) return false;
+  if (lineThatSays(db, dedupeKey)) return false;
 
   db.update(memories)
     .set({

@@ -61,11 +61,16 @@ describe("createMemory dedupe_key conflict safety", () => {
   });
 
   // Recall Cloud rejects and rewords lines, and they come back with the key of their old words.
-  it.each([["rejected", { status: "rejected" as const }], ["reworded", { text: "The repository has one package manager." }]])(
-    "keeps what the user says again after the line with these words was %s elsewhere", (_, change) => {
+  it.each([
+    ["rejected elsewhere", { status: "rejected" as const }, "user_correction" as const],
+    ["rejected elsewhere, also when it is about a review", { status: "rejected" as const }, "user_reported_review" as const],
+    ["reworded elsewhere", { text: "The repository has one package manager." }, "user_correction" as const],
+    ["narrowed to one folder", { scope: "path" as const, path_scope: "packages/web" }, "user_correction" as const],
+  ])(
+    "keeps what the user says again after the line with these words was %s", (_, change, source) => {
       const db = freshDb();
       const said = (session: string) => [{ type: "session_correction" as const, session, timestamp: "2027-01-01T10:00:00.000Z", context: "use pnpm", typed: true }];
-      const input = { ...base, type: "rule" as const, source: "user_correction" as const, confidence: 0.35 };
+      const input = { ...base, type: "rule" as const, source, confidence: 0.35 };
       const first = createMemory(db, { ...input, evidence: said("s1") });
       db.update(memories).set(change).where(eq(memories.id, first)).run();
       const second = createMemory(db, { ...input, evidence: said("s2") });
