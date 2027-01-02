@@ -63,33 +63,49 @@ export function isTypedIn(message: string, quote: string): boolean {
  */
 function standsInARow(typed: readonly string[], letters: string): boolean {
   if (WITHOUT_SPACES.test(letters)) return letters.length > 1 && typed.join("").includes(letters);
-  return letters.length > 4 && typed.some((_, from) => {
-    let row = "";
-    for (let at = from; at < typed.length && row.length < letters.length; at++) row += typed[at];
-    return row === letters;
-  });
+  return letters.length > 4 && typed.some((_, from) => isRow(typed, from, letters));
+}
+
+function isRow(typed: readonly string[], from: number, letters: string): boolean {
+  let row = "";
+  for (let at = from; at < typed.length && row.length < letters.length; at++) row += typed[at];
+  return row === letters;
 }
 
 /**
  * The same for words that an agent puts into the user's mouth. "Never use the shop" is no quote of "please use the shop",
- * though three of its four words stand there. Each word has to be his, at most with a mistake of typing put right.
+ * though three of its four words stand there. Each word has to be his, in his order, at most with a mistake of typing put
+ * right. He may have written something between two of them.
  */
 export function isQuoteOf(message: string, quote: string): boolean {
   const [typed, words] = [plainWords(message), plainWords(quote)];
-  if (words.length === 0) return false;
-  if (standsInARow(typed, words.join(""))) return true;
-  const isSame = (word: string, his: string): boolean => word === his || isMistyped(his, word);
-  if (inOrder(words, typed, isSame) < words.length * MOST_OF_A_QUOTE) return false;
-  const inTwo = typed.slice(1).map((word, at) => typed[at]! + word);
-  return words.every((word, at) => typed.some((his) => isSame(word, his) || his === word + words[at + 1] || his === words[at - 1] + word) || inTwo.includes(word));
+  const letters = words.join("");
+  if (WITHOUT_SPACES.test(letters)) return standsInARow(typed, letters);
+  // "Use the shop" is no quote of "never use the shop" either. But "no, use the shop" holds it.
+  return words.length > 0 && typed.some((_, from) =>
+    (!TURNS_ROUND.test(typed[from - 1] ?? "") || /^(?:no|jo)$/.test(typed[from - 1]!)) && (isRow(typed, from, letters) || standsFrom(typed, from, words)));
 }
 
-/** One letter makes "done" of "dont", "ever" of "never" and "agent" of "arent". */
-const TURNS_ROUND = /^(?:no|not|none|n?ever|(?:ai|are|ca|did|do|does|had|has|have|is|must|was|were|wo)nt|nicht|nie|kein\p{L}{0,2}|ohne|mos|nuk|jo|kurre|asnje)$/u;
+/** Whether all of these words stand there from this place on. Nothing that turns it round may be left out between them. */
+function standsFrom(typed: readonly string[], from: number, words: readonly string[]): boolean {
+  let next = 0;
+  for (let at = from; at < typed.length && next < words.length; at++) {
+    const [his, word] = [typed[at]!, words[next]!];
+    // "Frontend" is also "front end".
+    if (his === word + words[next + 1]) next += 2;
+    else if (word === his + typed[at + 1]) [next, at] = [next + 1, at + 1];
+    else if (word === his || isMistyped(his, word)) next += 1;
+    else if (next === 0 || TURNS_ROUND.test(his)) return false;
+  }
+  return next === words.length;
+}
+
+/** One letter makes "done" of "dont", "ever" of "never", "agent" of "arent" and "skip" of "ship". */
+const TURNS_ROUND = /^(?:no|not|none|nor|nobody|nothing|n?ever|cannot|without|stop|skip|(?:ai|are|ca|could|did|do|does|had|has|have|is|must|should|was|were|wo|would)nt|nicht|nie|kein\p{L}{0,2}|ohne|mos|nuk|jo|kurre|asnje)$/u;
 
 /**
- * "teh" and "recieve", or a letter that is missing, too many or another one. In a long word two: "everth8ng". A number
- * is only itself, and hardly anybody mistypes the first letter.
+ * "teh" and "recieve", or a letter that is missing, too many or another one. In a longer word two: "everth8ng",
+ * "tommorow". A number is only itself, and hardly anybody mistypes the first letter.
  */
 function isMistyped(his: string, word: string): boolean {
   const numberIn = (text: string): string => text.replace(/\P{N}+/gu, "");
@@ -97,7 +113,7 @@ function isMistyped(his: string, word: string): boolean {
   if (letters < 3 || Math.abs(his.length - word.length) > 2 || (numberIn(word) && numberIn(word) !== numberIn(his))) return false;
   const mistakes = mistakesIn(his, word);
   if (mistakes === 1 && his.length === word.length && [...his].sort().join("") === [...word].sort().join("")) return true;
-  return letters > 3 && his[0] === word[0] && mistakes <= (letters > 8 ? 2 : 1) && ![his, word].some((one) => TURNS_ROUND.test(one));
+  return his[0] === word[0] && mistakes <= (letters > 6 ? 2 : 1) && ![his, word].some((one) => TURNS_ROUND.test(one));
 }
 
 /** How many letters to put in, take out, change or swap with the next one to make the one word of the other. */
@@ -115,11 +131,11 @@ function mistakesIn(his: string, word: string): number {
 }
 
 /** How many of these words stand in the other text in the same order, whatever stands between them. */
-function inOrder(words: readonly string[], others: readonly string[], isSame = (word: string, other: string): boolean => word === other): number {
+function inOrder(words: readonly string[], others: readonly string[]): number {
   let longest = new Array<number>(others.length + 1).fill(0);
   for (const word of words) {
     const next = [0];
-    for (const [at, other] of others.entries()) next.push(isSame(word, other) ? longest[at]! + 1 : Math.max(longest[at + 1]!, next[at]!));
+    for (const [at, other] of others.entries()) next.push(word === other ? longest[at]! + 1 : Math.max(longest[at + 1]!, next[at]!));
     longest = next;
   }
   return longest.at(-1)!;

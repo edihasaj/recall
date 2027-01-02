@@ -43,7 +43,7 @@ const SYSTEM = [
   "A user who works with agents has a notebook. Only what he himself has said goes into it. An agent that talked with him has written the notes below and claims that he said this. Below the notes stand the messages that he typed in the hours before, the last one at the end. What the agent wrote in between is not shown.",
   "Find for each note the message in which he says it, decides it or asks for it. Copy from that message, word for word, the words that say it. He types fast, with mistakes, in any language, and often as an order or beside a question: 'why does it ask me, just do it' says that he does not want to be asked.",
   "Then decide whether it holds for good. It does when he says how something is, how it has to be, what he wants, has, does, pays or does not want in general, or when he settles how a thing works from now on. It does not when he only orders a step of the work in hand ('push it', 'remove that file'), asks, wonders, or reports how something is at this moment.",
-  "Then write the line: one plain English sentence to the agent, in the wording of the note as far as his message backs it. His words may be unclear alone ('not those, they have more settings'). Take from the note what they are about: the product, the thing, the place, the person. But leave out every number, reason, condition, exception, step or consequence that stands only in the note: of 'Merge my pull requests without asking once the tests are green and a review is done; then clean up.' after 'merge it, dont ask me every time' stays 'Merge pull requests without asking the user.' A line that says less than the note is right, a line that says more than he did is wrong. It also has to be clear to somebody who has read nothing else.",
+  "Then write the line: one plain English sentence to the agent, in the wording of the note as far as his message backs it. His words may be unclear alone ('not those, they have more settings'). Take from the note what they are about: the product, the thing, the place, the person. But leave out every number, reason, condition, exception, step or consequence that stands only in the note: of 'Merge my pull requests without asking once the tests are green and a review is done; then clean up.' after 'merge it, dont ask me every time' stays 'Merge pull requests without asking the user.' A line that says less than the note is right, a line that says more than he did is wrong. So what he himself leaves out, limits or allows beside it stands in the line, also when the note has forgotten it: 'the shops open on sundays now, not the one at the station' makes 'The shops open on Sundays, except the one at the station.' The line also has to be clear to somebody who has read nothing else.",
   "When no message says it, when the note is the agent's own idea or advice, or when you are not sure, return null as its message. That happens often: he may have said it somewhere else.",
   "Some lines stand in the notebook already, each with the number of the message from which it comes. When one of them says all that the line would say, return its number as 'known'.",
   "Respond with a single JSON object matching the required schema, no prose, no markdown fences.",
@@ -53,7 +53,7 @@ const SYSTEM = [
  * His messages before this report, the last one at the end: those of its session first when there is no room for all.
  * Also those from other projects, because he often speaks about one in the session of another: of 84 real lines 30 came
  * from there. One that waits to be read itself is left out, because it brings its own line. So is one that may hold a
- * password and in which nobody has looked for it yet.
+ * password and in which nobody has looked for it yet, and a way that he picked on a card: that is a sentence of the agent.
  */
 export function typedBefore(db: RecallDb, task: MaintenanceTask): TypedMessage[] {
   const since = new Date(Date.parse(task.created_at) - HOURS_BEFORE * 3_600_000).toISOString();
@@ -61,7 +61,7 @@ export function typedBefore(db: RecallDb, task: MaintenanceTask): TypedMessage[]
     `SELECT session_id AS session, created_at AS at, json_extract(result, '$.text') AS text, json_extract(request, '$.typed') = 1 AS typed
      FROM activity_events
      WHERE event_type = 'session_event' AND created_at BETWEEN ? AND ?
-       AND json_extract(request, '$.name') IN ('prompt_submitted', 'question_answered')
+       AND json_extract(request, '$.name') IN ('prompt_submitted', 'question_answered') AND json_extract(request, '$.picked') IS NOT 1
        AND COALESCE(json_extract(result, '$.capture_skipped'), '') NOT IN ('automated', 'agent_authored', 'not_user_text', 'card_answer')
      ORDER BY session_id = ? DESC, created_at DESC LIMIT 200`,
   ).all(since, task.created_at, String(task.payload.session_id ?? "")) as Array<{ session: string; at: string; text: string | null; typed: number }>;
@@ -69,8 +69,8 @@ export function typedBefore(db: RecallDb, task: MaintenanceTask): TypedMessage[]
     `SELECT json_extract(payload, '$.session_id') AS session, json_extract(payload, '$.raw_prompt') AS text,
        status IN ('pending', 'claimed') AS waits, json_extract(payload, '$.secrets_checked') = 1 AS checked
      FROM memory_maintenance_tasks
-     WHERE kind = 'extract_rules_from_prompt' AND json_extract(payload, '$.reported_by_agent') IS NOT 1`,
-  ).all() as Array<{ session: string | null; text: string | null; waits: number; checked: number | null }>;
+     WHERE kind = 'extract_rules_from_prompt' AND created_at >= ? AND json_extract(payload, '$.reported_by_agent') IS NOT 1`,
+  ).all(since) as Array<{ session: string | null; text: string | null; waits: number; checked: number | null }>;
   const mayLookAt = (session: string, text: string): boolean => {
     const own = read.filter((one) => one.session === session && one.text === text);
     return !own.some(({ waits }) => waits) && (!mayHoldSecret(text) || own.some(({ checked }) => checked));

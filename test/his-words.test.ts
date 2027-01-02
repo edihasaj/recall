@@ -4,7 +4,7 @@ import { buildSessionList } from "../src/compiler/session-list.js";
 import { clearKeychainReadCache } from "../src/credentials/keychain.js";
 import { closeDb, type RecallDb } from "../src/db/client.js";
 import { memoryMaintenanceTasks } from "../src/db/schema.js";
-import { handlePromptHook } from "../src/hooks/hook-handlers.js";
+import { handlePromptHook, handleToolHook } from "../src/hooks/hook-handlers.js";
 import { dispatchPendingTasks } from "../src/maintenance/dispatcher.js";
 import { claimTask, submitTask, listTasks } from "../src/maintenance/tasks.js";
 import { captureCorrectionFallback } from "../src/mcp/fallback.js";
@@ -194,6 +194,15 @@ describe("the messages that are looked at", () => {
     await captureCorrectionFallback(db, { text: MESSAGE, repo: "shop", session_id: "s1" }, "mcp:claude-code");
     await read();
     expect(shown()).toEqual([MESSAGE]);
+  });
+
+  it.each([["what he wrote on a card himself", false, [MESSAGE]], ["not a way that he picked there: an agent wrote that", true, []]])("are also %s", async (_, picked, expected) => {
+    await types("ok please");
+    finds();
+    await handleToolHook({ name: "AskUserQuestion", exit_code: 0, session_id: "s1", repo, agent: "claude-code", typed: true, answers: [{ asked: "How do we make workplaces?", text: MESSAGE, picked }] }, { db });
+    await read();
+    await reports();
+    expect(shown()).toEqual(expected);
   });
 
   it("do not count any more when a second try finds none", async () => {
