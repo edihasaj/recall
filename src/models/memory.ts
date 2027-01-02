@@ -3,11 +3,9 @@ import {
   asReports,
   EXPLICIT_CONFIRM_CONTEXT,
   hasNonDurableProvenance,
-  hasUsersYes,
   isUmpSourceRecord,
   isUserWritten,
 } from "../capture/provenance.js";
-import { isHighRiskRule } from "../capture/correction-detect.js";
 import type { RecallDb } from "../db/client.js";
 import { memories } from "../db/schema.js";
 import { memoryDedupeKey } from "./dedupe.js";
@@ -21,7 +19,7 @@ import {
   type EvidenceEntry,
   type CaptureContext,
 } from "../types.js";
-import { lineThatSays, liveConfidence, statusFromConfidence } from "./memory-create.js";
+import { lineThatSays, liveConfidence, statusFromConfidence, waitsForTheUser } from "./memory-create.js";
 import { getMemory } from "./memory-query.js";
 export { statusFromConfidence, createMemory, setMemoryNote } from "./memory-create.js";
 export type { CreateMemoryInput } from "./memory-create.js";
@@ -84,10 +82,6 @@ export function promoteMemory(
   }
   return true;
 }
-
-/** What is risky, and what nobody knows the place of, only becomes active by the user's own yes, however often it was said. */
-const waitsForTheUser = (memory: MemoryItem): boolean =>
-  (memory.capture_context?.scope_unresolved === true || isHighRiskRule(memory.text)) && !hasUsersYes(memory);
 
 export function demoteMemory(
   db: RecallDb,

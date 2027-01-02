@@ -1,5 +1,7 @@
 import { eq } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
+import { isHighRiskRule } from "../capture/correction-detect.js";
+import { hasUsersYes, isUnplaced } from "../capture/provenance.js";
 import type { RecallDb } from "../db/client.js";
 import { memories } from "../db/schema.js";
 import { memoryDedupeKey } from "./dedupe.js";
@@ -7,6 +9,7 @@ import { normalizeNote } from "./retrieval-text.js";
 import { queueMemoryEmbeddingSync } from "../embeddings/embeddings.js";
 import {
   CONFIDENCE,
+  type MemoryItem,
   type MemoryStatus,
   type MemoryType,
   type MemoryScope,
@@ -14,6 +17,9 @@ import {
   type EvidenceEntry,
   type CaptureContext,
 } from "../types.js";
+
+/** What is risky, and what nobody knows the place of, only becomes active by the user's own yes, however often it was said. */
+export const waitsForTheUser = (memory: MemoryItem): boolean => isUnplaced(memory) || (isHighRiskRule(memory.text) && !hasUsersYes(memory));
 
 // --- Create ---
 

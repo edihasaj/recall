@@ -144,7 +144,8 @@ export function applyExtractRulesFromPrompt(
     const decision = decideCaptureScope(knownRepos, home, rule.text, rule.scope, rule.path_scope ?? null);
     const ruleRepo = decision.repo;
     const ruleProfile = ruleRepo === repo ? profile : getRepoQualityProfile(db, ruleRepo ?? undefined);
-    const unresolved = decision.scope_unresolved ?? (ruleRepo === null ? rule.scope_unresolved : undefined);
+    const reasons = [decision.scope_unresolved, rule.scope_unresolved];
+    const unresolved = ruleRepo === null && !reasons.includes(null) ? reasons.find(Boolean) : undefined;
     const ruleContext: CaptureContext = {
       ...captureContext,
       repo: ruleRepo,

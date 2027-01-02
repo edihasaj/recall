@@ -75,6 +75,14 @@ describe("memory quality phase 4 promotion-on-repetition", () => {
     expect(planPromoteRepeats(db)).toEqual([]);
     applyPromoteRepeat(db, "run", { kind: "promote_repeat_correction", memory_id: id, text, matched_pattern: "repetition" });
     for (const reason of ["repeat_correction", "review_feedback", "passive_gain"] as const) expect(promoteMemory(db, id, reason)).toBe(false);
+    // Agents that followed it say so. That is no yes of his. That he overruled it still counts.
+    for (const session of ["a1", "a2", "a3", "a4"]) recordFeedback(db, id, session, true, "followed");
+    expect(getMemory(db, id)).toMatchObject({ status: "candidate", confidence: 0.5 });
+    recordFeedback(db, id, "a5", true, "overridden");
+    expect(getMemory(db, id)).toMatchObject({ status: "candidate", confidence: 0.35 });
+    // From another computer it comes as sure as it was in force there.
+    db.$client.prepare("update memories set confidence = 0.8 where id = ?").run(id);
+    for (const outcome of ["followed", "ignored"] as const) recordFeedback(db, id, "a6", true, outcome);
     expect(getMemory(db, id)!.status).toBe("candidate");
     expect(confirmMemory(db, id)).toBe(true);
     expect(getMemory(db, id)!.status).toBe("active");

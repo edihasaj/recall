@@ -1,5 +1,6 @@
 import { hasFewWords } from "../capture/own-capture.js";
 import { isTypedIn } from "../capture/own-words.js";
+import { EXPLICIT_GLOBAL_REASON, inferScope } from "../capture/scope.js";
 import type { MaintenanceTask } from "../types.js";
 import type { Prompt } from "./dispatcher-prompts.js";
 import { sentence } from "./proofread.js";
@@ -42,7 +43,9 @@ export async function tasteBehind(
   ].join("\n");
   const looksLikeIt = lineOf(message, await ask({ system: SYSTEM, user, max_output_tokens: 400 }, "taste"));
   const line = looksLikeIt && lineOf(message, await ask({ system: SYSTEM, user, think: true }, "taste"));
-  return line ? [repo ? line : { ...line, scope_unresolved: "taste" }] : [];
+  if (!line) return [];
+  const isForAll = repo || inferScope(line.durability_evidence!).reason === EXPLICIT_GLOBAL_REASON;
+  return [{ ...line, scope_unresolved: isForAll ? null : "taste" }];
 }
 
 function lineOf(message: unknown, answer: unknown): ExtractedRule | null {

@@ -171,6 +171,9 @@ export function hasUsersYes(memory: MemoryItem): boolean {
   return ownWords(memory).some(({ context, session }) => context === EXPLICIT_CONFIRM_CONTEXT || session === APP_SESSION);
 }
 
+/** Said outside of any project, and it may be about one of them. With his yes it holds in all of them. */
+export const isUnplaced = (memory: MemoryItem): boolean => memory.capture_context?.scope_unresolved === true && !hasUsersYes(memory);
+
 const ownWords = (memory: MemoryItem) =>
   memory.evidence.flatMap((entry) => (entry.type === "session_correction" && isUserWritten(entry) ? [entry] : []));
 

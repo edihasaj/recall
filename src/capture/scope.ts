@@ -58,7 +58,7 @@ const SCOPE_MARKERS: Array<{
     reason: "explicit team/org scope marker",
   },
   {
-    pattern: /\b(for me always|always for me|agent-wide|regardless of project|across all my repos|in all my work|for all (?:my )?projects|everywhere|all repos)\b/i,
+    pattern: /\b(for me always|always for me|agent-wide|regardless of project|in all my work|everywhere|all repos|(?:in|for|across) (?:all|every|each)(?: of)?(?: (?:my|our|the|his))?(?: \w+)? (?:projects?|repos?|repositories|codebases?))\b/i,
     scope: "global",
     reason: "explicit global/cross-repo scope marker",
   },
@@ -288,9 +288,9 @@ export interface CaptureScopeDecision {
    * Set when the correction text itself carries a concrete repo-specific
    * signal but names no known repo: the memory is stored global with its
    * scope left unresolved, and automatic promotion must skip it until an
-   * explicit confirm.
+   * explicit confirm. Null when the text says itself that it holds everywhere.
    */
-  scope_unresolved?: string;
+  scope_unresolved?: string | null;
 }
 
 /**
@@ -318,7 +318,7 @@ export function decideCaptureScope(
 
   const textSignal = inferScope(correctionText);
   if (textSignal.reason === EXPLICIT_GLOBAL_REASON) {
-    return { repo: null, scope: "global", path_scope: null };
+    return { repo: null, scope: "global", path_scope: null, scope_unresolved: null };
   }
   const resolved = resolveRepoFromText(correctionText, knownRepos);
   if (resolved) {

@@ -57,15 +57,26 @@ describe("the second look", () => {
   it("is not needed when the model only misspelled a field, and the line is saved as it usually is", async () => {
     const line = { ...found("Drita owns the support queue.", "dustainable"), type: "descision", scope: "project", confidence: "high", durability_evidence: MESSAGE.repeat(20), affects: "a".repeat(700), rationale: [], repo: 3 };
     // Without a text, or with a place that nobody can read, one is no rule. The others stay.
-    const unreadable = [{ ...line, text: null }, { ...line, text: 7 }, { ...line, text: "The queue is open at night.", path_scope: ["src"] }];
+    const unreadable = [{ ...line, text: null }, { ...line, text: 7 }, { ...line, text: "The queue is open at night.", path_scope: { in: "src" } }];
     expect(await read({ rules: [...unreadable, line], dropped_reason: "b".repeat(600) }, { rules: [] })).toEqual(["Drita owns the support queue."]);
     expect(queryMemories(db, {})).toMatchObject([{ type: "rule", scope: "repo", path_scope: null, status: "candidate", note: "a".repeat(600) }]);
     expect([stub.secondLooks.length, listTasks(db, { status: "pending" }).length]).toEqual([0, 0]);
   });
 
-  it.each([{ durability: "ephemral" }, { durability: "disposable" }, { durability: null }, { scope: "seession" }, { scope: "current_task" }, { scope: "temporary" }])("saves nothing that was perhaps meant for now: %j", async (field) => {
+  it.each([{ durability: "ephemral" }, { durability: "disposable" }, { durability: null }, { scope: "seession" }, { scope: "this session only" }, { scope: "current_task" }, { scope: "temporary" }])("saves nothing that was perhaps meant for now: %j", async (field) => {
     expect(await read({ rules: [{ ...found("Drita owns the support queue."), ...field }] }, { rules: [] })).toEqual([]);
     expect(listTasks(db, { status: "pending" })).toHaveLength(0);
+  });
+
+  it("reads a misspelled field as the word that it means", () => {
+    const fields = (field: object) => readRules({ rules: [{ ...found("Drita owns the support queue."), ...field }] })?.rules[0];
+    for (const durability of ["durable", "Durable.", "durabel", "durrable", "dustainable"]) expect(fields({ durability })?.durability).toBe("durable");
+    for (const durability of ["dubious", "maybe", "not durable", ""]) expect(fields({ durability })?.durability).toBe("ambiguous");
+    for (const scope of ["global", "Global", "globl", "globally"]) expect(fields({ scope })?.scope).toBe("global");
+  });
+
+  it.each(["unknown", "knowledge", "nowhere", "template", "use_cases", "businesses"])("saves a line for this project when the model makes up the scope %s", async (scope) => {
+    expect(await read({ rules: [{ ...found("Drita owns the support queue."), scope }] }, { rules: [] })).toEqual(["Drita owns the support queue."]);
   });
 
   it("leaves a line for his yes when it is not clear whether it is risky", async () => {
@@ -75,6 +86,28 @@ describe("the second look", () => {
       await dispatchPendingTasks(db, { provider: "own" });
     }
     expect(queryMemories(db, {})).toMatchObject([{ status: "candidate", repetition_count: 2 }]);
+  });
+
+  it.each([[[], null], [false, null], ["", null], ["src/**", "src/**"], [["src/**"], "src/**"]])("reads the place %j as %j", (path_scope, place) => {
+    expect(readRules({ rules: [{ ...found("Drita owns the support queue."), path_scope }] })?.rules).toMatchObject([{ path_scope: place }]);
+  });
+
+  describe("when nobody can read what it found", () => {
+    const { text, ...rest } = found("Drita owns the support queue.");
+    const unreadable = { rules: [{ ...rest, rule: text }] };
+
+    it("takes what the second look finds", async () => {
+      expect(await read(unreadable, { rules: [found(text)] })).toEqual([text]);
+      expect(listTasks(db, { status: "pending" })).toHaveLength(0);
+    });
+
+    it("reads the message again later when the second look finds nothing", async () => {
+      expect(await read(unreadable, { rules: [] })).toEqual([]);
+      expect([stub.requests.length, stub.secondLooks.length, listTasks(db, { status: "pending" }).length]).toEqual([1, 1, 1]);
+      db.$client.prepare("update memory_maintenance_tasks set not_before = null").run();
+      expect(await read({ rules: [found(text)] }, { rules: [] })).toEqual([text]);
+      expect(listTasks(db, { status: "pending" })).toHaveLength(0);
+    });
   });
 
   it("takes the first ten of more lines than an answer may bring", () => {

@@ -6,7 +6,7 @@ import { memories, feedbackEvents } from "../db/schema.js";
 import {
   type FeedbackOutcome,
 } from "../types.js";
-import { liveConfidence, statusFromConfidence } from "./memory-create.js";
+import { liveConfidence, statusFromConfidence, waitsForTheUser } from "./memory-create.js";
 import { getMemory } from "./memory-query.js";
 
 
@@ -41,8 +41,10 @@ export function recordFeedback(
       : outcome === "ignored"
         ? -0.02
         : -0.25;
-  const nextConfidence = liveConfidence(mem.confidence + delta);
-  const nextStatus = statusFromConfidence(nextConfidence);
+  // That an agent has followed it is no yes of the user.
+  const isHeld = mem.status === "candidate" && waitsForTheUser(mem);
+  const nextConfidence = liveConfidence(mem.confidence + (isHeld ? Math.min(0, delta) : delta));
+  const nextStatus = isHeld ? "candidate" : statusFromConfidence(nextConfidence);
 
   // Update injection tracking
   if (injected) {

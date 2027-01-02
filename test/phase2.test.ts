@@ -235,6 +235,15 @@ describe("scope inference", () => {
     expect(result.reason).toContain("global");
   });
 
+  it.each(["in every project", "in all my projects", "for each repo", "across all my repos", "in all of our repositories", "for all projects", "in all Python projects"])(
+    "takes %s for all of them, also beside the name of a tool", (place) => {
+      expect(inferScope(`Use uv ${place}.`)).toMatchObject({ scope: "global", reason: "explicit global/cross-repo scope marker" });
+    });
+
+  it.each(["in the project", "for the whole project", "in all files of the project", "in this repo"])("does not take %s for all of them", (place) => {
+    expect(inferScope(`Use uv ${place}.`).scope).not.toBe("global");
+  });
+
   it("detects global scope from agent-wide phrasing", () => {
     const result = inferScope("for me always run a backup before commit");
     expect(result.scope).toBe("global");

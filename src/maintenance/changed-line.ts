@@ -3,6 +3,7 @@ import { repeatConflict } from "../capture/merge-guard.js";
 import { saysTheSame } from "../capture/outdated.js";
 import { askedIn } from "../capture/own-capture.js";
 import { messageBehind, ownWordsOf } from "../capture/own-words.js";
+import { isUnplaced } from "../capture/provenance.js";
 import { renderMemoryText, renderOwnWords } from "../compiler/context-render.js";
 import { endedOnList, memoriesOnList } from "../compiler/session-list.js";
 import { generateEmbedding, loadEmbeddingConfigFromEnv, loadStoredVectors } from "../embeddings/embeddings.js";
@@ -144,7 +145,7 @@ export function readAboutLines(task: MaintenanceTask, lines: readonly MemoryItem
       if (!older || read.has(older) || !words || !message.includes(flat(words)) || !isNewVersionOf(older, now, message)) return [];
       read.add(older);
       const { type, scope, path_scope, note, repo, capture_context } = older;
-      const scope_unresolved = capture_context?.scope_unresolved ? capture_context.scope_reason || "older line" : undefined;
+      const scope_unresolved = isUnplaced(older) ? capture_context!.scope_reason || "older line" : null;
       return [{ older, rule: { text: now, type, scope, path_scope, confidence: 0.8, durability: "durable" as const, durability_evidence: words.slice(0, 500), affects: note, scope_unresolved, ...(repo ? { repo } : {}) } }];
     }),
     faults: listed(faults).filter(lineOf).map((one) => String(one?.words ?? "")),

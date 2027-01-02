@@ -4,7 +4,7 @@ import { buildSessionList } from "../src/compiler/session-list.js";
 import { closeDb, type RecallDb } from "../src/db/client.js";
 import { dispatchPendingTasks } from "../src/maintenance/dispatcher.js";
 import { enqueueExtractRulesFromPrompt, listTasks } from "../src/maintenance/tasks.js";
-import { queryMemories } from "../src/models/memory.js";
+import { createMemory, queryMemories } from "../src/models/memory.js";
 import { clearOwnEnv, freshOwnStore, startOwnStub, useOwnEnv, type OwnStub } from "./helpers/own-server.js";
 
 // "way too long, two lines are enough" changes one answer. Whoever knows him writes the next one that way at once.
@@ -83,6 +83,21 @@ describe("what he says about the form of an answer, a text or a page", () => {
     await saves([], { repo: null });
     const list = (project: string | null): string => JSON.stringify(buildSessionList(db, { repo: project }).parts);
     expect([list(null), list(repo)].map((text) => text.includes(LINE))).toEqual([true, false]);
+  });
+
+  it("holds in a project that he names outside of it", async () => {
+    createMemory(db, { type: "rule", text: "The export runs at night.", scope: "repo", repo: "acme/widgets", source: "user_correction", confidence: 0.5 });
+    const named = "Explain a failure in the widgets repo in two lines.";
+    stub.taste = taste({ line: named });
+    await saves([], { repo: null });
+    const list = (project: string): string => JSON.stringify(buildSessionList(db, { repo: project }).parts);
+    expect([list("acme/widgets"), list(repo)].map((text) => text.includes(named))).toEqual([true, false]);
+  });
+
+  it("holds in all projects when he says everywhere", async () => {
+    stub.taste = taste({ words: "two lines everywhere" });
+    await saves([], { repo: null, raw_prompt: "way too long, two lines everywhere please" });
+    expect(JSON.stringify(buildSessionList(db, { repo }).parts)).toContain(LINE);
   });
 
   it("is not looked for when the first answer is not usable, because the message is read again", async () => {

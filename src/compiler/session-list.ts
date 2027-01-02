@@ -1,7 +1,7 @@
 import type { RecallDb } from "../db/client.js";
 import { CONFIDENCE, type MemoryItem } from "../types.js";
 import { queryMemories } from "../models/memory.js";
-import { hasNonDurableProvenance, hasUsersYes, isConfirmedByUser, isUsersOwn, lastSaidAt } from "../capture/provenance.js";
+import { hasNonDurableProvenance, hasUsersYes, isConfirmedByUser, isUnplaced, isUsersOwn, lastSaidAt } from "../capture/provenance.js";
 import { isHighRiskRule } from "../capture/correction.js";
 import { changesAmong, lastChangeOf } from "../capture/outdated.js";
 import { mentionsRepoName } from "../capture/scope.js";
@@ -142,8 +142,6 @@ export function sessionListGroup(memory: MemoryItem): SessionListGroup | null {
   // "Use uv for the scripts", said outside of any project, can be about one of them. In one it waits for his yes.
   return group === "waiting" && isUnplaced(memory) ? null : group;
 }
-
-const isUnplaced = (memory: MemoryItem): boolean => memory.capture_context?.scope_unresolved === true;
 
 /** The same outside of any project. There he said it. */
 function groupOf(memory: MemoryItem): SessionListGroup | null {

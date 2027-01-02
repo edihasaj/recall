@@ -4,7 +4,7 @@ import { closeDb, type RecallDb } from "../src/db/client.js";
 import { nearestLines, withAboutLines } from "../src/maintenance/changed-line.js";
 import { dispatchPendingTasks } from "../src/maintenance/dispatcher.js";
 import { enqueueExtractRulesFromPrompt, listTasks } from "../src/maintenance/tasks.js";
-import { createMemory, getMemory, queryMemories, type CreateMemoryInput } from "../src/models/memory.js";
+import { confirmMemory, createMemory, getMemory, queryMemories, type CreateMemoryInput } from "../src/models/memory.js";
 import type { MaintenanceTask } from "../src/types.js";
 import { clearOwnEnv, freshOwnStore, startOwnStub, useOwnEnv, type OwnStub } from "./helpers/own-server.js";
 
@@ -81,6 +81,24 @@ describe("a message that changes something in passing", () => {
     expect(queryMemories(db, {}).find(({ text }) => text === NOW)).toMatchObject({ repo: null, capture_context: { scope_unresolved: true, ...why } });
     expect(buildSessionList(db, { repo: null }).parts[0]!.text).toContain(NOW);
     expect(buildSessionList(db, { repo }).parts).toEqual([]);
+  });
+
+  // "Use uv" names a tool, so said alone outside of any project it could be about one of them.
+  it.each([["he has said yes to it", { scope_unresolved: true }, true], ["he said it for all of them", undefined, false]])("holds in each project like the older line when %s", async (_, capture_context, yes) => {
+    const [older, newer] = ["Use uv for all Python scripts.", "Use uvx for all Python scripts now, no longer uv."];
+    const id = line(older, 9, { scope: "global", repo: null, capture_context });
+    if (yes) confirmMemory(db, id);
+    changes(1, "uvx not uv", newer);
+    await type("scripts: uvx not uv", { repo: null });
+    const list = (project: string | null): string => JSON.stringify(buildSessionList(db, { repo: project }).parts);
+    expect([list(null), list(repo)].map((text) => text.includes(newer))).toEqual([true, true]);
+  });
+
+  it("holds in each project when the new version says so and the older line did not", async () => {
+    line("Use uv for the scripts.", 9, { scope: "global", repo: null, capture_context: { scope_unresolved: true, scope_reason: "tool name" } });
+    changes(1, "uv in every project", "Use uv for the scripts in all projects now.");
+    await type("uv in every project from now on", { repo: null });
+    expect(JSON.stringify(buildSessionList(db, { repo }).parts)).toContain("in all projects now");
   });
 
   it("shows the model the older lines and the message, and looks a second time when nothing changed", async () => {

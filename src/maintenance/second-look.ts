@@ -47,7 +47,9 @@ export async function lookCloser(db: RecallDb, task: MaintenanceTask, question: 
   if (task.kind !== "extract_rules_from_prompt") return answer;
   const found = await whatLasts(db, task, question, answer, ask);
   const taste = isEmpty(found) && task.payload.reported_by_agent !== true ? await tasteBehind(task, ask) : [];
-  return taste.length > 0 ? { rules: taste } : found;
+  if (taste.length > 0) return { rules: taste };
+  // It had found something that nobody can read. So this answer is refused, and the message is read again later.
+  return isEmpty(found) && !readRules(answer) ? answer : found;
 }
 
 type Ask = (question: Prompt, kind: string) => Promise<unknown>;
@@ -57,7 +59,7 @@ async function whatLasts(db: RecallDb, task: MaintenanceTask, question: Prompt, 
   const older = task.payload.reported_by_agent === true ? [] : await linesAbout(db, task);
   const about = readAboutLines(task, older, older.length > 0 ? await ask(changeQuestion(task, older), "what_changed") : null);
   const look = async (answered: unknown): Promise<unknown> => {
-    const said = readRules(answered) ?? answered;
+    const said = readRules(answered) ?? (rulesOf(answered).length > 0 ? { rules: [] } : answered);
     const found = about.changed.length + about.faults.length > 0 ? { rules: withAboutLines(task, rulesOf(said), about) } : said;
     // An agent that has heard the whole conversation knows what lasts, and after a few words another question asks that.
     if (task.payload.reported_by_agent === true || canBeTheAgents(task)) return found;

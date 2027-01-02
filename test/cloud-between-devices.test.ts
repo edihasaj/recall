@@ -9,7 +9,7 @@ import { initStandaloneDb, type RecallDb } from "../src/db/client.js";
 import { addFinishedWork, finishedWorkNotes, removeFinishedWork } from "../src/models/finished-work.js";
 import { applySupersession } from "../src/contradictions/supersession.js";
 import { applyVerifyCapture } from "../src/maintenance/appliers-memory.js";
-import { appendEvidence, createMemory, demoteGlobalMemory, queryMemories, rejectMemory, type CreateMemoryInput } from "../src/models/memory.js";
+import { appendEvidence, confirmMemory, createMemory, demoteGlobalMemory, queryMemories, rejectMemory, type CreateMemoryInput } from "../src/models/memory.js";
 import type { EvidenceEntry } from "../src/types.js";
 
 // Two computers of one user, with their real stores and the engine that the app uses. What the user says on one of them
@@ -69,6 +69,13 @@ describe("what the user says on one computer", () => {
     says(mac, TEXT, { scope: "global", repo: null, capture_context: { scope_unresolved: true, scope_reason: "taste" } });
     gets(studio, sent(mac));
     for (const db of [mac, studio]) expect([list(db), buildSessionList(db, { repo: null }).parts.length]).toEqual(["", 1]);
+  });
+
+  it("stands in each project of both once he has said yes to it on one of them", () => {
+    const id = says(mac, TEXT, { scope: "global", repo: null, capture_context: { scope_unresolved: true, scope_reason: "taste" } });
+    confirmMemory(mac, id);
+    gets(studio, sent(mac));
+    for (const db of [mac, studio]) expect(list(db)).toContain(TEXT);
   });
 
   it("stays when a line with the same words was rejected in the cloud before, on both", () => {

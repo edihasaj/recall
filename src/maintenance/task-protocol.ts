@@ -68,14 +68,16 @@ const SynthesizeRepoResult = z.object({
 // less certain, more risky or not saved at all, and the others stay.
 const upTo = (most: number) => z.string().transform((text) => text.slice(0, most)).nullable().optional().catch(null);
 const durabilityOf = (value: unknown): unknown =>
-  (value === undefined || value === "ephemeral" ? value : /^du\w*able$/i.test(String(value)) ? "durable" : "ambiguous");
-/** "this_session", "seession", "current_task": all that is over soon is not saved. What else it makes up holds here. */
-const scopeOf = (value: unknown): unknown => (/se+s|task|turn|chat|conver|temp|now|once|today/i.test(String(value)) ? "session" : value);
+  (value === undefined || value === "ephemeral" ? value : /^\W*du[a-z]*ab/i.test(String(value)) ? "durable" : "ambiguous");
+/** "this_session", "seession", "current_task": all that is over soon is not saved. What else it makes up, such as "unknown", holds here. */
+const SOON_OVER =
+  /(?<![a-z])(?:se+s+(?:i\w*)?|tasks?|turns?|chats?|conver\w*|messages?|prompts?|threads?|requests?|temp(?:orary)?|ephemeral|transient|short|one.?off|now|once|today)(?![a-z])/i;
+const scopeOf = (value: unknown): unknown => (SOON_OVER.test(String(value)) ? "session" : /^\W*glo/i.test(String(value)) ? "global" : value);
 const ExtractedRule = z.object({
   text: z.string().min(1).max(2000),
   type: z.enum(["rule", "decision", "review_pattern", "command", "gotcha"]).catch("rule"),
   scope: z.preprocess(scopeOf, MemoryScope.catch("repo")),
-  path_scope: z.string().max(512).nullable().optional(),
+  path_scope: z.preprocess((value) => [value].flat()[0] || null, z.string().max(512).nullable()).optional(),
   confidence: z.number().min(0).max(1).catch(0.5),
   // Optional for compatibility with already-queued tasks and older model
   // responses. New extraction prompts require this semantic judgment.
@@ -88,8 +90,8 @@ const ExtractedRule = z.object({
   affects: upTo(600),
   // The project of the older line that it changes, when there is one.
   repo: z.string().nullable().optional().catch(null),
-  // Why nobody knows whether it holds in a project, when he said it outside of any.
-  scope_unresolved: z.string().optional().catch(undefined),
+  // Why nobody knows whether it holds in a project, when he said it outside of any. Null: it holds in each of them.
+  scope_unresolved: z.string().nullable().optional().catch(undefined),
 });
 
 const NoteMemoryResult = z.object({
@@ -97,12 +99,14 @@ const NoteMemoryResult = z.object({
   affects: z.string().max(600).nullable(),
 });
 
+/** Without a text, or with a place that nobody can read, one is no rule. When none of them is, the message is read again later. */
+const readable = (rules: unknown): unknown => {
+  if (!Array.isArray(rules)) return rules;
+  const read = rules.filter((rule) => ExtractedRule.pick({ text: true, path_scope: true }).safeParse(rule).success);
+  return read.length > 0 ? read.slice(0, 10) : rules;
+};
 const ExtractRulesFromPromptResult = z.object({
-  // Without a text, or with a place that nobody can read, one is no rule.
-  rules: z.preprocess(
-    (rules) => (Array.isArray(rules) ? rules.filter((rule) => ExtractedRule.pick({ text: true, path_scope: true }).safeParse(rule).success).slice(0, 10) : rules),
-    z.array(ExtractedRule),
-  ),
+  rules: z.preprocess(readable, z.array(ExtractedRule)),
   dropped_reason: upTo(500),
 });
 
