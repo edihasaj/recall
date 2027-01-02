@@ -21,7 +21,7 @@ import {
   type EvidenceEntry,
   type CaptureContext,
 } from "../types.js";
-import { lineThatSays, statusFromConfidence } from "./memory-create.js";
+import { lineThatSays, liveConfidence, statusFromConfidence } from "./memory-create.js";
 import { getMemory } from "./memory-query.js";
 export { statusFromConfidence, createMemory, setMemoryNote } from "./memory-create.js";
 export type { CreateMemoryInput } from "./memory-create.js";
@@ -97,7 +97,7 @@ export function demoteMemory(
   const mem = getMemory(db, id);
   if (!mem) return false;
 
-  const newConfidence = Math.max(0, mem.confidence - 0.3);
+  const newConfidence = liveConfidence(mem.confidence - 0.3);
   const newStatus = statusFromConfidence(newConfidence);
   const now = new Date().toISOString();
 
@@ -165,6 +165,9 @@ export function demoteGlobalMemory(
   return { ok: true, outcome: targetRepo ? "rescoped" : "rejected", memory: updated };
 }
 
+/** These only tidy up. What a scan or a model takes away here says nothing about the same words on another computer. */
+const TIDIES_UP = /^(?:system|scan_retraction|tool_outcome|maintenance:.*)$/;
+
 /**
  * Reject a memory.
  *
@@ -177,22 +180,28 @@ export function demoteGlobalMemory(
  *
  * Defaults to "system" so an unattributed caller is never mistaken for a
  * deliberate human verdict.
+ *
+ * `at` is when the user decided against it, or null when he did not. The other
+ * computers compare that time with what he said there, so it stays while
+ * `updated_at` moves with each sync.
  */
-export function rejectMemory(db: RecallDb, id: string, actor = "system"): boolean {
+export function rejectMemory(
+  db: RecallDb,
+  id: string,
+  actor = "system",
+  at: Date | null = TIDIES_UP.test(actor) ? null : new Date(),
+): boolean {
   const mem = getMemory(db, id);
   if (!mem) return false;
 
   const beforeSnapshot = JSON.stringify(mem);
-  // `updated_at` moves with each sync. `last_validated_at` stays, so the other computers know when it was thrown out.
-  const now = new Date().toISOString();
 
   db.update(memories)
     .set({
       status: "rejected",
-      confidence: 0,
       dedupe_key: null,
-      last_validated_at: now,
-      updated_at: now,
+      updated_at: new Date().toISOString(),
+      ...(at ? { confidence: 0, last_validated_at: at.toISOString() } : {}),
     })
     .where(eq(memories.id, id))
     .run();

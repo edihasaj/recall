@@ -42,6 +42,9 @@ export function statusFromConfidence(confidence: number): MemoryStatus {
   return "active";
 }
 
+/** Only what the user himself threw out has no confidence at all. The other computers know it by that. */
+export const liveConfidence = (confidence: number): number => Math.max(0.01, Math.min(1, confidence));
+
 /** Where a memory is stored. A rule for every repo is stored without one. */
 export function storedPlace(input: Pick<CreateMemoryInput, "scope" | "repo" | "path_scope">): {
   scope: MemoryScope;

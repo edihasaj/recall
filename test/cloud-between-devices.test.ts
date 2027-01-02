@@ -7,6 +7,7 @@ import { finishedWorkBlock } from "../src/compiler/finished-work.js";
 import { buildSessionList } from "../src/compiler/session-list.js";
 import { initStandaloneDb, type RecallDb } from "../src/db/client.js";
 import { addFinishedWork, finishedWorkNotes, removeFinishedWork } from "../src/models/finished-work.js";
+import { applySupersession } from "../src/contradictions/supersession.js";
 import { applyVerifyCapture } from "../src/maintenance/appliers-memory.js";
 import { appendEvidence, createMemory, demoteGlobalMemory, queryMemories, rejectMemory, type CreateMemoryInput } from "../src/models/memory.js";
 import type { EvidenceEntry } from "../src/types.js";
@@ -79,22 +80,23 @@ describe("what the user says on one computer", () => {
   });
 
   it("stands there as his word when only an agent had reported it on the other one", () => {
-    says(studio, TEXT, { confidence: 0.9, evidence: [said("a", { typed: undefined, reported_by_agent: true })] });
+    says(studio, TEXT, { confidence: 0.9, evidence: [said("a", report)] });
     says(mac);
     expect(list(studio)).toBe("");
-    const [his, report] = [sent(mac), sent(studio)];
+    const [his, theirs] = [sent(mac), sent(studio)];
     gets(studio, his);
-    gets(mac, report);
+    gets(mac, theirs);
     for (const db of [mac, studio]) expect(list(db)).toContain(TEXT);
   });
+
+  const report = { typed: undefined, reported_by_agent: true };
+  const inAMinute = () => vi.useFakeTimers({ toFake: ["Date"], now: new Date(Date.now() + 60_000) });
 
   // Each way has to write down when it was. Without it only his old words have a time, and the newer ones bring it back.
   it.each([
     ["when he throws it out on one", (id: string) => rejectMemory(studio, id, "cli")],
     ["when it holds nowhere any more", (id: string) => demoteGlobalMemory(studio, id)],
-    ["when a model finds that it says nothing", (id: string) => applyVerifyCapture(studio, { kind: "verify_capture", payload: { memory_id: id } } as never, { verdict: "reject", reason: "says nothing" })],
   ])("is gone on both %s, until he says it again", (_, throwOut) => {
-    const inAMinute = () => vi.useFakeTimers({ toFake: ["Date"], now: new Date(Date.now() + 60_000) });
     const id = says(mac, TEXT, { scope: "global", repo: null });
     gets(studio, sent(mac));
     inAMinute();
@@ -109,6 +111,54 @@ describe("what the user says on one computer", () => {
     says(studio, TEXT, { scope: "global", repo: null, evidence: [said("studio-again")] });
     gets(mac, sent(studio));
     for (const db of [mac, studio]) expect(list(db)).toContain(TEXT);
+  });
+
+  // Nobody who tidies up here knows what he says on the other computer in the meantime.
+  it.each([
+    ["a model finds that it says nothing", (id: string) => applyVerifyCapture(studio, { kind: "verify_capture", payload: { memory_id: id } } as never, { verdict: "reject", reason: "says nothing" })],
+    ["a clean-up takes it away", (id: string) => rejectMemory(studio, id, "maintenance:lifecycle")],
+    // He says on the Studio that he does it otherwise now. Recall reads that message a minute later.
+    ["he changed his mind before that", (id: string) => {
+      const now = new Date().toISOString();
+      vi.setSystemTime(Date.now() - 90_000);
+      const newer = says(studio, "Use pnpm instead of npm.");
+      vi.setSystemTime(Date.parse(now));
+      expect(applySupersession(studio, newer)).toMatchObject([{ memory_id: id }]);
+    }],
+  ])("is gone on both when %s, and stays when he says it again on the other one", (_, takeAway) => {
+    for (const again of [false, true]) {
+      for (const db of [mac, studio]) db.$client.exec("delete from audit_trail; delete from memories");
+      inAMinute();
+      const line = "Use npm as the package manager.";
+      const id = says(mac, line);
+      gets(studio, sent(mac));
+      inAMinute();
+      inAMinute();
+      if (again) appendEvidence(mac, id, said("mac-again"));
+      inAMinute();
+      takeAway(id);
+      const [his, tidy] = [sent(mac), sent(studio)];
+      gets(studio, his);
+      gets(mac, tidy);
+      for (const db of [mac, studio]) expect(list(db).includes(line)).toBe(again);
+    }
+  });
+
+  it("is gone on both when he changes his mind on one that did not know his word, and stays when only an agent says so", () => {
+    for (const changes of [true, false]) {
+      for (const db of [mac, studio]) db.$client.exec("delete from audit_trail; delete from memories");
+      const line = "Use npm as the package manager.";
+      const id = says(mac, line, { evidence: [said("mac-1", report)] });
+      gets(studio, sent(mac));
+      inAMinute();
+      appendEvidence(mac, id, said("mac-himself"));
+      inAMinute();
+      applySupersession(studio, says(studio, "Use pnpm instead of npm.", { evidence: [said("studio-1", changes ? {} : report)] }));
+      const [his, superseded] = [sent(mac), sent(studio)];
+      gets(studio, his);
+      gets(mac, superseded);
+      for (const db of [mac, studio]) expect(list(db).includes(line)).toBe(!changes);
+    }
   });
 });
 

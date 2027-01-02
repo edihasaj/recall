@@ -144,27 +144,29 @@ export function applyPulledRecords(
           continue;
         }
 
-        if (existing && !isRemoteNewer(local.updated_at, existing.updated_at)) {
-          stats.unchanged++;
-          continue;
-        }
-
         // A pull never demotes a locally-promoted active back to candidate;
         // rejection (an explicit user decision on any device) still applies.
         if (existing?.status === "active" && local.status === "candidate") {
           local.status = "active";
         }
 
+        // What the user did counts by its own time. So of his lines an older version is read, too.
+        const isNewer = !existing || isRemoteNewer(local.updated_at, existing.updated_at);
         if (isUsersLine(local) || (existing && isUsersLine(existing))) {
           const externalId = (row) => cloudExternalIdForRow(row, deviceId, deviceAliases);
           const rows = rowsOfUsersLine(db, local, existing, { externalId, now });
-          if (rows.length === 0) stats.unchanged++;
           for (const [row, before] of rows) {
             (before ? update : insert).run(row);
             syncLocalSearchIndexes(db, row, before?.text !== row.text || (before?.note ?? null) !== row.note);
             recordSyncAudit(db, before ? "edited" : "created", row, before ?? null, auditReason(row.status));
             stats[before ? "updated" : "imported"]++;
           }
+          if (rows.length === 0 && isNewer) stats.unchanged++;
+          if (rows.length > 0 || isNewer) continue;
+        }
+
+        if (!isNewer) {
+          stats.unchanged++;
           continue;
         }
 

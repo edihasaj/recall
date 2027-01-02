@@ -6,7 +6,7 @@ import { memories, feedbackEvents } from "../db/schema.js";
 import {
   type FeedbackOutcome,
 } from "../types.js";
-import { statusFromConfidence } from "./memory-create.js";
+import { liveConfidence, statusFromConfidence } from "./memory-create.js";
 import { getMemory } from "./memory-query.js";
 
 
@@ -41,7 +41,7 @@ export function recordFeedback(
       : outcome === "ignored"
         ? -0.02
         : -0.25;
-  const nextConfidence = Math.max(0, Math.min(1, mem.confidence + delta));
+  const nextConfidence = liveConfidence(mem.confidence + delta);
   const nextStatus = statusFromConfidence(nextConfidence);
 
   // Update injection tracking

@@ -11,6 +11,8 @@ import type { RecallDb } from "../db/client.js";
 import { auditTrail, memories } from "../db/schema.js";
 import { asReports, EXPLICIT_CONFIRM_CONTEXT, isUsersOwn } from "../capture/provenance.js";
 import { queueMemoryEmbeddingSync } from "../embeddings/embeddings.js";
+import { memoryDedupeKey } from "../models/dedupe.js";
+import { lineThatSays } from "../models/memory-create.js";
 import { getMemory } from "../models/memory.js";
 import type { AuditAction, AuditEntry, EvidenceEntry, MemoryItem } from "../types.js";
 
@@ -154,28 +156,37 @@ export function rollbackMemory(
 
   const beforeRollback = getMemory(db, memoryId);
   const restored = JSON.parse(snapshot) as MemoryItem;
+  const isLive = restored.status !== "rejected";
+  const now = new Date().toISOString();
   // It brings back what was thrown out. The other computers know when that was, and only what comes after it counts.
-  const isBack = restored.status !== "rejected" && beforeRollback != null
+  const isBack = isLive && beforeRollback != null
     && (beforeRollback.status === "rejected" || (isUsersOwn(restored) && !isUsersOwn(beforeRollback)));
-  const now = { type: "session_correction" as const, timestamp: new Date().toISOString() };
+  const entryOfToday = { type: "session_correction" as const, timestamp: now };
   const back: EvidenceEntry = byAgent
-    ? { ...now, session: "mcp", context: "brought back after it was rejected", reported_by_agent: true, brought_back: true }
-    : { ...now, session: "cli", context: EXPLICIT_CONFIRM_CONTEXT };
+    ? { ...entryOfToday, session: "mcp", context: "brought back after it was rejected", reported_by_agent: true, brought_back: true }
+    : { ...entryOfToday, session: "cli", context: EXPLICIT_CONFIRM_CONTEXT };
   const evidence = [...(byAgent ? asReports(restored.evidence) : restored.evidence), ...(isBack ? [back] : [])];
+  // The key has to be that of the words it says again. Another line may say them by now, and one line has one row.
+  const dedupeKey = isLive ? memoryDedupeKey(restored) : null;
+  if (dedupeKey && ![undefined, memoryId].includes(lineThatSays(db, dedupeKey)?.id)) return false;
 
   db.update(memories)
     .set({
       text: restored.text,
       type: restored.type,
       scope: restored.scope,
+      repo: restored.repo,
       path_scope: restored.path_scope,
+      dedupe_key: dedupeKey,
       status: restored.status,
       confidence: restored.confidence,
       source: restored.source,
       evidence: evidence as any,
       capture_context: restored.capture_context as any,
       repetition_count: restored.repetition_count,
-      updated_at: new Date().toISOString(),
+      updated_at: now,
+      // Back to where it was thrown out. That is his decision of today.
+      ...(isLive ? {} : { confidence: 0, last_validated_at: now }),
     })
     .where(eq(memories.id, memoryId))
     .run();

@@ -236,8 +236,9 @@ export function applySupersession(db: RecallDb, newerId: string): SupersessionCh
 
     const reason = `${verdict.reason} (by ${newer.id.slice(0, 8)}: "${newer.text.slice(0, 120)}")`;
     if (verdict.action === "superseded") {
-      // rejectMemory writes the snapshot audit row; add the why alongside it.
-      rejectMemory(db, older.id, "supersession");
+      // rejectMemory writes the snapshot audit row; add the why alongside it. He changed his mind when he said the
+      // newer one. On another computer he may have said the older one again since then.
+      rejectMemory(db, older.id, "supersession", isUsersOwn(newer) ? new Date(lastSaidAt(newer)) : null);
       recordAudit(db, older.id, "contradiction_resolved", "supersession", reason);
     } else {
       if (older.status !== "active") continue;

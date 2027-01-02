@@ -483,16 +483,27 @@ async function watch(options) {
       const fullReconcile = needsKeyVerification || !Number.isFinite(lastFullMs)
         || startedMs - lastFullMs >= fullReconcileSeconds * 1000;
       const lookFarBack = startedMs - lookedFarBackMs >= LOOK_FAR_BACK_EVERY_MS;
-      const from = () => (fullReconcile ? {} : pullStart(cursor.pull, lookFarBack, loopOptions.limit));
-      // Verify/import encrypted data before any upload, even with saved cursors.
-      // Failed decryption rolls back the pull and never advances its cursor.
-      if (privateSync) {
+      // What was decided elsewhere comes first. Sent before that, a newer change of this device would take the place of
+      // it in the cloud, and nobody would learn of it.
+      let failed = null;
+      try {
         // Key verification must not inherit the user's incremental batch limit.
         if (needsKeyVerification) await retryTransientSync(() => verifyRemoteEncryption(api, token, privateSync));
-        const verified = await retryTransientSync(() => retrySqliteBusy(() => pull({ ...loopOptions, ...from() })));
-        if (verified.cursor) cursor.pull = verified.cursor;
+        const from = fullReconcile ? {} : pullStart(cursor.pull, lookFarBack, loopOptions.limit);
+        const pullResult = await retryTransientSync(
+          () => retrySqliteBusy(() => pull({ ...loopOptions, ...from }))
+        );
+        if (pullResult?.cursor) cursor.pull = pullResult.cursor;
         needsKeyVerification = false;
+        state.entries[stateKey] = cursor;
+        saveSyncState(statePath, state);
+      } catch (error) {
+        // Encrypted data has to prove the key before any upload. Failed decryption rolls the pull back and never
+        // advances its cursor. Everything else that was said here still has to reach the others.
+        if (privateSync) throw error;
+        failed = error;
       }
+
       const pushResult = await retryTransientSync(() => push({
         ...loopOptions,
         after: fullReconcile ? undefined : cursor.push?.updatedAt,
@@ -500,17 +511,11 @@ async function watch(options) {
         afterKind: fullReconcile ? undefined : cursor.push?.kind
       }, { verifiedE2ee: Boolean(privateSync) }));
       if (pushResult?.cursor) cursor.push = pushResult.cursor;
+      if (!failed && (fullReconcile || lookFarBack)) lookedFarBackMs = startedMs;
+      if (!failed && fullReconcile) cursor.fullReconciledAt = new Date().toISOString();
       state.entries[stateKey] = cursor;
       saveSyncState(statePath, state);
-
-      const pullResult = await retryTransientSync(
-        () => retrySqliteBusy(() => pull({ ...loopOptions, ...from() }))
-      );
-      if (pullResult?.cursor) cursor.pull = pullResult.cursor;
-      if (fullReconcile || lookFarBack) lookedFarBackMs = startedMs;
-      if (fullReconcile) cursor.fullReconciledAt = new Date().toISOString();
-      state.entries[stateKey] = cursor;
-      saveSyncState(statePath, state);
+      if (failed) throw failed;
     } catch (error) {
       console.error(`[${new Date().toISOString()}] sync error: ${error instanceof Error ? error.message : error}`);
     }
@@ -520,11 +525,15 @@ async function watch(options) {
   console.log("[recall-cloud] watch stopped");
 }
 
-/** Where a pull begins. With a limit it goes on exactly where the last one ended, or it would get the same part each time. */
-export function pullStart(cursor, lookFarBack, limit) {
+/**
+ * Where a pull begins. It looks back from now and not from the last record, or a large import would come again with each
+ * pull until something newer is there. With a limit it goes on exactly where the last one ended, or it would get the
+ * same part each time.
+ */
+export function pullStart(cursor, lookFarBack, limit, now = Date.now()) {
   const gotMs = Date.parse(String(cursor?.updatedAt ?? ""));
-  if (limit || !Number.isFinite(gotMs)) return { since: cursor?.updatedAt, sinceId: cursor?.id };
-  return { since: new Date(gotMs - (lookFarBack ? LOOK_FAR_BACK_MS : LOOK_BACK_MS)).toISOString() };
+  const backMs = now - (lookFarBack ? LOOK_FAR_BACK_MS : LOOK_BACK_MS);
+  return !limit && gotMs > backMs ? { since: new Date(backMs).toISOString() } : { since: cursor?.updatedAt, sinceId: cursor?.id };
 }
 
 export async function retrySqliteBusy(operation, { attempts = 3, delayMs = 1000 } = {}) {

@@ -12,14 +12,15 @@ from `recall-cloud/scripts`, commit `218a03d`: transactional failure on invalid 
 key verification before upload, and a full encrypted pull on watcher restart.
 The upload projection also backports optional note-column selection from
 upstream `13b0b58` without importing unrelated installer and outcome changes.
-The January 2, 2027 backport from commit `33b1da3` carries finished work
+The January 2, 2027 backport from commit `a896254` carries finished work
 (`recall-sync-finished-work.mjs`), what the user says and throws out on several
-computers (`recall-sync-own-words.mjs`), both byte-identical to upstream, and
-pulls that look back (`pullStart` in `recall-sync.mjs`). Left out are the notes
-about the cloud job, which this older engine does not have.
+computers (`recall-sync-own-words.mjs`), both byte-identical to upstream, and a
+watcher that fetches before it sends, with pulls that look back (`pullStart` in
+`recall-sync.mjs`). Left out are the notes about the cloud job, which this older
+engine does not have.
 `test/cloud-between-devices.test.ts` runs it with two real stores and
 `test/cloud-random-histories.test.ts` with random histories on two and three
-computers. Upstream's tests for these three parts
+computers and in the portal. Upstream's tests for these three parts
 (`scripts/recall-sync-{own-words,finished-work,look-back}.test.mjs`) also pass
 against this engine when they lie beside it.
 The token module remains byte-identical to the original snapshot. Maintain
@@ -28,10 +29,10 @@ sync engine here.
 
 | File | sha256 |
 |---|---|
-| `recall-sync.mjs` | `53612217cd17162a969e47bc9fc3584791bbef0da7fd5565c1a41d99d899c2d6` |
-| `recall-sync-local.mjs` | `6c8dafbfaeefa5816f516fa9ec4296581f9619d491f744c7d83ac438682f7a5f` |
+| `recall-sync.mjs` | `35e4c52751c7eb70e4fc94f170c90cae1da0257d9cd3259f831fb247b0f0dfbb` |
+| `recall-sync-local.mjs` | `caddbc8c54f5367049f6a4a67fb39cc1a7970786e2950bc6194adaf8effec986` |
 | `recall-sync-finished-work.mjs` | `dcb8059ebb17a3bf442042cec5d3421f3beb3799f9bb178756231c058c5632e3` |
-| `recall-sync-own-words.mjs` | `2efcee833a7970cfbde8dc06855c99be77e62bbee993a2507f64e654843e3cf9` |
+| `recall-sync-own-words.mjs` | `3190eb04a90f7aa1a2709bcd3f4fd169020187db6578bfcbdefdd74360a7e35d` |
 | `private-token.mjs` | `4450e12ccf9509d33bf65cb7ef084d059a96898e0bef1adc438b14cf37eb484d` |
 
 To refresh the complete snapshot, stage the upstream module graph together,

@@ -17,7 +17,7 @@ const NAMES = ["mac", "studio", "server"];
 const LINES = ["Use Resend for all mails.", "Deploy only on Mondays."];
 const SECOND = 1_000, HOUR = 3_600_000;
 type Cursor = { updatedAt: string; id: string };
-type Record_ = { externalId: string; updatedAt: string };
+type Record_ = { externalId: string; updatedAt: string; status: string; contentPlaintext: string; metadata: { recall: { evidence: EvidenceEntry[] } } };
 type Event = { what: "says" | "throws out" | "lets an agent bring back" | "a clean-up"; session: string; at: number };
 
 let dir = "";
@@ -59,15 +59,9 @@ function play(history: number, computers: number): { wrong: string[]; story: str
   const cursors = new Map<RecallDb, { push?: Cursor; pull?: Cursor; lookedFarBack: number }>(all.map((db) => [db, { lookedFarBack: 0 }]));
   let sessions = 0;
 
-  /** As the watcher does it: sends what is new here, then gets what is new there. */
+  /** As the watcher does it: gets what is new there, then sends what is new here. */
   function sync(db: RecallDb, full = false): number {
     const name = NAMES[stores.indexOf(db)]!, cursor = cursors.get(db)!;
-    const since = full || !cursor.push ? {} : { after: cursor.push.updatedAt, afterId: cursor.push.id };
-    const sent = engine.readRecallMemories(db.$client.name, new Set(["active", "candidate", "rejected"]), 500, since);
-    for (const record of sent.map((row: object) => JSON.parse(JSON.stringify(engine.toCloudRecord(row, name)))) as Record_[]) {
-      if ((cloud.get(record.externalId)?.updatedAt ?? "") < record.updatedAt) cloud.set(record.externalId, record);
-    }
-    if (sent.length > 0) cursor.push = { updatedAt: sent.at(-1).updated_at, id: sent.at(-1).id };
     const far = Date.now() - cursor.lookedFarBack >= HOUR;
     if (far) cursor.lookedFarBack = Date.now();
     const from: { since?: string } = full || !cursor.pull ? {} : engine.pullStart(cursor.pull, far, undefined);
@@ -75,7 +69,13 @@ function play(history: number, computers: number): { wrong: string[]; story: str
       .sort((one, other) => one.updatedAt.localeCompare(other.updatedAt) || one.externalId.localeCompare(other.externalId));
     const { imported, updated } = engine.applyPulledRecords(db.$client.name, got, { deviceId: name, now: Date.now() });
     if (got.length > 0) cursor.pull = { updatedAt: got.at(-1)!.updatedAt, id: got.at(-1)!.externalId };
-    tell(db, `syncs: sent ${sent.length}, got ${got.length}, new ${imported}, changed ${updated}`);
+    const since = full || !cursor.push ? {} : { after: cursor.push.updatedAt, afterId: cursor.push.id };
+    const sent = engine.readRecallMemories(db.$client.name, new Set(["active", "candidate", "rejected"]), 500, since);
+    for (const record of sent.map((row: object) => JSON.parse(JSON.stringify(engine.toCloudRecord(row, name)))) as Record_[]) {
+      if ((cloud.get(record.externalId)?.updatedAt ?? "") < record.updatedAt) cloud.set(record.externalId, record);
+    }
+    if (sent.length > 0) cursor.push = { updatedAt: sent.at(-1).updated_at, id: sent.at(-1).id };
+    tell(db, `syncs: got ${got.length}, new ${imported}, changed ${updated}, sent ${sent.length}`);
     return imported + updated;
   }
 
@@ -110,6 +110,19 @@ function play(history: number, computers: number): { wrong: string[]; story: str
       if (!there || !other) return null;
       db.$client.prepare("UPDATE memories SET status = 'rejected', supersedes = ?, dedupe_key = NULL, updated_at = ? WHERE id = ?").run(other.id, now(), there.id);
       return { what: "a clean-up", session: "" };
+    }],
+    [3, (_db, line) => {
+      // In the portal. There is one cloud, and no computer knows of it before it asks.
+      const seen = [...cloud.values()].find(({ status, contentPlaintext, metadata }) => status !== "rejected" && contentPlaintext === line && metadata.recall.evidence.some(isHis));
+      if (!seen) return null;
+      const recall = { ...seen.metadata.recall, lastValidatedAt: now() };
+      cloud.set(seen.externalId, { ...seen, status: "rejected", confidence: 0, updatedAt: now(), metadata: { ...seen.metadata, recall } } as Record_);
+      return { what: "throws out", session: "in the portal" };
+    }],
+    [2, (db, _line, there) => (there && rejectMemory(db, there.id, "maintenance:lifecycle") ? { what: "a clean-up", session: "" } : null)],
+    [5, (db, line, there) => {
+      if (there) db.$client.prepare("UPDATE memories SET injection_count = injection_count + 1, updated_at = ? WHERE id = ?").run(now(), there.id), tell(db, `uses: ${line}`);
+      return null;
     }],
     [6, (db, line) => (add(db, line, entry(`s${(sessions += 1)}`, { reported_by_agent: true })), tell(db, `an agent reports: ${line}`), null)],
     [5, (db, line) => {
