@@ -37,6 +37,10 @@ export interface OwnStub {
   aboutLasting: StubRequest[];
   /** Whether each note about finished work is finished by the text itself. */
   aboutFinished: StubRequest[];
+  /** Whether each line says what he said, and what none of them says. */
+  proofread: StubRequest[];
+  /** In which form he wants what he got, when nothing that lasts was found. First at once, and then with a thought. */
+  aboutTaste: StubRequest[];
   /** What it answers to the question about secrets: always the same, or by the question. */
   named: unknown;
   /** What it answers to the question about changes. */
@@ -49,6 +53,12 @@ export interface OwnStub {
   lasting: unknown;
   /** What it answers to the question whether the notes are finished. */
   finished: unknown;
+  /** What it answers when it proofreads the lines. A number is the status with which it refuses. */
+  corrected: unknown;
+  /** What it answers to the question about his taste: always the same, or one after the other. */
+  taste: unknown;
+  /** What it thought before these two. */
+  thoughts: string;
   respond: (answer: (req: StubRequest) => StubAnswer) => void;
   close: () => Promise<void>;
 }
@@ -68,10 +78,13 @@ export async function startOwnStub(): Promise<OwnStub> {
   const aboutHisWords: StubRequest[] = [];
   const aboutLasting: StubRequest[] = [];
   const aboutFinished: StubRequest[] = [];
+  const proofread: StubRequest[] = [];
+  const aboutTaste: StubRequest[] = [];
   const stub = {
-    requests, aboutSecrets, secondLooks, aboutChanges, aboutDecisions, aboutHisWords, aboutLasting, aboutFinished,
+    requests, aboutSecrets, secondLooks, aboutChanges, aboutDecisions, aboutHisWords, aboutLasting, aboutFinished, proofread, aboutTaste,
     named: { secrets: [] } as unknown, changed: { changed: [] } as unknown, decided: { decided: Array(9).fill(true) } as unknown, said: { notes: [] } as unknown,
     lasting: { notes: [] } as unknown, finished: { notes: [1, 2].map((note) => ({ note, verdict: "done" })) } as unknown,
+    corrected: { notes: [], left_out: [] } as unknown, taste: { kind: "other" } as unknown, thoughts: "He says",
   };
   const server: Server = createServer((req, res) => {
     let raw = "";
@@ -87,13 +100,17 @@ export async function startOwnStub(): Promise<OwnStub> {
         { words: "Only what he himself has said goes into it.", kept: aboutHisWords, says: () => stub.said },
         { words: "You keep the page that an agent reads", kept: aboutLasting, says: () => stub.lasting },
         { words: "Check each note against the whole text.", kept: aboutFinished, says: () => stub.finished },
+        { words: "You proofread the notes of an agent", kept: proofread, says: () => stub.corrected },
+        { words: "You know the taste of a user.", kept: aboutTaste, says: () => (Array.isArray(stub.taste) ? stub.taste[aboutTaste.length - 1] : stub.taste) },
         { words: "A first reader found nothing in this prompt.", kept: secondLooks },
       ];
       const other = others.find(({ words }) => raw.includes(words));
       (other?.kept ?? requests).push(request);
       const fixed = other?.says?.() ?? null;
       const cut = typeof fixed === "string" ? { message: { content: fixed }, finish_reason: "length" } : null;
-      const { status, json } = fixed ? { status: 200, json: { choices: [cut ?? { message: { content: JSON.stringify(fixed) } }] } } : answer(request);
+      const reasoning = other?.kept === proofread || other?.kept === aboutTaste ? stub.thoughts : undefined;
+      const { status, json } = typeof fixed === "number" ? { status: fixed, json: {} }
+        : fixed ? { status: 200, json: { choices: [cut ?? { message: { content: JSON.stringify(fixed), reasoning } }] } } : answer(request);
       res.writeHead(status, { "Content-Type": "application/json" });
       res.end(JSON.stringify(json));
     });

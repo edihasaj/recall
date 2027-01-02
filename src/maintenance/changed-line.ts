@@ -22,7 +22,7 @@ const LEAST_WORDS = 0.3;
 /** What is longer is no remark in passing, and it is slow to compare. */
 const LONGEST_MESSAGE = 2_000;
 /** As many as one answer may bring. */
-const MOST_RULES = 10;
+export const MOST_RULES = 10;
 /** Of 1,067 changed lines none got more than 93 characters longer. */
 const MOST_ADDED = 200;
 
@@ -177,11 +177,19 @@ export function withAboutLines(task: MaintenanceTask, found: readonly ExtractedR
   const asked = String(task.payload.agent_said ?? "");
   const kept = changed.filter((one) => !twin(one) || (namesWhatIsOver(one) && isAboutOlder(message, asked, one)));
   const replaced = new Set(kept.map(twin));
-  const isFault = (one: ExtractedRule): boolean => faults.some((words) => isSamePlace(message, quoteOf(one), words));
   return [
     ...kept.map((one) => ({ ...one.rule, affects: twin(one)?.affects ?? one.rule.affects })),
-    ...found.filter((one) => !replaced.has(one) && !isFault(one)),
+    ...withoutFaults(task, found.filter((one) => !replaced.has(one)), faults),
   ].slice(0, MOST_RULES);
+}
+
+/** Whether the line says what an older one says from now on. */
+export const isNewVersion = ({ changed }: AboutLines, { text }: ExtractedRule): boolean => changed.some(({ rule }) => rule.text === text);
+
+/** What he reports as a fault is no fact, also when it is found later. */
+export function withoutFaults(task: MaintenanceTask, found: readonly ExtractedRule[], faults: readonly string[]): ExtractedRule[] {
+  const message = flat(String(task.payload.raw_prompt));
+  return found.filter((one) => !faults.some((words) => isSamePlace(message, quoteOf(one), words)));
 }
 
 /**
@@ -201,6 +209,14 @@ const DENIED = /(?:\b(?:never|instead of|rather than)|(?:\b(?:can)?not|n['’]t)
 /** Numbers whole, and of a word that tells something the beginning, because an ending changes with the sentence. */
 export const stemsOf = (text: string): string[] =>
   (text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter((word) => !isFunctionWord(word)).map((word) => (/\p{N}/u.test(word) ? word : word.slice(0, 5)));
+
+/** How much of a statement a line has to hold to be about the same. */
+const HOLDS_IT = 0.6;
+
+export function holds(line: { text: string }, statement: { text: string }): boolean {
+  const [words, his] = [stemsOf(String(line.text)), stemsOf(String(statement.text))];
+  return his.length > 0 && his.filter((word) => words.includes(word)).length >= his.length * HOLDS_IT;
+}
 
 const quoteOf = ({ durability_evidence }: ExtractedRule): string => String(durability_evidence ?? "");
 

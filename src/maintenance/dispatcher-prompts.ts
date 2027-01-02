@@ -6,6 +6,8 @@ export interface Prompt {
   system: string;
   user: string;
   max_output_tokens?: number;
+  /** The model thinks before it answers. Only one's own is asked such a question. */
+  think?: boolean;
 }
 
 export function buildPrompt(task: MaintenanceTask): Prompt | null {

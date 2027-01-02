@@ -2,10 +2,12 @@ import { isEligibleForOwnCapture } from "../capture/correction-detect.js";
 import { askedIn, hasFewWords } from "../capture/own-capture.js";
 import type { RecallDb } from "../db/client.js";
 import type { MaintenanceTask } from "../types.js";
-import { changeQuestion, linesAbout, readAboutLines, stemsOf, withAboutLines } from "./changed-line.js";
+import { changeQuestion, holds, isNewVersion, linesAbout, MOST_RULES, readAboutLines, stemsOf, withAboutLines } from "./changed-line.js";
 import { buildPrompt, type Prompt } from "./dispatcher-prompts.js";
 import { onlyFinished } from "./finished-work.js";
+import { proofread } from "./proofread.js";
 import { overWithTheWork } from "./still-holds.js";
+import { tasteBehind } from "./taste.js";
 import type { ExtractedRule } from "./tasks.js";
 
 // People settle most things in passing, as an order: "you can use resend instead", "don't send it to them, they never
@@ -37,17 +39,20 @@ const HIS_DECISION = [
 /**
  * What a model of one's own is asked beyond the first question, because it costs nothing: what the message changes of
  * that which the user said before, whether each line still holds when the work is done, when nothing is left whether it
- * has overlooked something, and after an answer of a few words whether he has decided what was found.
+ * has overlooked something, whether each line says what he said, and after an answer of a few words whether he has
+ * decided what was found. When nothing lasts, his taste can still be behind it.
  */
-export async function lookCloser(
-  db: RecallDb,
-  task: MaintenanceTask,
-  question: Prompt,
-  answer: unknown,
-  ask: (question: Prompt, kind: string) => Promise<unknown>,
-): Promise<unknown> {
+export async function lookCloser(db: RecallDb, task: MaintenanceTask, question: Prompt, answer: unknown, ask: Ask): Promise<unknown> {
   if (task.kind === "note_finished_work") return onlyFinished(task, answer, ask);
   if (task.kind !== "extract_rules_from_prompt") return answer;
+  const found = await whatLasts(db, task, question, answer, ask);
+  const taste = isEmpty(found) && task.payload.reported_by_agent !== true ? await tasteBehind(task, ask) : [];
+  return taste.length > 0 ? { rules: taste } : found;
+}
+
+type Ask = (question: Prompt, kind: string) => Promise<unknown>;
+
+async function whatLasts(db: RecallDb, task: MaintenanceTask, question: Prompt, answer: unknown, ask: Ask): Promise<unknown> {
   // What an agent reports ends no line of his. Only a word of his own does that.
   const older = task.payload.reported_by_agent === true ? [] : await linesAbout(db, task);
   const about = readAboutLines(task, older, older.length > 0 ? await ask(changeQuestion(task, older), "what_changed") : null);
@@ -55,7 +60,7 @@ export async function lookCloser(
     const found = about.changed.length + about.faults.length > 0 ? { rules: withAboutLines(task, rulesOf(said), about) } : said;
     // An agent that has heard the whole conversation knows what lasts, and after a few words another question asks that.
     if (task.payload.reported_by_agent === true || canBeTheAgents(task)) return found;
-    const lines = rulesOf(found).filter((line) => isLasting(line) && !about.changed.some(({ rule }) => rule.text === line.text));
+    const lines = rulesOf(found).filter((line) => isLasting(line) && !isNewVersion(about, line));
     const over = lines.length > 0 ? await overWithTheWork(task, lines, ask) : [];
     return over.length > 0 ? { rules: rulesOf(found).map((line) => (over.includes(line) ? { ...line, durability: "ephemeral" } : line)) } : found;
   };
@@ -64,7 +69,11 @@ export async function lookCloser(
   const second = again && await ask(again, "look_again");
   const found = second ? await look(second) : first;
   const lines = rulesOf(found).filter(isLasting);
-  if (lines.length === 0 || !canBeTheAgents(task)) return found;
+  if (lines.length === 0 || task.payload.reported_by_agent === true) return found;
+  if (!canBeTheAgents(task)) {
+    const others = rulesOf(found).filter((line) => !isLasting(line));
+    return { ...Object(found), rules: [...await proofread(task, lines, about, ask), ...others].slice(0, MOST_RULES) };
+  }
   const { decided } = Object(await ask(decisionQuestion(task, lines), "his_decision")) as { decided?: unknown };
   // Kept, these could be the agent's words, and left out, they could be his. So the message is read again later.
   if (!Array.isArray(decided)) throw new Error("the model did not say what the user has decided");
@@ -85,12 +94,12 @@ function canBeTheAgents({ payload: { raw_prompt: message, agent_said, picked } }
  * line that was refused speaks of the branch in hand, too. So what he says by himself takes its place, and no sentence
  * that only the agent wrote comes in with it. A line that was refused has to be about the same.
  */
-async function saidAlone(db: RecallDb, task: MaintenanceTask, ask: (question: Prompt, kind: string) => Promise<unknown>): Promise<ExtractedRule[]> {
+async function saidAlone(db: RecallDb, task: MaintenanceTask, ask: Ask): Promise<ExtractedRule[]> {
   const { agent_said: _, ...payload } = task.payload;
   const alone = { ...task, payload };
   // A way that he picked is a sentence of the agent, whatever it says by itself.
   const question = payload.picked !== true && isEligibleForOwnCapture(String(payload.raw_prompt)) && saysMore(task) ? buildPrompt(alone) : null;
-  return question ? rulesOf(await lookCloser(db, alone, question, await ask(question, "read_alone"), ask)) : [];
+  return question ? rulesOf(await whatLasts(db, alone, question, await ask(question, "read_alone"), ask)) : [];
 }
 
 /** They only take what the agent has named. */
@@ -106,14 +115,6 @@ const FOR_GOOD = /\bnever\b|\bfrom now\b/i;
 function saysMore({ payload: { raw_prompt, agent_said } }: MaintenanceTask): boolean {
   const [message, named] = [String(raw_prompt), stemsOf(askedIn(String(agent_said)))];
   return FOR_GOOD.test(message) || stemsOf(message).some((word) => !named.includes(word) && !TAKING.includes(word));
-}
-
-/** How much of what he says by himself a line has to hold to be about the same. */
-const HOLDS_IT = 0.6;
-
-function holds(line: ExtractedRule, one: ExtractedRule): boolean {
-  const [words, his] = [stemsOf(String(line.text)), stemsOf(String(one.text))];
-  return his.length > 0 && his.filter((word) => words.includes(word)).length >= his.length * HOLDS_IT;
 }
 
 /** Whether these lines are what he decided. */
@@ -135,10 +136,14 @@ function decisionQuestion({ payload: { raw_prompt: message, agent_said } }: Main
 
 /** The same question once more, when the first answer holds nothing that lasts. Null when there is no need. */
 export function secondLook(task: MaintenanceTask, question: Prompt, answer: unknown): Prompt | null {
-  if (task.kind !== "extract_rules_from_prompt") return null;
-  const { rules } = Object(answer) as { rules?: unknown };
-  if (!Array.isArray(rules) || rules.some(isLasting)) return null;
+  if (task.kind !== "extract_rules_from_prompt" || !isEmpty(answer)) return null;
   return { ...question, user: `${question.user}\n${LOOK_AGAIN}` };
+}
+
+/** An answer that can be used and holds nothing that lasts. */
+function isEmpty(answer: unknown): boolean {
+  const { rules } = Object(answer) as { rules?: unknown };
+  return Array.isArray(rules) && !rules.some(isLasting);
 }
 
 function rulesOf(answer: unknown): ExtractedRule[] {

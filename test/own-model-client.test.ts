@@ -94,6 +94,25 @@ describe("own client", () => {
     await expect(ask(without, 'rules":[{"text":"Always use pnpm"},{"te', "length")).rejects.toThrow(LlmRequestError);
   });
 
+  it("lets the model think first where a question needs it, and says whether it did", async () => {
+    const [whole, without] = ['{"rules":[{"text":"Cut it at </think>"}]}', "<think>\n\n</think>\n\n"];
+    const ask = async (start: string, message: Record<string, string | undefined>, think = true) => {
+      process.env.RECALL_OWN_LLM_ANSWER_START = start;
+      stub.respond(() => ({ status: 200, json: { choices: [{ message }] } }));
+      const { text, thought } = await callLlm(freshOwnStore(), { provider: "own", system: "s", user: "u", json_output: true, think, task_kind: "t" });
+      const { messages, max_tokens, continue_final_message = false } = stub.requests.at(-1)!.body as { messages: unknown[]; max_tokens: number; continue_final_message?: boolean };
+      expect(text).toBe(whole);
+      return [messages.length, continue_final_message, max_tokens, thought];
+    };
+    for (const message of [{ content: whole, reasoning: "He wants" }, { content: whole, reasoning_content: "He wants" }, { content: `<think>He wants</think>${whole}` }])
+      expect(await ask(without, message)).toEqual([2, false, 6_000, true]);
+    for (const message of [{ content: whole }, { content: `<think>\n\n</think>\n\n${whole}` }, { content: whole, reasoning_content: "\n\n" }])
+      expect(await ask(without, message)).toEqual([2, false, 6_000, false]);
+    // A setting that opens the thoughts does no harm.
+    expect(await ask("<think>", { content: `He wants</think>${whole}` })).toEqual([3, true, 6_000, true]);
+    expect(await ask(without, { content: whole.slice(2) }, false)).toEqual([3, true, 2_048, false]);
+  });
+
   it("takes no draft for the answer when the server cut the model off among its thoughts", async () => {
     const draft = '{"rules":[{"text":"Always use pnpm"}]}';
     const answer = (content: string, json_output = true) => {

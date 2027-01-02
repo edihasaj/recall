@@ -18,6 +18,7 @@ export {
 } from "./errors.js";
 export {
   OWN_CALL_TIMEOUT_MS,
+  OWN_THOUGHT_TIMEOUT_MS,
   buildOwnRequestBody,
   checkOwnLlmServer,
 } from "./own-client.js";
@@ -36,6 +37,8 @@ export interface LlmCallInput {
   repo?: string | null;
   /** Abort limit for one call; used by the own model only. Paid providers keep their own limit. */
   timeout_ms?: number;
+  /** Let the own model think first, also when its answers begin with closed thoughts. */
+  think?: boolean;
 }
 
 export interface LlmUsageRow {
@@ -51,6 +54,8 @@ export interface LlmCallResult {
   model: string;
   provider: LlmProvider;
   duration_ms: number;
+  /** Whether the own model thought before it answered. */
+  thought?: boolean;
 }
 
 export const DEFAULT_MODELS: Record<LlmProvider, string> = {

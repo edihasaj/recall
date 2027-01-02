@@ -205,6 +205,7 @@ async function runSingle(
     user: question.user,
     max_output_tokens: question.max_output_tokens,
     json_output: true,
+    think: question.think,
     task_kind,
     task_id: claimed.id,
     repo: claimed.repo,
@@ -244,8 +245,9 @@ async function runSingle(
     if (!parsed) return unusable(llmResult, "llm did not return valid JSON");
     // Each call to a paid model costs. The own one is asked more.
     if (provider === "own") {
-      // These only make the first answer better. Without a usable one it stays as it is, and the message is not lost.
-      const more = (question: Prompt, kind: string): Promise<unknown> => ask(question, kind).then(({ text }) => parseJson(text), (error) => {
+      // These only make the first answer better. Without a usable one it stays as it is, and the message is not lost. An
+      // answer without the thoughts that it needs is none.
+      const more = (question: Prompt, kind: string): Promise<unknown> => ask(question, kind).then(({ text, thought }) => (question.think && !thought ? null : parseJson(text)), (error) => {
         if (error instanceof LlmRequestError) return null;
         throw error;
       });
