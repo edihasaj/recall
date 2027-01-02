@@ -72,10 +72,10 @@ async function whatLasts(db: RecallDb, task: MaintenanceTask, question: Prompt, 
   const found = second ? await look(second) : first;
   const lines = rulesOf(found).filter(isLasting);
   // What nobody can read could be something that lasts, also beside a change of an older line. Such an answer is refused,
-  // and the message is read again later.
-  const hidden = [answer, second].find((one) => holdsRules(one) && !readRules(one));
-  if (hidden !== undefined && lines.every((line) => isNewVersion(about, line))) return hidden;
-  if (lines.length === 0 && !readRules(answer)) return answer;
+  // and the message is read again later. The last time what can be read is saved.
+  const hidden = !readRules(answer) ? answer : holdsRules(second) && !readRules(second) ? second : undefined;
+  const isLastTime = task.attempts + 1 >= task.max_attempts;
+  if (hidden !== undefined && !isLastTime && lines.every((line) => isNewVersion(about, line))) return hidden;
   if (lines.length === 0) {
     const overlooked = task.payload.reported_by_agent === true || canBeTheAgents(task) ? [] : await proofread(task, [], about, ask);
     return overlooked.length > 0 ? { rules: overlooked } : found;

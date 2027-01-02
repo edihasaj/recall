@@ -95,7 +95,7 @@ describe("the second look", () => {
     expect(readRules({ rules: [{ ...found("Drita owns the support queue."), path_scope }] })?.rules).toMatchObject([{ path_scope: place }]);
   });
 
-  it.each([[[null]], [[""]], [[{ text: "" }]], [[{ text: null, type: "rule" }]]])("takes %j for nothing", async (rules) => {
+  it.each([[[null]], [[""]], [[{ text: "" }]], [[{ text: null, type: "rule" }]], [null], ["none"]])("takes %j for nothing", async (rules) => {
     expect(await read({ rules }, { rules })).toEqual([]);
     expect([stub.secondLooks.length, listTasks(db, { status: "pending" }).length]).toEqual([1, 0]);
   });
@@ -127,6 +127,26 @@ describe("the second look", () => {
     it("reads the message again later when it stands beside a change of an older line, and the second look finds nothing", async () => {
       changesTheGym();
       await read(unreadable, { rules: [] });
+      expect(listTasks(db, { status: "pending" })).toHaveLength(1);
+    });
+
+    it("saves at least the change of the older line when nobody can read it the last time", async () => {
+      const now = changesTheGym();
+      db.$client.prepare("update memory_maintenance_tasks set attempts = 2").run();
+      expect(await read(unreadable, { rules: [] })).toContain(now);
+      expect(listTasks(db, {}).map(({ status }) => status)).toEqual(["completed"]);
+    });
+
+    it("thinks about the message when nobody can read the last answer either", async () => {
+      stub.corrected = { notes: [], left_out: [{ text, words: MESSAGE }] };
+      db.$client.prepare("update memory_maintenance_tasks set attempts = 2").run();
+      expect(await read(unreadable, { rules: [] })).toEqual([text]);
+      expect(listTasks(db, {}).map(({ status }) => status)).toEqual(["completed"]);
+    });
+
+    it("reads the message again later when the first answer holds no list at all, also beside a change of an older line", async () => {
+      changesTheGym();
+      await read({ summary: "He speaks about the queue." }, { rules: [] });
       expect(listTasks(db, { status: "pending" })).toHaveLength(1);
     });
 
@@ -217,9 +237,10 @@ describe("the second look", () => {
 
     it.each([["an errand", { notes: [{ note: 1, kind: "errand" }] }, "He says", overlooked], ["found without a thought", { notes: [] }, "", overlooked],
       ["the agent's, because he only says ok to it", { notes: [] }, "He says", { notes: [], left_out: [{ text: LINE, words: "ok" }] }],
-      ["the agent's, because he only says sounds good to it", { notes: [] }, "He says", { notes: [], left_out: [{ text: LINE, words: "sounds good" }] }]])("saves nothing that is %s", async (_, lasting, thoughts, corrected) => {
+      ["the agent's, because he only says sounds good to it", { notes: [] }, "He says", { notes: [], left_out: [{ text: LINE, words: "sounds good" }] }],
+      ["the agent's, because he only says no thanks to it", { notes: [] }, "He says", { notes: [], left_out: [{ text: LINE, words: "no thanks" }] }]])("saves nothing that is %s", async (_, lasting, thoughts, corrected) => {
       Object.assign(stub, { corrected, lasting, thoughts });
-      enqueueExtractRulesFromPrompt(db, { prompt_id: "m-2", raw_prompt: "ok sounds good what is the idea here?", repo: "acme/shop", path: null, agent: "claude-code", session_id: "s2", queued_for: "own", agent_said: "Shall Drita own the support queue? Just say ok." });
+      enqueueExtractRulesFromPrompt(db, { prompt_id: "m-2", raw_prompt: "ok sounds good, no thanks, what is the idea here?", repo: "acme/shop", path: null, agent: "claude-code", session_id: "s2", queued_for: "own", agent_said: "Shall Drita own the support queue? Just say ok." });
       expect(await read({ rules: [] }, { rules: [] })).toEqual([]);
       expect(listTasks(db, { status: "pending" })).toHaveLength(0);
     });
@@ -233,7 +254,7 @@ describe("the second look", () => {
       expect(stub.proofread).toHaveLength(2);
     });
 
-    it.each(["no sounds please", "this is not good", "don't go on"])("takes %j for more than an ok", async (words) => {
+    it.each(["no sounds please", "this is not good", "don't go on", "no, keep it", "no"])("takes %j for more than an ok", async (words) => {
       stub.corrected = { notes: [], left_out: [{ text: LINE, words }] };
       closeDb();
       db = freshOwnStore();

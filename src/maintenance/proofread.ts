@@ -35,7 +35,7 @@ const NO_NOTES =
 /** They only take what the agent has named. */
 export const TAKING = stemsOf("yes yep yeah ok okay alright sure fine good great perfect nice cool agreed exactly ahead thanks thx pls please use take keep go one ja mire vazhdo");
 const onlyTakes = (words: string): boolean =>
-  !/\b(?:not|never|no (?!thanks|thx))|n['’]t\b/i.test(words) && stemsOf(words.replace(/\bsounds (?=fine|good|great|nice|perfect)/gi, "")).every((word) => TAKING.includes(word));
+  !/\b(?:not|never|no(?! (?:thanks|thx)))\b/i.test(words) && stemsOf(words.replace(/\bsounds (?=fine|good|great|nice|perfect)/gi, "")).every((word) => TAKING.includes(word));
 
 const FAULTS: readonly unknown[] = ["who", "narrow", "wide", "turned", "unclear", "added", "bare"];
 

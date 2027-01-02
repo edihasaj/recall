@@ -1,9 +1,11 @@
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resolveDaemonProviderEnvironment } from "../src/daemon/provider-env.js";
-import { closeDb, type RecallDb } from "../src/db/client.js";
+import { closeDb, initStandaloneDb, type RecallDb } from "../src/db/client.js";
 import { readDispatcherHealth } from "../src/doctor/report-health.js";
 import { formatDoctorReport } from "../src/doctor/report.js";
 import type { DoctorReport } from "../src/doctor/report-types.js";
@@ -72,11 +74,48 @@ describe("a program that checks the lines", () => {
     expect(lastCheck()).toEqual({ at: expect.any(String), error: null });
   });
 
-  it("gets no key and no setting of Recall", async () => {
+  it("gets nothing of the service but what a program needs to run", async () => {
+    vi.stubEnv("OPENAI_API_KEY", "a-key-of-somebody");
     program(says({ notes: [], left_out: [] }));
     await read();
-    expect(Object.keys(asked()[0]!.env).filter((name) => name.startsWith("RECALL"))).toEqual([]);
-    expect(JSON.stringify(asked())).not.toContain("the-key-of-the-server");
+    const needed = ["PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "LC_ALL", "TMPDIR", "TEMP", "TMP", "SystemRoot", "USERPROFILE", "APPDATA", "LOCALAPPDATA"];
+    // macOS gives this one to each program itself.
+    expect(Object.keys(asked()[0]!.env).filter((name) => ![...needed, "__CF_USER_TEXT_ENCODING"].includes(name))).toEqual([]);
+    expect(JSON.stringify(asked())).not.toMatch(/the-key-of-the-server|a-key-of-somebody/);
+  });
+
+  it.skipIf(process.platform === "win32")("leaves nothing behind that it has started, and nobody waits for that", async () => {
+    program(`const child = require("node:child_process").spawn("sleep", ["60"], { stdio: "inherit" });\nchild.unref();\nrequire("node:fs").writeFileSync(${JSON.stringify(join(dir, "pid"))}, String(child.pid));\n${says({ notes: [{ note: 1, fault: "turned", why: "the other way round", text: RIGHT }] })}`);
+    expect(await read()).toEqual([RIGHT]);
+    const pid = Number(readFileSync(join(dir, "pid"), "utf8"));
+    await vi.waitFor(() => expect(() => process.kill(pid, 0)).toThrow(), { timeout: 5_000 });
+  });
+
+  it.skipIf(process.platform === "win32")("ends with the service", async () => {
+    program(`require("node:fs").writeFileSync(${JSON.stringify(join(dir, "pid"))}, String(process.pid));\nsetTimeout(() => {}, 60_000);`);
+    const settings = Object.fromEntries(["URL", "MODEL", "KEY"].map((name) => [`RECALL_OWN_LLM_${name}`, process.env[`RECALL_OWN_LLM_${name}`]]));
+    const quiet = Object.fromEntries(["CLEANUP", "QUALITY_SNAPSHOT", "MAINTENANCE"].map((name) => [`RECALL_${name}_ENABLED`, "false"]));
+    mkdirSync(join(dir, "data"));
+    db = initStandaloneDb(join(dir, "data", "recall.db"));
+    await handlePromptHook({ text: MESSAGE, repo: "acme/shop", session_id: "s1", agent: "claude-code", typed: true, transcript_path: SESSION }, { db });
+    db.$client.close();
+    const port = await new Promise<number>((done) => { const one = createServer().listen(0, "127.0.0.1", () => { const at = (one.address() as { port: number }).port; one.close(() => done(at)); }); });
+    // Without the wrapper of tsx, which ends in another way than the service does.
+    const service = spawn(process.execPath, ["--import", "tsx", resolve("src/daemon.ts")], {
+      stdio: "ignore", env: { PATH: process.env.PATH, HOME: dir, RECALL_DATA_DIR: join(dir, "data"), RECALL_PORT: String(port), RECALL_EMBEDDINGS_DISABLED: "true", RECALL_CHECK_COMMAND: process.env.RECALL_CHECK_COMMAND, ...settings, ...quiet },
+    });
+    try {
+      await vi.waitFor(async () => {
+        await fetch(`http://127.0.0.1:${port}/dispatch/wake`, { method: "POST" });
+        expect(existsSync(join(dir, "pid"))).toBe(true);
+      }, { timeout: 15_000, interval: 200 });
+      const pid = Number(readFileSync(join(dir, "pid"), "utf8"));
+      expect(process.kill(pid, 0)).toBe(true);
+      await new Promise((done) => { service.once("exit", done); service.kill("SIGTERM"); });
+      await vi.waitFor(() => expect(() => process.kill(pid, 0)).toThrow(), { timeout: 3_000 });
+    } finally {
+      service.kill("SIGKILL");
+    }
   });
 
   it.each([
@@ -137,7 +176,7 @@ it.each([
   ["/tmp/1.jsonl", undefined], [null, undefined], [undefined, undefined],
 ])("takes the folder of the account from %s", (path, folder) => expect(profileOf(path)).toBe(folder));
 
-it.each([["1500", 1_500], ["600000", 120_000], ["long", 120_000], [undefined, 120_000]])("waits for %s no longer than the claim time allows", (setting, limit) => {
+it.each([["1500", 1_500], ["600000", 120_000], ["long", 120_000], ["-5", 120_000], ["0", 120_000], [undefined, 120_000]])("waits for %s no longer than the claim time allows", (setting, limit) => {
   vi.stubEnv("RECALL_CHECK_TIMEOUT_MS", setting);
   expect(checkLimitMs()).toBe(limit);
 });

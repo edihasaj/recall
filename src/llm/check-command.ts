@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { type ChildProcess, spawn } from "node:child_process";
 import { basename, isAbsolute } from "node:path";
 import type { RecallDb } from "../db/client.js";
 import { recordUsage } from "./usage.js";
@@ -6,7 +6,10 @@ import { recordUsage } from "./usage.js";
 /** Longest time one check may take. Then the own model is asked. */
 export const CHECK_TIMEOUT_MS = 120_000;
 /** A setting can make it shorter. For longer, the message is not claimed long enough. */
-export const checkLimitMs = (): number => Math.min(Number(process.env.RECALL_CHECK_TIMEOUT_MS) || CHECK_TIMEOUT_MS, CHECK_TIMEOUT_MS);
+export function checkLimitMs(): number {
+  const asked = Number(process.env.RECALL_CHECK_TIMEOUT_MS);
+  return asked > 0 ? Math.min(asked, CHECK_TIMEOUT_MS) : CHECK_TIMEOUT_MS;
+}
 const MOST_CHARACTERS = 200_000;
 /** What a program needs to run at all. Keys of Recall are not among it. */
 const PASSED_ON = ["PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "LC_ALL", "TMPDIR", "TEMP", "TMP", "SystemRoot", "USERPROFILE", "APPDATA", "LOCALAPPDATA"];
@@ -50,20 +53,30 @@ export async function askCheckCommand<T>(
   return answer;
 }
 
+/** The programs at work. Each is in a group of its own, so that what it has started ends with it. */
+const atWork = new Set<ChildProcess>();
+
+function endGroup(child: ChildProcess): void {
+  try {
+    if (process.platform === "win32" || child.pid === undefined) child.kill("SIGKILL");
+    else process.kill(-child.pid, "SIGKILL");
+  } catch {
+    // It has ended by itself.
+  }
+}
+
+/** When the service ends, no program goes on without it. */
+export const endChecks = (): void => atWork.forEach(endGroup);
+
 function run(command: string, question: CheckQuestion): Promise<string> {
   return new Promise((resolve, reject) => {
     if (!isAbsolute(command)) throw new Error("RECALL_CHECK_COMMAND is no absolute path");
     const env = Object.fromEntries(PASSED_ON.flatMap((name) => (process.env[name] === undefined ? [] : [[name, process.env[name]]])));
-    // In a group of its own, so that what it has started ends with it.
     const child = spawn(command, [], { env, stdio: ["pipe", "pipe", "ignore"], detached: process.platform !== "win32" });
+    atWork.add(child);
     const end = (reason: string): void => {
       reject(new Error(reason));
-      try {
-        if (process.platform === "win32" || child.pid === undefined) child.kill("SIGKILL");
-        else process.kill(-child.pid, "SIGKILL");
-      } catch {
-        // It has ended by itself.
-      }
+      endGroup(child);
     };
     const late = setTimeout(() => end("it took too long"), checkLimitMs());
     let said = "";
@@ -72,8 +85,10 @@ function run(command: string, question: CheckQuestion): Promise<string> {
       if (said.length > MOST_CHARACTERS) end("it wrote too much");
     });
     child.on("error", () => end("it could not be started"));
+    child.on("exit", () => endGroup(child));
     child.on("close", (code) => {
       clearTimeout(late);
+      atWork.delete(child);
       if (code === 0) resolve(said);
       else reject(new Error(`it ended with ${code}`));
     });

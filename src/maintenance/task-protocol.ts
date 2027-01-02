@@ -104,7 +104,7 @@ const NoteMemoryResult = z.object({
 const isNone = (rule: unknown): boolean => !rule || (typeof rule === "object" && "text" in rule && String(rule.text ?? "").trim() === "");
 /** Without a text, or with a place that nobody can read, one is no rule. When none of them is, the message is read again later. */
 const readable = (rules: unknown): unknown => {
-  if (!Array.isArray(rules)) return rules;
+  if (!Array.isArray(rules)) return rules === null || rules === "none" ? [] : rules;
   const told = rules.filter((rule) => !isNone(rule));
   const read = told.filter((rule) => ExtractedRule.pick({ text: true, path_scope: true }).safeParse(rule).success);
   return read.length > 0 ? read.slice(0, 10) : told;

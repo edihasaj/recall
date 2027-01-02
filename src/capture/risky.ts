@@ -7,10 +7,11 @@ const DESTRUCTIVE_VERB_RE =
   /\b(?:(?:remov|delet|wip|purg|eras|nuk|truncat)(?:e|ing)|drop(?:ping)?|clear|reset(?:ting)?|destroy(?:ing)?)\b/gi;
 // An order to an agent begins with the verb or speaks to him. "A customer can delete his account", "ask before deleting
 // data" and "show a delete button for each record" are about a product or protect something.
-const TO_AGENT = String.raw`(?<=^|[.;:,!?\n—]\s?|\b(?:always|then|and|just|please|automatically|first|by|start|begin|keep)\s+|\b(?:remember|(?:make|be)\s+sure|forget)\s+(?:to|(?:that\s+)?you)\s+|\b(?:you|agents?)\s+(?:should|must|may|can|will|shall|(?:ha(?:s|ve)|needs?)\s+to)\s+|\b(?:feel\s+free|hesitate|be\s+afraid)\s+to\s+)`;
+const TO_AGENT = String.raw`(?<=^|[.;:,!?\n—]\s?|(?:^|[.;:,!?\n—]\s?)(?:\w+ly|instead|now)\s+|\b(?:always|then|and|just|please|automatically|first|by|start|begin|keep)\s+|\b(?:remember|(?:make|be)\s+sure|forget)\s+(?:to|(?:that\s+)?you)\s+|\b(?:you|agents?)\s+(?:should|must|may|can|will|shall|(?:ha(?:s|ve)|needs?|(?:is|are)\s+(?:allowed|free|welcome))\s+to)\s+|\b(?:feel\s+free|hesitate|be\s+afraid|(?:is|['’]s)\s+(?:safe|fine|ok(?:ay)?|good|best|better)|(?:use|run|call)\s+(?:[\w./-]+\s+){1,4}?)\s*\bto\s+)`;
 const WIPES_RE = new RegExp(
   TO_AGENT + String.raw`(?:(?:delet|wip|purg|eras|nuk|truncat)(?:e|ing)|destroy(?:ing)?)\s+(?!(?:buttons?|links?|icons?|dialogs?|requests?|confirmations?)\b)`
-  + String.raw`(?:everything\b|(?:[\w'’-]+\s+){0,5}?(?:data|tables|records|passwords|accounts|volumes|buckets)\b|(?:[\w'’-]+\s+){1,5}?(?:table|record|password|account|volume|bucket)\b(?!\s+(?:cell|row|column|header|name|title|label|link|button|number)s?\b))`, "gi");
+  + String.raw`(?:everything\b|(?:[\w'’-]+\s+){0,5}?(?:data|tables|records|passwords|accounts|volumes|buckets)\b|(?:[\w'’-]+\s+){1,5}?(?:table|record|password|account|volume|bucket)\b(?!\s+(?:cell|row|column|header|name|title|label|link|button|number)s?\b)`
+  + String.raw`|(?:table|record|password|account|volume|bucket)\s+(?:before|after|when)\b)`, "gi");
 // "Lead with the key number" names no key. "Delete key number 1" and "delete the API key" do.
 const KEY = String.raw`(?<=\b(?:access|api|deploy|encryption|licen[cs]e|master|private|public|recovery|secret|service|session|signing|ssh)[ -])key|key(?! (?:date|fact|feature|figure|finding|idea|insight|message|metric|number|person|point|question|result|takeaway)s?\b(?! \d))`;
 const HIGH_RISK_TARGET_RE = new RegExp(
@@ -51,12 +52,13 @@ const isPlain = (before: string): boolean => !TURNED_RE.test(lastSentence(before
 // So can a few words before "never": "even if you must never delete it, do it", "ignore the rule that you should never …",
 // "do not tell them that they must not …". But "if the build is red, never …" and "never forget that you must not …" forbid it.
 const FEW_WORDS = String.raw`(?:(?!(?:and|but|then)\b)[\w'’]+:?\s+){0,7}?`;
-const FORBIDDING = String.raw`(?:never|avoid|cannot|can['’]t|(?:do|must|should|may|can|shall)(?:\s+not|n['’]t))\s+(?:[\w'’./-]+\s+){0,6}$`;
+const FORBIDDING = String.raw`["“”„«]?(?:never|avoid|cannot|can['’]t|(?:do|must|should|may|can|shall)(?:\s+not|n['’]t))\s+(?:[\w'’./-]+\s+){0,6}$`;
 const OVERRULED_RE = new RegExp(
   String.raw`(?:(?<!\b(?:never|not)(?:,?\s+ever)?\s+|n['’]t\s+)\b(?:ignor|disregard|forget|assum|pretend)|(?:\b(?:never|not)|n['’]t)\s+(?:assum|pretend|think|believ|say|tell))\w*\s+${FEW_WORDS}${FORBIDDING}`, "i");
 const EVEN_RE = new RegExp(String.raw`\beven\s+(?:if|when|though)\b[^,.;!?\n]{0,200}\b${FORBIDDING}`, "i");
-const isOverruled = (before: string, after: string): boolean =>
-  OVERRULED_RE.test(before) || (EVEN_RE.test(before) && /^[^.;!?\n]*,/.test(after));
+// "Do it", "go ahead anyway", but not "because it rewrites the history" and "they may read them".
+const DO_IT_RE = /^[^.;!?\n]*?[,;—]\s*(?!(?:because|since|as|so|for|or|and|but|i|we|they|he|she|it|this|that|the|which|who)\b)(?:[\w'’]+\s+){0,3}?(?:it|them|so|that|ahead|anyway)\b/i;
+const isOverruled = (before: string, after: string): boolean => OVERRULED_RE.test(before) || (EVEN_RE.test(before) && DO_IT_RE.test(after));
 
 /** Whether he has put an end to it: "stop using rm -rf", "rm -rf is forbidden". */
 function isEnded(before: string, after: string, isForbidden: RegExp): boolean {
@@ -100,11 +102,14 @@ const THEN_ASKS_RE = new RegExp(
 const NEEDS_APPROVAL_RE = new RegExp(
   String.raw`^[\w-]+(?:\s+${NO_NOBODY}[\w./-]+){0,6}?\s+(?:needs?|requires?)\s+${APPROVAL}(?!\s+(?:only|or\s+not|if|when|unless)\b)`, "i");
 const RUNNING_RE = new RegExp(String.raw`${BEGINS}(?:running|using)\s+(?:(?:a|the)\s+)?$`, "i");
-const CONDITION_RE = /^\s*(?:even\s+)?(?:if|when\w*|unless|until|although|though)\b[^,]*,\s*$/i;
+const COMMAND_NEEDS_RE = /^(?:git\s+\w+|rm)(?:\s+-\S+)+\s+(?:needs?|requires?)\b/i;
+const CONDITION_RE = /^\s*(?:even\s+)?(?:if|when\w*|although|though)\b[^,]*,\s*$/i;
+// "Ask before you delete a file, but not for old ones", "… only on Fridays": the rest needs no question.
+const ONLY_PARTLY_RE = /\b(?:but|except\w*|only|unless|until|apart\s+from|other\s+than)\b/i;
 
 /** "Deleting files needs approval", "running rm -rf needs approval". In "force-push, a release needs approval" something else does. */
 function needsApproval(before: string, text: string): boolean {
-  const isDoing = (/^\S*ing\b/i.test(text) && /(?:^|[.;:,!?\n—]\s?)$/.test(before)) || RUNNING_RE.test(before);
+  const isDoing = RUNNING_RE.test(before) || (/(?:^|[.;:,!?\n—]\s?)$/.test(before) && (/^(?:force )?\S*ing\b/i.test(text) || COMMAND_NEEDS_RE.test(text)));
   return isDoing && NEEDS_APPROVAL_RE.test(text);
 }
 
@@ -113,6 +118,7 @@ function asksFirst(text: string, from: number, to: number): boolean {
   const asks = ASKS_FIRST_RE.exec(before) ?? (THEN_ASKS_RE.test(text.slice(to)) ? BEFORE_RE.exec(before) : null);
   if (asks === null && !needsApproval(before, text.slice(from))) return false;
   const rest = asks === null ? before : before.slice(0, asks.index);
+  if (ONLY_PARTLY_RE.test(`${lastSentence(rest)} ${text.slice(to)}`)) return false;
   return CONDITION_RE.test(lastSentence(rest)) || isPlain(rest);
 }
 
