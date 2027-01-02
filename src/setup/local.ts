@@ -173,6 +173,7 @@ function setupAgent(
       ? skipped(`${agent} exposes no hook API — memory routes through MCP + rules file`)
       : configureHooks(agent, {
           configPath: hookConfigPath!,
+          cwd: options.cwd,
           dryRun: options.dryRun,
           paths: options.paths,
           scope: options.scope,

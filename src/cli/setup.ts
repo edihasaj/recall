@@ -39,7 +39,7 @@ export function registerSetupCommands(program: Command): void {
     .option("--scope <scope>", "Hook config scope: global or project", "global")
     .option("--no-prompt-injection", "Opt out of per-prompt memory injection (writes RECALL_HOOK_INJECT_PROMPT=false inline into the agent hook command)")
     .option("--no-claude-md", "Skip installing the managed CLAUDE.md memory-override block for Claude Code (the block stops Claude's built-in auto-memory from racing Recall)")
-    .option("--mcp-transport <transport>", "How Codex and Claude Code reach Recall: stdio (one process per chat) or http (the daemon's shared endpoint). Default: keep the current registration")
+    .option("--mcp-transport <transport>", "How Codex, Claude Code and Antigravity reach Recall: stdio (one process per chat) or http (the daemon's shared endpoint). Default: keep the current registration")
     .option("--daemon-port <port>", "Daemon port used by --mcp-transport http", process.env.RECALL_PORT ?? "7890")
     .option("--yes", "Skip confirmation prompt")
     .action(async (opts) => {

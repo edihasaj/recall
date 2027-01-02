@@ -32,7 +32,7 @@ export function resolveHookCommandPrefix(options: CodexHookInstallOptions): stri
   return `${shellQuote(nodePath)} ${shellQuote(cliPath)}`;
 }
 
-function shellQuote(value: string): string {
+export function shellQuote(value: string): string {
   return `'${value.replace(/'/g, `'\\''`)}'`;
 }
 
@@ -57,6 +57,6 @@ export function resolveCliPath(): string {
     return distCli;
   }
 
-  throw new Error("Unable to resolve Recall CLI path for Codex notify bridge");
+  throw new Error("Unable to resolve Recall CLI path for the hooks");
 }
 

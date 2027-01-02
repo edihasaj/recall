@@ -9,6 +9,7 @@ import {
 import { homedir } from "node:os";
 import { dirname, join, parse, resolve } from "node:path";
 import { getRepoContextArtifactPath } from "../artifacts/context.js";
+import { uninstallAntigravityHooks, unregisterAntigravityMcp } from "../agents/antigravity.js";
 import {
   uninstallClaudeCodeHooks,
   uninstallClaudeCodeMemoryOverride,
@@ -95,7 +96,7 @@ export function purgeLocalData(
   } else if (dryRun) {
     actions.push(...plannedIntegrationActions(repoRoots));
   } else {
-    actions.push(...removeIntegrations(repoRoots));
+    actions.push(...removeIntegrations(repoRoots, home));
     actions.push(removeDaemonService());
   }
 
@@ -215,6 +216,7 @@ function plannedIntegrationActions(repoRoots: string[]): PurgeAction[] {
     planned("service", defaultServiceLabel()),
     planned("integration", "Claude Code hooks, memory override, and Recall MCP"),
     planned("integration", "Codex hooks and Recall MCP"),
+    planned("integration", "Antigravity hooks and Recall MCP"),
   ];
   for (const agent of listAgentNames().filter(isHooklessAgent)) {
     actions.push(planned("integration", `${agent} Recall MCP and managed rules`));
@@ -225,7 +227,7 @@ function plannedIntegrationActions(repoRoots: string[]): PurgeAction[] {
   return actions;
 }
 
-function removeIntegrations(repoRoots: string[]): PurgeAction[] {
+function removeIntegrations(repoRoots: string[], home: string): PurgeAction[] {
   const actions: PurgeAction[] = [];
   actions.push(fromInstallResult(
     "Claude Code hooks",
@@ -236,6 +238,8 @@ function removeIntegrations(repoRoots: string[]): PurgeAction[] {
     uninstallClaudeCodeMemoryOverride(),
   ));
   actions.push(fromInstallResult("Codex hooks", uninstallCodexHooks()));
+  actions.push(fromInstallResult("Antigravity hooks", uninstallAntigravityHooks({ homeDir: home })));
+  actions.push(fromInstallResult("Antigravity MCP", unregisterAntigravityMcp({ homeDir: home })));
 
   actions.push(removeCliMcp("claude", ["mcp", "remove", "recall", "-s", "user"]));
   actions.push(removeCliMcp("codex", ["mcp", "remove", "recall"]));

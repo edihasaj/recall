@@ -22,7 +22,8 @@ export type AgentName =
   | "github-copilot"
   | "opencode"
   | "cursor"
-  | "windsurf";
+  | "windsurf"
+  | "antigravity";
 export type AdapterDetection = "installed" | "not-installed";
 export type SetupScope = "global" | "project";
 

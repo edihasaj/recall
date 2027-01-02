@@ -1,4 +1,5 @@
 import { basename, dirname, join } from "node:path";
+import { installAntigravityHooks, uninstallAntigravityHooks } from "../agents/antigravity.js";
 import { installClaudeCodeHooks, uninstallClaudeCodeHooks } from "../agents/claude-code.js";
 import { installCodexHooks, resolveCodexHookTargets, uninstallCodexHooks } from "../agents/codex.js";
 import type { AgentName } from "../agents/types.js";
@@ -9,6 +10,7 @@ export function configureHooks(
   agent: AgentName,
   options: {
     configPath: string;
+    cwd?: string;
     dryRun: boolean;
     paths: RuntimePaths;
     scope: SetupScope;
@@ -33,6 +35,19 @@ export function configureHooks(
       ? `would remove hooks from ${options.configPath}`
       : `would install hooks into ${options.configPath}${options.promptInjection === false ? " (prompt injection opt-out)" : ""}`;
     return ok(agent === "codex" ? describeCodexTargets(base, codexTargets) : base);
+  }
+
+  if (agent === "antigravity") {
+    const place = { scope: options.scope, cwd: options.cwd };
+    const result = options.uninstallHooks
+      ? uninstallAntigravityHooks(place)
+      : installAntigravityHooks({
+          ...place,
+          cliPath: options.paths.runtimeCliPath,
+          nodePath: options.paths.runtimeNodePath,
+          promptInjection: options.promptInjection,
+        });
+    return { enabled: true, ok: result.ok, message: result.message };
   }
 
   if (agent === "codex") {

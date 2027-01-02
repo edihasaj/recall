@@ -1,3 +1,4 @@
+import { antigravityAdapter } from "./antigravity.js";
 import { claudeCodeAdapter } from "./claude-code.js";
 import { codexAdapter } from "./codex.js";
 import { cursorAdapter } from "./cursor.js";
@@ -17,6 +18,7 @@ const adapters: Record<AgentName, AgentAdapter> = {
   windsurf: windsurfAdapter,
   "gemini-cli": geminiCliAdapter,
   qwen: qwenAdapter,
+  antigravity: antigravityAdapter,
 };
 
 /** Adapters that integrate through MCP + a rules file rather than lifecycle hooks. */

@@ -1,5 +1,11 @@
 import { existsSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
+import {
+  antigravityFilesWithoutMcp,
+  antigravityHookFiles,
+  antigravityHookProblem,
+  isAntigravityDetected,
+} from "../agents/antigravity.js";
 import { checkClaudeCodeMemoryOverride } from "../agents/claude-code.js";
 import { resolveCodexHomes } from "../agents/codex.js";
 import { isHooklessAgent, listAgentNames, resolveAdapter } from "../agents/index.js";
@@ -34,9 +40,11 @@ export interface AgentDoctorEntry {
 
 export function inspectAgentInstalls(homeDir?: string): AgentDoctorEntry[] {
   const home = homeDir ?? resolveUserHomeDir();
+  const antigravity = inspectAntigravityInstall(home);
   return [
     inspectClaudeCodeInstall(home),
     inspectCodexInstall(home),
+    ...(antigravity ? [antigravity] : []),
     // Hookless agents are only listed once detected — most users have none of
     // them and four permanent "not detected" rows would just be noise.
     ...listAgentNames()
@@ -236,6 +244,22 @@ function inspectCodexInstall(home: string): AgentDoctorEntry {
     config_path: primary.configPath,
     hook_path: primary.hooksPath,
     notes,
+  };
+}
+
+function inspectAntigravityInstall(home: string): AgentDoctorEntry | null {
+  if (!isAntigravityDetected(home)) return null;
+  const hookFiles = antigravityHookFiles({ homeDir: home });
+  const problems = hookFiles.map(antigravityHookProblem).filter((problem) => problem !== null);
+  const withoutMcp = antigravityFilesWithoutMcp({ homeDir: home });
+  return {
+    agent: "antigravity",
+    detected: true,
+    mcp: withoutMcp.length === 0,
+    hooks: problems.length === 0,
+    config_path: hookFiles[0]!,
+    hook_path: hookFiles[0]!,
+    notes: [...problems, ...withoutMcp.map((path) => `Recall MCP server not registered in ${path} — run \`recall setup\``)],
   };
 }
 

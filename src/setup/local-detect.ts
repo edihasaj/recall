@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { antigravityHookFiles } from "../agents/antigravity.js";
 import { listAgentNames, resolveAdapter } from "../agents/index.js";
 import type { AgentName } from "../agents/types.js";
 import { hasCommand, resolveUserHomeDir } from "../agents/utils.js";
@@ -24,6 +25,7 @@ export function detectAgent(agent: AgentName): boolean {
 }
 
 export function resolveHookConfigPath(agent: AgentName, scope: SetupScope, cwd: string): string {
+  if (agent === "antigravity") return antigravityHookFiles({ scope, cwd })[0]!;
   if (scope === "project") {
     return agent === "codex"
       ? join(cwd, ".codex", "config.toml")

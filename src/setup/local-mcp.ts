@@ -1,5 +1,6 @@
 import { mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { antigravityMcpFiles, registerAntigravityMcp } from "../agents/antigravity.js";
 import { resolveClaudeProfileConfigDirs } from "../agents/claude-profiles.js";
 import { resolveCodexHookTargets } from "../agents/codex.js";
 import { isHooklessAgent, resolveAdapter } from "../agents/index.js";
@@ -81,6 +82,19 @@ export function configureMcp(
       if (transport !== "http") ensureCodexStartupTimeout(target.configPath);
     }
     return ok(describeCodexTargets(`configured global Codex MCP server (${[...transports].join(", ")})`, targets));
+  }
+
+  if (agent === "antigravity") {
+    const place = { scope: options.scope, cwd: options.cwd };
+    if (options.dryRun) return ok(`would register Recall MCP server in ${antigravityMcpFiles(place).join(", ")}`);
+    const result = registerAntigravityMcp({
+      ...place,
+      nodePath: options.paths.runtimeNodePath,
+      mcpPath: options.paths.runtimeMcpPath,
+      transport: options.mcpTransport,
+      mcpUrl: options.mcpUrl,
+    });
+    return { enabled: true, ok: result.ok, message: result.message };
   }
 
   if (!hasCommand("claude")) return skipped("claude not found on PATH");

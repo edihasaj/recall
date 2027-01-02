@@ -1,11 +1,12 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { existsSync } from "node:fs";
+import { asObject, cloneJson, readJsonConfig, sameJson, writeJsonConfig } from "./json-config.js";
+import type { JsonObject } from "./json-config.js";
 import type { InstallResult } from "./types.js";
 
 // Shared JSON MCP-registration helper.
 //
-// Copilot CLI, Cursor, Windsurf and opencode all register MCP servers by
-// merging an entry into a JSON config file — same mechanic, three small
+// Copilot CLI, Cursor, Windsurf, opencode and Antigravity all register MCP
+// servers by merging an entry into a JSON config file — same mechanic, small
 // dialect differences: the container key ("mcpServers" vs "mcp") and the
 // shape of the entry itself (command+args vs a single command array).
 // Each adapter describes its dialect via McpJsonTarget and shares the
@@ -27,11 +28,9 @@ export interface McpJsonTarget {
   containerKey: string;
   /** Entry name inside the container. Defaults to "recall". */
   serverKey?: string;
-  /** Builds the dialect-specific server entry. */
-  buildEntry(spec: McpServerSpec): Record<string, unknown>;
+  /** Builds the dialect-specific server entry. `existing` is the one that stands there now. */
+  buildEntry(spec: McpServerSpec, existing: JsonObject | null): JsonObject;
 }
-
-type JsonObject = Record<string, unknown>;
 
 /** Entry shape used by Cursor and Windsurf (Claude Desktop dialect). */
 export function commandArgsEntry(spec: McpServerSpec): JsonObject {
@@ -72,7 +71,7 @@ export function writeMcpServerEntry(
     return { ok: false, changed: false, config_path: target.configPath, message: read.error };
   }
 
-  const next = clone(read.parsed);
+  const next = cloneJson(read.parsed);
   const container = ensureContainer(next, target.containerKey);
   if (!container) {
     return {
@@ -83,7 +82,7 @@ export function writeMcpServerEntry(
     };
   }
 
-  const desired = target.buildEntry(spec);
+  const desired = target.buildEntry(spec, asObject(container[serverKey]));
   if (sameJson(container[serverKey], desired)) {
     return {
       ok: true,
@@ -121,7 +120,7 @@ export function removeMcpServerEntry(target: McpJsonTarget): InstallResult {
     return { ok: false, changed: false, config_path: target.configPath, message: read.error };
   }
 
-  const next = clone(read.parsed);
+  const next = cloneJson(read.parsed);
   const container = asObject(next[target.containerKey]);
   if (!container || !(serverKey in container)) {
     return {
@@ -156,64 +155,9 @@ export function hasMcpServerEntry(target: McpJsonTarget): boolean {
   return Boolean(container && (target.serverKey ?? RECALL_SERVER_KEY) in container);
 }
 
-function readJsonConfig(configPath: string): {
-  raw: string | null;
-  parsed: JsonObject;
-  error?: string;
-} {
-  if (!existsSync(configPath)) return { raw: null, parsed: {} };
-
-  const raw = readFileSync(configPath, "utf-8");
-  if (raw.trim().length === 0) return { raw, parsed: {} };
-
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(raw);
-  } catch {
-    // Hand-edited configs (and opencode's .jsonc) may carry comments or a
-    // trailing comma. Rewriting would drop the user's edits, so bail loudly
-    // instead and let setup report it as a failed step.
-    return {
-      raw,
-      parsed: {},
-      error: `Could not parse ${configPath} as JSON — add the Recall MCP server manually`,
-    };
-  }
-
-  const object = asObject(parsed);
-  if (!object) {
-    return { raw, parsed: {}, error: `${configPath} must contain a JSON object` };
-  }
-  return { raw, parsed: object };
-}
-
-function writeJsonConfig(configPath: string, previousRaw: string | null, value: unknown) {
-  mkdirSync(dirname(configPath), { recursive: true });
-  if (previousRaw != null) {
-    writeFileSync(`${configPath}.recall.bak.${Date.now()}`, previousRaw);
-  }
-  const tmpPath = `${configPath}.tmp.${process.pid}`;
-  writeFileSync(tmpPath, `${JSON.stringify(value, null, 2)}\n`);
-  renameSync(tmpPath, configPath);
-}
-
 function ensureContainer(config: JsonObject, key: string): JsonObject | null {
   if (config[key] === undefined) {
     config[key] = {};
   }
   return asObject(config[key]);
-}
-
-function asObject(value: unknown): JsonObject | null {
-  return value && typeof value === "object" && !Array.isArray(value)
-    ? (value as JsonObject)
-    : null;
-}
-
-function clone(value: JsonObject): JsonObject {
-  return JSON.parse(JSON.stringify(value)) as JsonObject;
-}
-
-function sameJson(left: unknown, right: unknown): boolean {
-  return JSON.stringify(left) === JSON.stringify(right);
 }

@@ -18,6 +18,7 @@ const ALL_AGENTS = [
   "windsurf",
   "gemini-cli",
   "qwen",
+  "antigravity",
 ] as const;
 
 describe("agent adapter resolver", () => {
@@ -33,7 +34,7 @@ describe("agent adapter resolver", () => {
 
   it("throws on unknown adapters", () => {
     expect(() => resolveAdapter("aider")).toThrow(
-      "Unknown agent adapter: aider. Supported adapters: claude-code, codex, github-copilot, opencode, cursor, windsurf, gemini-cli, qwen. Reserved v2 stubs: gemini-cli, qwen.",
+      "Unknown agent adapter: aider. Supported adapters: claude-code, codex, github-copilot, opencode, cursor, windsurf, gemini-cli, qwen, antigravity. Reserved v2 stubs: gemini-cli, qwen.",
     );
   });
 
