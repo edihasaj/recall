@@ -38,6 +38,8 @@ export interface PromptHookInput {
   automated?: boolean;
   /** The agent runs in a terminal or an app in which a person types. Then a long text is his word too. */
   typed?: boolean;
+  /** He wants nothing said to his messages in this agent. The service does not see the settings of the agent. */
+  silent?: boolean;
 }
 
 /** With this tool Claude Code shows a card of questions. The user picks an answer on it or writes one, and sends no message. */

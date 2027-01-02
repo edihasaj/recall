@@ -337,7 +337,7 @@ elsewhere at the start of a session and with each message:
 | `Stop` | Notes [finished work](#finished-work) when the agent came to its end by itself |
 
 - A conversation gets the list once. When Antigravity has shortened the conversation, the agent has lost the list and gets it again. A conversation from before Recall was connected gets it with its next message, and its old messages are not read.
-- To know what is new, Recall reads the file of the conversation. In `~/.recall/antigravity` it keeps one small file for each conversation with the time of the last message that it has read, and deletes it after 90 days.
+- To know what is new, Recall reads the file of the conversation. In `~/.recall/antigravity` it keeps one small file for each conversation with the time of the last message that it has read, and deletes it after 90 days. A message that the background service could not take is tried again before the next calls of the model, for ten minutes.
 - A subagent of Antigravity gets nothing and is not read. A mere command for the program, such as `/compact`, is no message.
 - Antigravity waits for the hook before each call of its model. Most calls bring nothing new, and then it has its answer in about 0.04 seconds.
 - `recall setup` adds one entry, `recall`, to `~/.gemini/config/hooks.json`, and the MCP server to `~/.gemini/config/mcp_config.json`. With `--scope project` both go into the `.agents` folder of the project. T3 Code gives each of its Antigravity accounts a folder of its own with these two files. Setup connects each of them, and writes a file to which several of them link only once. The entries of other tools stay as they are, and when you switch the hooks off there (`"enabled": false`), they stay off.

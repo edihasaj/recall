@@ -16,7 +16,7 @@ import { answersInText } from "../src/hooks/question-card.js";
 import type { ProcessInfo } from "../src/hooks/started-by.js";
 import { listTasks } from "../src/maintenance/tasks.js";
 import { listActivityEvents } from "../src/models/activity.js";
-import { createMemory } from "../src/models/memory.js";
+import { confirmMemory, createMemory } from "../src/models/memory.js";
 import { clearOwnEnv, freshOwnStore, startOwnStub, useOwnEnv, type OwnStub } from "./helpers/own-server.js";
 
 // Google Antigravity calls its hooks before each call of its model. The shapes here are those that `agy acp` 1.6.4 gave.
@@ -68,6 +68,13 @@ describe("the instructions of T3 Code around the first message", () => {
   ])("are no part of it: %j", (text) => {
     expect(withoutInstructions(inT3(text))).toBe(text);
     expect(withoutInstructions(inOlderT3(text))).toBe(text);
+  });
+
+  it("are no part of it with other spaces between the tags either", () => {
+    const [request, text] = ["<user_request>From now on deploy on Mondays.</user_request>", "From now on deploy on Mondays."];
+    for (const message of [`${INSTRUCTIONS}\n${request}`, `${INSTRUCTIONS}${request}${MORE}`, `\n${request}\n${INSTRUCTIONS}`, `${request}   ${INSTRUCTIONS}${MORE}`]) {
+      expect(withoutInstructions(message)).toBe(text);
+    }
   });
 
   it.each(["<user_request>\nmy own tags\n</user_request>", "deploy it", "<t3_code_instructions>\nbroken off"])("are not looked for in %j", (text) => {
@@ -203,6 +210,7 @@ describe("who types in Antigravity", () => {
     ["an editor", ["agy acp", "/Applications/Zed.app/Contents/MacOS/zed"]],
     ["a terminal", ["agy @", "-zsh @", "login @"]],
     ["a terminal, with a first question", ["agy --prompt-interactive look at this @", "-zsh @"]],
+    ["a terminal, with a first question about a flag", ["agy --model m -i explain the -p flag of mkdir @", "-zsh @"]],
   ])("is a person in %s", (_, lines) => {
     expect(writer(...lines)).toBe("person");
   });
@@ -381,11 +389,39 @@ describe("the hooks of Antigravity", () => {
     expect(waiting().map(({ raw_prompt }) => raw_prompt)).toEqual(["Never deploy the shop on Fridays.", "Always ask Mira first."]);
   });
 
-  it("read messages also when he wants nothing said to them", async () => {
-    remembers("Deploy the shop on Mondays only.");
-    types("Never deploy the shop on Fridays.");
-    expect(await before(0, "Never deploy the shop on Fridays.", { silentOnMessages: true })).toEqual([expect.stringMatching(LIST)]);
-    expect(waiting()).toHaveLength(1);
+  it("read messages also when he wants nothing said to them, and then nothing counts as said", async () => {
+    vi.stubEnv("RECALL_SESSION_LIST", "off");
+    confirmMemory(db, remembers("Deploy the shop on Mondays only."));
+    const given = () => db.$client.prepare("select count(*) n from memory_injections").get() as { n: number };
+    types("On which day do we deploy the shop?");
+    const start = await before(0, "On which day do we deploy the shop?", { silentOnMessages: true });
+    expect([start.length, given().n]).toEqual([1, 1]);
+    types("Do we deploy the shop on Fridays?");
+    expect([await before(0, "Do we deploy the shop on Fridays?", { silentOnMessages: true }), given().n]).toEqual([[], 1]);
+    expect(waiting()).toHaveLength(2);
+  });
+
+  it("give what comes without the list only once, too", async () => {
+    vi.stubEnv("RECALL_SESSION_LIST", "off");
+    confirmMemory(db, remembers("Deploy the shop on Mondays only."));
+    const START = /^Recall \(acme\/shop\):\n[\s\S]*Deploy the shop on Mondays only/;
+    const turn = async (text: string) => { types(text); return before(0, text, { silentOnMessages: true }); };
+    expect(await turn("Please look at the shop.")).toEqual([expect.stringMatching(START)]);
+    expect(await turn("And at the cart.")).toEqual([]);
+    shortened();
+    expect(await before(1, "And at the cart.", { silentOnMessages: true })).toEqual([expect.stringMatching(START)]);
+    expect(await turn("And at the till.")).toEqual([]);
+  });
+
+  it("hand over what he types while the agent works also when the file came late", async () => {
+    const at = (seconds: number) => ({ created_at: new Date(Date.now() + seconds * 1_000).toISOString().replace(/\.\d+/, "") });
+    rmSync(file);
+    await before(0, "Please look at the shop.");
+    add("USER_EXPLICIT", "USER_INPUT", { content: "Please look at the shop.", ...at(-5) });
+    calls();
+    add("USER_EXPLICIT", "USER_INPUT", { content: "And never deploy the shop on Fridays.", ...at(5) });
+    await before(1, "And never deploy the shop on Fridays.");
+    expect(waiting().map(({ raw_prompt }) => raw_prompt)).toEqual(["Please look at the shop.", "And never deploy the shop on Fridays."]);
   });
 
   it("read his answers on a card", async () => {
@@ -441,12 +477,16 @@ describe("the hooks of Antigravity", () => {
 describe("the program of the hooks", () => {
   let server: Server;
   let asked: { path: string; body: Record<string, unknown> }[];
+  /** So many of the next messages the service cannot take. */
+  let faults: number;
   beforeEach(async () => {
     asked = [];
+    faults = 0;
     server = createServer((req, res) => {
       let body = "";
       req.on("data", (part) => { body += part; }).on("end", () => {
         asked.push({ path: req.url!, body: JSON.parse(body) });
+        if (req.url === "/hook/prompt" && faults-- > 0) return res.writeHead(500).end(JSON.stringify({ error: "the store is busy" }));
         const text = req.url === "/hook/session-start" ? "the list" : "the reminder";
         res.setHeader("Content-Type", "application/json").end(JSON.stringify(req.url === "/hook/session-list" ? {} : { injection: { text, as_it_is: true } }));
       });
@@ -485,10 +525,35 @@ describe("the program of the hooks", () => {
     expect(asked).toEqual([]);
   });
 
+  it("brings a message again that the service could not take, and all behind it, for ten minutes", async () => {
+    const minutesAgo = (minutes: number) => ({ created_at: new Date(Date.now() - minutes * 60_000).toISOString().replace(/\.\d+/, "") });
+    const typed = (content: string, minutes: number) => add("USER_EXPLICIT", "USER_INPUT", { content, ...minutesAgo(minutes) });
+    const texts = () => asked.splice(0).filter(({ path }) => path === "/hook/prompt").map(({ body }) => body.text);
+    faults = 1;
+    typed("first", 2);
+    await run(event());
+    expect(texts()).toEqual(["first"]);
+    typed("second", 1);
+    faults = 1;
+    await run(event({ invocationNum: 1, lastUserInput: "second" }));
+    expect(texts()).toEqual(["first"]);
+    await run(event({ invocationNum: 2, lastUserInput: "second" }));
+    await run(event({ invocationNum: 3, lastUserInput: "second" }));
+    expect(texts()).toEqual(["first", "second"]);
+    // One that no service can take must not hold up the others for good.
+    const late = { conversationId: "c2", rootConversationId: "c2", transcriptPath: file };
+    writeFileSync(file, "");
+    typed("first", 30);
+    faults = 1;
+    await run(event(late));
+    await run(event({ ...late, invocationNum: 1 }));
+    expect(texts()).toEqual(["first"]);
+  }, 30_000);
+
   it("keeps quiet about messages when he wants that", async () => {
     types("first");
     expect(JSON.parse((await run(event(), "--no-prompt-injection")).said)).toEqual({ injectSteps: [{ systemMessage: { systemMessage: "the list" } }] });
-    expect(asked.at(-1)!.path).toBe("/hook/prompt");
+    expect(asked.at(-1)).toMatchObject({ path: "/hook/prompt", body: { text: "first", silent: true } });
   });
 
   it("never stands in the way of Antigravity", async () => {

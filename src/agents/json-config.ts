@@ -1,5 +1,5 @@
-import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { existsSync, mkdirSync, readFileSync, readlinkSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { basename, dirname, join, resolve } from "node:path";
 
 // Reading and changing a JSON config file that belongs to another program.
 
@@ -38,19 +38,35 @@ export function readJsonConfig(configPath: string, whatToAdd = "the Recall MCP s
 }
 
 /**
+ * The file that a path leads to, also when it does not exist yet: then a link to it, or to its folder, is there already.
+ */
+export function fileBehind(path: string): string {
+  try {
+    return realpathSync(path);
+  } catch {
+    // It is not there, or the link to it leads nowhere yet.
+  }
+  let target = path;
+  try {
+    target = resolve(dirname(path), readlinkSync(path));
+  } catch {
+    // No link.
+  }
+  try {
+    return join(realpathSync(dirname(target)), basename(target));
+  } catch {
+    return target;
+  }
+}
+
+/**
  * Writes the whole file at once and keeps the previous text beside it. A
  * renamed file would take the place of a link and fork a file that several
  * profiles share, so the link is followed first. The file keeps its rights.
  */
 export function writeJsonConfig(configPath: string, previousRaw: string | null, value: unknown) {
-  let target = configPath;
-  let mode: number | undefined;
-  try {
-    target = realpathSync(configPath);
-    mode = statSync(target).mode & 0o777;
-  } catch {
-    // It does not exist yet: write it where it was asked for.
-  }
+  const target = fileBehind(configPath);
+  const mode = existsSync(target) ? statSync(target).mode & 0o777 : undefined;
   mkdirSync(dirname(target), { recursive: true });
   if (previousRaw != null) {
     writeFileSync(`${target}.recall.bak.${Date.now()}`, previousRaw, { mode });

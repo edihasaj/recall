@@ -1,7 +1,7 @@
-import { existsSync, readdirSync, realpathSync, statSync } from "node:fs";
+import { existsSync, readdirSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { resolveCliPath, shellQuote } from "./codex-command.js";
-import { asObject, cloneJson, readJsonConfig, sameJson, writeJsonConfig } from "./json-config.js";
+import { asObject, cloneJson, fileBehind, readJsonConfig, sameJson, writeJsonConfig } from "./json-config.js";
 import type { JsonObject } from "./json-config.js";
 import { hasMcpServerEntry, removeMcpServerEntry, writeMcpServerEntry } from "./mcp-json.js";
 import type { McpJsonTarget } from "./mcp-json.js";
@@ -48,8 +48,15 @@ export interface AntigravityMcpOptions extends McpFallbackOptions {
 }
 
 export function isAntigravityDetected(home = resolveUserHomeDir()): boolean {
-  return hasCommand("agy")
+  // An app that looks for it does not always have the path of the terminal.
+  return hasCommand("agy") || foldersOfT3(home).length > 0
     || ["antigravity", "antigravity-cli", "antigravity-ide"].some((folder) => existsSync(join(home, ".gemini", folder)));
+}
+
+/** One for each Antigravity account in T3 Code. */
+function foldersOfT3(home: string): string[] {
+  const accounts = join(home, ".t3", "userdata", "providers", "antigravity");
+  return namesIn(accounts).map((account) => join(accounts, account, "config")).filter(isFolder);
 }
 
 export const antigravityHookFiles = (place: AntigravityPlace = {}) => filesNamed(HOOKS_FILE, place);
@@ -59,15 +66,10 @@ export const antigravityMcpFiles = (place: AntigravityPlace = {}) => filesNamed(
 function filesNamed(name: string, place: AntigravityPlace): string[] {
   if (place.scope === "project") return [join(place.cwd ?? process.cwd(), ".agents", name)];
   const home = place.homeDir ?? resolveUserHomeDir();
-  const accounts = join(home, ".t3", "userdata", "providers", "antigravity");
-  const folders = [
-    join(home, ".gemini", "config"),
-    ...namesIn(accounts).map((account) => join(accounts, account, "config")).filter(isFolder),
-  ];
   const byFile = new Map<string, string>();
-  for (const folder of folders) {
+  for (const folder of [join(home, ".gemini", "config"), ...foldersOfT3(home)]) {
     const path = join(folder, name);
-    const file = realPathOf(path);
+    const file = fileBehind(path);
     if (!byFile.has(file)) byFile.set(file, path);
   }
   return [...byFile.values()];
@@ -75,15 +77,16 @@ function filesNamed(name: string, place: AntigravityPlace): string[] {
 
 // --- Hooks ---------------------------------------------------------------------
 
-/** Antigravity runs it with sh, on Windows with cmd.exe. That one trips over quotes, so there only a path with a space has them. */
+/** Antigravity runs it with sh, on Windows with cmd.exe. That one takes off the outer quotes of a command that begins with one. */
 export function antigravityHookCommand(
   nodePath: string,
   hookPath: string,
   promptInjection = true,
   platform: NodeJS.Platform = process.platform,
 ): string {
-  const quote = platform === "win32" ? (path: string) => (path.includes(" ") ? `"${path}"` : path) : shellQuote;
-  return `${quote(nodePath)} ${quote(hookPath)}${promptInjection ? "" : " --no-prompt-injection"}`;
+  const isWindows = platform === "win32";
+  const [node, hook] = [nodePath, hookPath].map(isWindows ? (path) => (path.includes(" ") ? `"${path}"` : path) : shellQuote);
+  return `${isWindows && node!.startsWith('"') ? "call " : ""}${node} ${hook}${promptInjection ? "" : " --no-prompt-injection"}`;
 }
 
 export function installAntigravityHooks(options: AntigravityHookOptions = {}): InstallResult {
@@ -137,10 +140,13 @@ export function antigravityHookProblem(path: string): string | null {
   if (!HOOK_EVENTS.every((event) => commandsIn(entry[event]).length > 0)) {
     return `The Recall hooks in ${path} are not complete — run \`recall setup\``;
   }
-  const program = /'([^']+antigravity-hook\.js)'|"([^"]+antigravity-hook\.js)"|(\S+antigravity-hook\.js)/.exec(command);
-  const file = program?.[1] ?? program?.[2] ?? program?.[3];
-  return file && !existsSync(file) ? `${file} in ${path} no longer exists — run \`recall setup\`` : null;
+  const program = wordsIn(command).find((word) => word.endsWith(HOOK_PROGRAM));
+  return program && !existsSync(program) ? `${program} in ${path} no longer exists — run \`recall setup\`` : null;
 }
+
+/** The words of a command as a shell reads them. A backslash stands there only in front of a quote, and in paths of Windows. */
+const wordsIn = (command: string): string[] =>
+  (command.match(/(?:'[^']*'|"[^"]*"|\\'|[^\s'"])+/g) ?? []).map((word) => word.replace(/'([^']*)'|"([^"]*)"|\\(')/g, "$1$2$3"));
 
 /** Every command of an entry, or of one event in it, also those that belong to a tool. */
 function commandsIn(value: unknown): string[] {
@@ -215,14 +221,6 @@ function isFolder(path: string): boolean {
     return statSync(path).isDirectory();
   } catch {
     return false;
-  }
-}
-
-function realPathOf(path: string): string {
-  try {
-    return realpathSync(path);
-  } catch {
-    return path;
   }
 }
 

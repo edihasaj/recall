@@ -102,9 +102,10 @@ export function registerHookCommands(program: Command): void {
               prev_assistant_turn: opts.prevAssistant,
               recent_tool_calls: parseRecentToolCallsOption(opts.recentTools),
             };
-      const result = await executePromptHook(input);
-      // The service does not know with which settings this agent was started.
-      if (stdinAgent && result.injection && process.env.RECALL_HOOK_INJECT_PROMPT !== "false") {
+      // The service does not know with which settings this agent was started, and an older one does not listen to it.
+      const silent = process.env.RECALL_HOOK_INJECT_PROMPT === "false";
+      const result = await executePromptHook(silent ? { ...input, silent } : input);
+      if (stdinAgent && result.injection && !silent) {
         const output = {
           hookSpecificOutput: {
             hookEventName: "UserPromptSubmit",

@@ -60,6 +60,9 @@ export function isStartedByProgram(processes: readonly ProcessInfo[], from: numb
 
 /** With one of these `agy` answers a single question and ends. */
 const ASKED_ONCE = /^--?(?:p|print|prompt)(?:=|$)/;
+/** With one of these it goes on after the first message, and that one can hold any word. */
+const GOES_ON = /^--?(?:i|prompt-interactive)(?:=|$)/;
+const isAskedOnce = (args: readonly string[]): boolean => ASKED_ONCE.test(args.find((arg) => ASKED_ONCE.test(arg) || GOES_ON.test(arg)) ?? "");
 
 /**
  * Whether a person types in the Antigravity whose hook runs as process `from`: in an app that started `agy acp`, or in a
@@ -71,7 +74,7 @@ export function isTypedInAntigravity(processes: readonly ProcessInfo[], from: nu
   // At most a shell stands between the two.
   for (let up = 0; one && up < 3 && !ANTIGRAVITY.test(one.args[0] ?? ""); up++) one = byPid.get(one.ppid);
   if (!one || !ANTIGRAVITY.test(one.args[0] ?? "")) return null;
-  if (one.args.some((arg) => ASKED_ONCE.test(arg)) || isStartedByProgram(processes, one.pid)) return false;
+  if (isAskedOnce(one.args) || isStartedByProgram(processes, one.pid)) return false;
   return isServer(one.args) || (one.has_terminal && one.args[1] !== "server") ? true : null;
 }
 

@@ -99,6 +99,20 @@ describe("where Antigravity is", () => {
     expect(antigravityHookFiles({ homeDir: home })).toEqual([hooksFile]);
   });
 
+  it("lists it once also while it is not there yet and only the links are", () => {
+    mkdirSync(dirname(hooksFile), { recursive: true });
+    symlinkSync(hooksFile, join(t3Folder("a"), "hooks.json"));
+    mkdirSync(dirname(dirname(t3Folder("x"))), { recursive: true });
+    rmSync(t3Folder("x"), { recursive: true });
+    symlinkSync(dirname(hooksFile), join(home, ".t3", "userdata", "providers", "antigravity", "x", "config"));
+    expect(antigravityHookFiles({ homeDir: home })).toEqual([hooksFile]);
+  });
+
+  it("is found in T3 Code, too, where an app without the path of the terminal looks for it", () => {
+    t3Folder("a");
+    expect(isAntigravityDetected(home)).toBe(true);
+  });
+
   it("has a place of its own in a project", () => {
     expect(antigravityHookFiles({ homeDir: home, scope: "project", cwd: "/work/shop" })).toEqual(["/work/shop/.agents/hooks.json"]);
   });
@@ -147,6 +161,15 @@ describe("the hooks", () => {
     expect(statSync(shared).mode & 0o777).toBe(0o600);
   });
 
+  it("go through a link to a file that is not there yet", () => {
+    const shared = join(root, "dotfiles", "hooks.json");
+    mkdirSync(dirname(hooksFile), { recursive: true });
+    symlinkSync(shared, hooksFile);
+    expect(install()).toMatchObject({ ok: true, changed: true });
+    expect(lstatSync(hooksFile).isSymbolicLink()).toBe(true);
+    expect(read(shared).recall).toBeTruthy();
+  });
+
   it("come into each account of T3 Code that has a file of its own", () => {
     write(join(t3Folder("a"), "hooks.json"), OTHER);
     const empty = t3Folder("b");
@@ -190,9 +213,11 @@ describe("the hooks", () => {
     expect(run(antigravityHookCommand(join(odd, "node"), join(odd, "hook.js"), false))).toBe(`${odd}/hook.js|--no-prompt-injection|`);
   });
 
-  it("have quotes for cmd.exe only around a path with a space", () => {
-    expect(antigravityHookCommand("C:\\Program Files\\nodejs\\node.exe", "C:\\npm\\antigravity-hook.js", true, "win32"))
-      .toBe('"C:\\Program Files\\nodejs\\node.exe" C:\\npm\\antigravity-hook.js');
+  it("never begin with a quote for cmd.exe, because it would take off the first and the last one", () => {
+    const command = (node: string, hook: string) => antigravityHookCommand(node, hook, true, "win32");
+    expect(command("C:\\node\\node.exe", "C:\\npm\\antigravity-hook.js")).toBe("C:\\node\\node.exe C:\\npm\\antigravity-hook.js");
+    expect(command("C:\\Program Files\\nodejs\\node.exe", "C:\\Users\\Jane Doe\\antigravity-hook.js"))
+      .toBe('call "C:\\Program Files\\nodejs\\node.exe" "C:\\Users\\Jane Doe\\antigravity-hook.js"');
   });
 });
 
@@ -253,11 +278,13 @@ describe("recall setup", () => {
     expect(readdirSync(join(project, ".agents")).sort()).toEqual(["hooks.json", "mcp_config.json"]);
   });
 
-  it("only tells what it would do in a dry run", () => {
+  it("only tells what it would do in a dry run, for each file", () => {
+    const account = t3Folder("a");
     const result = setup({ dryRun: true });
-    expect(result.hooks.message).toContain(hooksFile);
-    expect(result.mcp.message).toContain(mcpFile);
+    expect(result.hooks.message).toContain(`${hooksFile}, ${account}/hooks.json`);
+    expect(result.mcp.message).toContain(`${mcpFile}, ${account}/mcp_config.json`);
     expect(existsSync(join(home, ".gemini"))).toBe(false);
+    expect(readdirSync(account)).toEqual([]);
   });
 
   it("does one half when only that is wanted, and takes the hooks out again", () => {
@@ -273,10 +300,10 @@ describe("recall setup", () => {
 describe("recall doctor", () => {
   const found = () => inspectAgentInstalls(home).find((one) => one.agent === "antigravity");
 
-  function installed(): void {
-    for (const file of ["cli.js", "antigravity-hook.js"]) write(join(home, "dist", file), "");
+  function installed(dist = join(home, "dist")): void {
+    for (const file of ["cli.js", "antigravity-hook.js"]) write(join(dist, file), "");
     mkdirSync(join(home, ".gemini", "antigravity-cli"), { recursive: true });
-    install({ cliPath: join(home, "dist", "cli.js") });
+    install({ cliPath: join(dist, "cli.js") });
     register();
   }
 
@@ -284,8 +311,8 @@ describe("recall doctor", () => {
     expect(found()).toBeUndefined();
   });
 
-  it("has nothing to say when both are connected", () => {
-    installed();
+  it.each(["dist", "it's a \"dist\" of mine"])("has nothing to say when both are connected from %s", (folder) => {
+    installed(join(home, folder));
     expect(found()).toMatchObject({ detected: true, hooks: true, mcp: true, notes: [] });
   });
 

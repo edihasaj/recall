@@ -1,5 +1,6 @@
 import { withoutInstructions } from "../capture/attached.js";
-import { noteReadUntil, readConversation, readUntilIn, type Conversation } from "./antigravity-file.js";
+import { isGivenAtStart } from "../compiler/list-heading.js";
+import { note, notedAbout, readConversation, untilNow, type Conversation, type TypedMessage } from "./antigravity-file.js";
 import { logHookError } from "./hook-errors.js";
 import type { HookExecutionOptions } from "./hook-types.js";
 import { lastAnswerIn } from "./last-answer.js";
@@ -14,6 +15,8 @@ const CARD = "ask_question";
 /** Why a turn ended that the agent itself brought to its end. */
 const ENDED_BY_ITSELF = "NO_TOOL_CALL";
 const MOST_OF_AN_ANSWER = 20_000;
+/** So long a message that Recall could not take is tried again before each call of the model. */
+const TRY_AGAIN_FOR_MS = 10 * 60_000;
 /** "/compact" and the like are for the program. Claude Code and Codex do not pass them on, but this one does. */
 const COMMAND_ALONE = /^\/[\w:-]+$/;
 
@@ -68,49 +71,59 @@ export async function answerAntigravity(event: AntigravityEvent, options: Option
 }
 
 async function beforeCall(event: AntigravityEvent, session: Session, options: Options): Promise<string[]> {
-  const readUntil = readUntilIn(session.session_id);
+  const { readUntil, givenAt } = notedAbout(session.session_id);
   const conversation = readConversation(event.transcriptPath, readUntil);
   const messages = newMessages(event, conversation, readUntil === null);
-  const needsList = conversation?.hasList !== true
-    && (event.invocationNum === 0 || messages.length > 0 || conversation?.isShortened === true);
+  const noted = { readUntil: conversation?.last?.at ?? (event.invocationNum === 0 ? untilNow() : readUntil), givenAt };
   const notes: string[] = [];
+
+  const summaryAt = conversation?.summaryAt ?? "";
+  const needsList = conversation?.hasList !== true && givenAt !== summaryAt
+    && (event.invocationNum === 0 || messages.length > 0 || conversation?.isShortened === true);
   // Without the file nobody can tell whether the list stands in the conversation. Then it is given only once.
-  if (needsList) await attempt("list", async () => notes.push(...await theList(session, conversation ? "startup" : "resume", options)));
-  if (messages.length > 0) {
-    await attempt("message", async () => {
-      const matches = await onMessages(messages, event, session, options);
-      if (!options.silentOnMessages) notes.push(...matches);
-    });
+  const list = needsList ? await attempt("list", () => theList(session, conversation ? "startup" : "resume", options)) : null;
+  if (list) notes.push(...list);
+  // The few lines that come when the list is switched off have no heading by which they could be found again.
+  if (list && list.length > 0 && !list.some(isGivenAtStart)) noted.givenAt = summaryAt;
+
+  for (const message of messages) {
+    const matches = await attempt("message", () => onMessage(message.text, event, session, options));
+    if (matches) notes.push(...matches);
+    else if (isYoung(message)) {
+      // The next call of the model brings this one again, and all behind it.
+      noted.readUntil = rightBefore(message);
+      break;
+    }
   }
   // Not before: when Antigravity ends this program, because it takes too long, the next call brings the message again.
-  const last = conversation?.last;
-  if (last && last.at !== readUntil) await attempt("mark", async () => noteReadUntil(session.session_id, last.at));
+  if (noted.readUntil !== readUntil || noted.givenAt !== givenAt) await attempt("mark", async () => note(session.session_id, noted));
   return notes;
 }
 
 /** What he has typed since the call before, the oldest first. */
-function newMessages(event: AntigravityEvent, conversation: Conversation | null, isUnknown: boolean): string[] {
+function newMessages(event: AntigravityEvent, conversation: Conversation | null, isUnknown: boolean): TypedMessage[] {
   const beginsTurn = event.invocationNum === 0;
   const last = conversation?.last;
   // All that stands in a conversation from before Recall was there is old, apart from the message that begins this turn.
   const fresh = last && !isUnknown ? conversation.fresh : beginsTurn ? [last ?? { at: "", text: "" }] : [];
   return fresh
-    .map((message) => (message.at === (last?.at ?? "") ? event.lastUserInput || message.text : message.text))
-    .map((text) => withoutInstructions(text).trim())
-    .filter((text) => text !== "" && !COMMAND_ALONE.test(text));
+    .map(({ at, text }) => ({ at, text: withoutInstructions(at === (last?.at ?? "") ? event.lastUserInput || text : text).trim() }))
+    .filter(({ text }) => text !== "" && !COMMAND_ALONE.test(text));
 }
 
-/** Hands them to Recall, and gives back what it has to say to them. */
-async function onMessages(messages: readonly string[], event: AntigravityEvent, session: Session, options: Options): Promise<string[]> {
+const isYoung = ({ at }: TypedMessage): boolean => Date.now() - Date.parse(at.split(" ")[0]!) < TRY_AGAIN_FOR_MS;
+/** A little less than the place of this message, and more than that of the one before. */
+const rightBefore = ({ at }: TypedMessage): string => at.slice(0, -1);
+
+/** Hands a message to Recall, and gives back what it has to say to it. */
+async function onMessage(text: string, event: AntigravityEvent, session: Session, options: Options): Promise<string[]> {
   const { executePromptHook } = await import("./hook-client.js");
   const { formatInjectionContext } = await import("./session-hooks.js");
-  const writer = await whoWrites();
-  const notes: string[] = [];
-  for (const text of messages) {
-    const { injection } = await executePromptHook({ ...session, text, transcript_path: event.transcriptPath, ...writer }, options);
-    if (injection) notes.push(formatInjectionContext(injection));
-  }
-  return notes;
+  const silent = options.silentOnMessages === true;
+  const { injection } = await executePromptHook({
+    ...session, text, transcript_path: event.transcriptPath, ...await whoWrites(), ...(silent ? { silent } : {}),
+  }, options);
+  return injection && !silent ? [formatInjectionContext(injection)] : [];
 }
 
 async function theList(session: Session, source: "startup" | "resume", options: Options): Promise<string[]> {
@@ -148,11 +161,12 @@ async function whoWrites(): Promise<{ automated?: true; typed?: true }> {
   return writtenBy(antigravityPromptWriter());
 }
 
-/** A fault in one part costs neither the others nor the turn of the agent. */
-async function attempt(part: string, work: () => Promise<unknown>): Promise<void> {
+/** A fault in one part costs neither the others nor the turn of the agent. Null after one. */
+async function attempt<T>(part: string, work: () => Promise<T>): Promise<T | null> {
   try {
-    await work();
+    return await work();
   } catch (error) {
     logHookError(`antigravity ${part}`, error);
+    return null;
   }
 }

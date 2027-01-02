@@ -191,7 +191,7 @@ export async function handlePromptHook(
     // Per-session dedup prevents re-emitting the same memory; the relevance
     // floor keeps off-topic prompts silent. Set RECALL_HOOK_INJECT_PROMPT=false
     // to opt out (SessionStart-only injection still applies).
-    const promptInjectionEnabled = process.env.RECALL_HOOK_INJECT_PROMPT !== "false";
+    const promptInjectionEnabled = process.env.RECALL_HOOK_INJECT_PROMPT !== "false" && input.silent !== true;
     const injection = repo && promptInjectionEnabled && !generated
       ? await collectInjectionSurface(db, {
           repo,
