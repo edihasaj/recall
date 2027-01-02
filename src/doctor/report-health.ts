@@ -86,8 +86,7 @@ export function readCleanupHealth(dbPath: string): CleanupHealth | null {
     let pending = 0;
     if (names.has("memories")) {
       const row = sqlite.prepare(
-        // What an agent finished waits for nobody's yes.
-        "SELECT COUNT(*) AS n FROM memories WHERE status='candidate' AND source='user_correction' AND json_extract(capture_context, '$.finished_work') IS NULL",
+        "SELECT COUNT(*) AS n FROM memories WHERE status='candidate' AND source='user_correction'",
       ).get() as { n: number };
       pending = row.n;
     }

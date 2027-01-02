@@ -228,14 +228,17 @@ done, two still open and four with a wrong detail.
 Later sessions see these lines behind the list of your words. A heading of their own says that
 agents reported them, and that they are to look there before they call something missing or
 broken: the last 12 of the project, also those that an agent finished for it in another folder, or
-the last 12 of all outside of a project, each with its time. After 30 days they are dropped. When a later text of the same session says more about the
-same thing, the new line takes the place of the old one.
+the last 12 of all outside of a project, each with its time. After 30 days they are deleted. When a
+later text of the same session says more about the same thing, the new line takes the place of the
+old one.
 
-These lines are never your words: they set no rule, are never confirmed by themselves and wait for
-no answer of yours. They travel to your other computers with Recall Cloud like every memory. Only
-your own model reads the text of the agent, and it leaves the database when the job is done or
-given up. Set `RECALL_FINISHED_WORK=off` to keep none of it. When you choose the kinds of work for
-your model with `RECALL_DISPATCHER_KINDS`, name `note_finished_work` there, too.
+These lines are never your words. They stand in a table of their own, so nothing that searches,
+confirms, merges or sends your memories finds them. `recall finished` lists them, and
+`recall finished --remove <id>` throws a wrong one out. Only your own model reads the text of the
+agent, and it leaves the database when the job is done or given up.
+
+Set `RECALL_FINISHED_WORK=off` to keep none of it. When you choose the kinds of work for your model
+with `RECALL_DISPATCHER_KINDS`, name `note_finished_work` there, too.
 
 ## Delivery and pending preferences
 
@@ -409,8 +412,7 @@ says no more than you did: a number, a reason or a condition that only the agent
 The words that the model names have to stand in your message, otherwise the line stays a
 report. So does one that you never said, and one that was only an order for the moment. When your
 message has brought the same line already, no second one is made. And no report ends a line of yours:
-only your own word does that. Of 119 real reports, 57 had such a
-message behind them.
+only your own word does that. Of 119 real reports, 61 had such a message behind them.
 
 ### Path B — Regex fallback (no provider configured, or LLM explicitly disabled)
 

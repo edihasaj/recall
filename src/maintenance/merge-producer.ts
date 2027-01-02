@@ -6,7 +6,7 @@ import {
   loadEmbeddingConfigFromEnv,
   loadStoredVectors,
 } from "../embeddings/embeddings.js";
-import { isFinishedWorkCaptureContext, isUmpSourceCaptureContext } from "../capture/provenance.js";
+import { isUmpSourceCaptureContext } from "../capture/provenance.js";
 import { mergeConflict } from "../capture/merge-guard.js";
 import { insertTaskIdempotent } from "./task-queue.js";
 import type { EnqueueConfig } from "./task-queue.js";
@@ -32,7 +32,7 @@ export async function produceMergeDuplicateTasks(
     .where(inArray(memories.status, ["active", "candidate"]))
     .all()
     // A UMP source record is a protocol assertion whose duplicates are intentional: the same text with another time.
-    .filter((row) => !isUmpSourceCaptureContext(row.capture_context) && !isFinishedWorkCaptureContext(row.capture_context) && row.scope !== "session")
+    .filter((row) => !isUmpSourceCaptureContext(row.capture_context) && row.scope !== "session")
     .sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id));
   const vectors = loadStoredVectors(db, rows, embeddingConfig);
 

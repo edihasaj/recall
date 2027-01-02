@@ -56,6 +56,30 @@ export const memories = sqliteTable("memories", {
   uniqueIndex("uq_memories_dedupe_key").on(table.dedupe_key),
 ]));
 
+// What agents said they have finished. It is no memory of the user, so nothing that searches, cleans, merges, promotes or
+// sends memories may find it: it has a table of its own.
+export const finishedWork = sqliteTable("finished_work", {
+  id: text("id").primaryKey(),
+  text: text("text").notNull(),
+  /** The words of the agent that it comes from. */
+  quote: text("quote").notNull(),
+  /** The project of the session, null outside of any. */
+  repo: text("repo"),
+  agent: text("agent"),
+  session: text("session").notNull(),
+  /** When the agent wrote it. */
+  at: text("at").notNull(),
+  updated_at: text("updated_at").notNull(),
+  /** Set when a later note took its place, or somebody threw it out. The row stays, so that other devices learn of it. */
+  removed_at: text("removed_at"),
+  /** Its id in Recall Cloud when it came from another device. */
+  external_id: text("external_id"),
+}, (table) => ([
+  index("idx_finished_work_at").on(table.at),
+  index("idx_finished_work_session").on(table.session),
+  index("idx_finished_work_updated").on(table.updated_at),
+]));
+
 export const memoryEmbeddings = sqliteTable("memory_embeddings", {
   memory_id: text("memory_id")
     .primaryKey()

@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { clearKeychainReadCache } from "../src/credentials/keychain.js";
 import type { RecallDb } from "../src/db/client.js";
 import { createActivityEvent } from "../src/models/activity.js";
-import { createMemory, queryMemories } from "../src/models/memory.js";
+import { createMemory } from "../src/models/memory.js";
 import { handleSessionListHook, handleSessionStartHook } from "../src/cli/hook.js";
 import { noteFinishedWorkFromAnswer } from "../src/hooks/answer-hook.js";
 import { lastAnswerIn } from "../src/hooks/last-answer.js";
@@ -18,7 +18,6 @@ import { enqueueNoteFinishedWork, listTasks, peekTasks } from "../src/maintenanc
 import { memoryMaintenanceTasks } from "../src/db/schema.js";
 import { toldLines } from "../src/compiler/session-list.js";
 import { finishedWorkBlock } from "../src/compiler/finished-work.js";
-import { unconfirmedLabel } from "../src/compiler/context-query.js";
 import { installClaudeCodeHooks, uninstallClaudeCodeHooks } from "../src/agents/claude-code.js";
 import { freshOwnStore, startOwnStub, useOwnEnv, type OwnStub } from "./helpers/own-server.js";
 import { createServer, type Server } from "node:http";
@@ -26,11 +25,8 @@ import { eq } from "drizzle-orm";
 import { handleHooksRoutes } from "../src/daemon/routes/hooks.js";
 import { executeAnswerHook } from "../src/hooks/hook-client.js";
 import { handleSessionEndHook } from "../src/cli/hook.js";
-import { finishedWorkMemories } from "../src/models/finished-work.js";
-import { planDedupeExact } from "../src/maintenance/cleanup-dedupe.js";
-import { planPromotions } from "../src/maintenance/promote.js";
-import { isSimilarToRejectedFragment } from "../src/capture/correction-rejected.js";
-import { auditTrail, memories } from "../src/db/schema.js";
+import { finishedWorkNotes } from "../src/models/finished-work.js";
+import { finishedWork, memories } from "../src/db/schema.js";
 import { pruneMemories } from "../src/pruning/pruner.js";
 
 const ANSWER = "I deployed Recall 1.4.0 to the MacBook and ran the smoke tests. All 12 checks passed.";
@@ -40,6 +36,8 @@ let server: OwnStub | null = null;
 let db: RecallDb;
 
 function fresh() { db = freshOwnStore(); }
+/** The notes that stand there, the oldest first. */
+const texts = (): string[] => finishedWorkNotes(db).reverse().map(({ text }) => text);
 function typed(session_id: string, skipped?: string) {
   createActivityEvent(db, {
     session_id, source: "hook", event_type: "session_event", repo: "acme/cafe",
@@ -107,20 +105,21 @@ describe("finished work", () => {
     expect(keptFinishedWorkLines({ lines: [{ ...good, text: "The token sk-abcdefghijklmnopqrstuvwxyz123456 was deployed." }] }, ANSWER)).toHaveLength(0);
   });
 
-  it("stores a marked candidate, never a user word, and replaces only marked lines", () => {
-    const made = apply();
-    expect(made.memory_ids).toHaveLength(1);
-    const [mem] = queryMemories(db, { repo: "acme/cafe" });
-    expect(mem).toMatchObject({ type: "decision", source: "user_correction", status: "candidate", auto_inject: false });
-    expect(mem!.capture_context!.finished_work).toEqual({ at: AT, session: "s1" });
-    expect(mem!.evidence[0]).toMatchObject({ type: "session_correction", reported_by_agent: true });
+  it("keeps a note in a table of its own, and a later one takes its place", () => {
+    apply();
+    const [note] = finishedWorkNotes(db);
+    expect(note).toMatchObject({
+      text: "Recall 1.4.0 was deployed to the MacBook.", quote: "I deployed Recall 1.4.0 to the MacBook",
+      repo: "acme/cafe", agent: "claude-code", session: "s1", at: AT, removed_at: null, external_id: null,
+    });
+    // Nothing that searches, confirms, merges or sends the lines of the user can find it.
+    expect(db.select().from(memories).all()).toEqual([]);
     expect(toldLines(db, { repo: "acme/cafe", mode: "all" })).toHaveLength(0);
-    expect(unconfirmedLabel(mem!)).toContain("finished work");
     expect(finishedWorkBlock(db, "acme/cafe")!).toContain("Recall 1.4.0 was deployed");
-    // A second line replacing it removes the first.
-    apply(ANSWER, "Recall 1.4.0 was deployed to the MacBook and checked.", [1], [{ id: made.memory_ids![0]!, text: "Recall 1.4.0 was deployed to the MacBook." }]);
-    const all = queryMemories(db, { repo: "acme/cafe" });
-    expect(all.filter((m) => m.status !== "rejected")).toHaveLength(1);
+    apply(ANSWER, "Recall 1.4.0 was deployed to the MacBook and checked.", [1], [{ id: note!.id, text: note!.text }]);
+    expect(texts()).toEqual(["Recall 1.4.0 was deployed to the MacBook and checked."]);
+    // The row stays, so that other devices learn of it.
+    expect(db.select().from(finishedWork).all().find(({ id }) => id === note!.id)!.removed_at).toBeTruthy();
   });
 
   it("queues only with a typed prompt, a long answer and the own model", async () => {
@@ -180,7 +179,7 @@ describe("finished work", () => {
     expect(peekTasks(db, { kinds: ["note_finished_work"] })).toHaveLength(1);
     const report = await dispatchPendingTasks(db, { provider: "own", maxTasks: 5 });
     expect(report.applied).toBe(1);
-    expect(queryMemories(db, { repo: "acme/cafe" }).some((m) => m.text === "Recall 1.4.0 was deployed to the MacBook.")).toBe(true);
+    expect(texts()).toEqual(["Recall 1.4.0 was deployed to the MacBook."]);
     const [task] = listTasks(db, { kinds: ["note_finished_work"] });
     expect(task!.status).toBe("completed");
     expect("answer" in task!.payload).toBe(false);
@@ -201,7 +200,7 @@ describe("finished work", () => {
     noteFinishedWorkFromAnswer(db, { session_id: "s1", agent: "claude-code", repo: "acme/cafe", last_assistant_message: ANSWER });
     await dispatchPendingTasks(db, { provider: "own", maxTasks: 5 });
     expect(listTasks(db, { kinds: ["note_finished_work"] })[0]!.status).toBe("completed");
-    return queryMemories(db, { repo: "acme/cafe" }).map(({ text }) => text);
+    return texts();
   }
 
   it.each(["open", "other", "empty"])("keeps the note that the answer calls finished, and not the one that is '%s'", async (verdict) => {
@@ -257,24 +256,16 @@ describe("finished work", () => {
     expect(calls.some((url) => url.includes("/dispatch/wake"))).toBe(true);
   });
 
-  it("replaces by id, not by a place read at queue time", () => {
-    const a = apply(ANSWER, "First line about the MacBook.").memory_ids![0]!;
-    const b = apply(ANSWER, "Second line about the MacBook.").memory_ids![0]!;
+  it("replaces by id, not by a place read at queue time, and nothing of another session", () => {
+    const ids = ["First line about the MacBook.", "Second line about the MacBook."].map((text) => { apply(ANSWER, text); return finishedWorkNotes(db)[0]!.id; });
     apply(ANSWER, "Third line about the MacBook.");
-    apply(ANSWER, "New line about the MacBook.", [2], [{ id: a, text: "First line about the MacBook." }, { id: b, text: "Second line about the MacBook." }]);
-    const live = queryMemories(db, { repo: "acme/cafe" }).filter((m) => m.status !== "rejected").map((m) => m.text);
-    expect(live).toContain("First line about the MacBook.");
-    expect(live).not.toContain("Second line about the MacBook.");
-    expect(live).toContain("Third line about the MacBook.");
-    expect(live).toContain("New line about the MacBook.");
+    db.update(finishedWork).set({ session: "s9" }).where(eq(finishedWork.id, ids[0]!)).run();
+    apply(ANSWER, "New line about the MacBook.", [1, 2], ids.map((id) => ({ id, text: "" })));
+    expect(texts()).toEqual(["First line about the MacBook.", "Third line about the MacBook.", "New line about the MacBook."]);
   });
 
-  it("finds marked lines in SQL past 200 unmarked memories, by alias", () => {
-    for (let i = 0; i < 250; i++) {
-      createMemory(db, { type: "rule", text: `Rule number ${i} for the cafe.`, scope: "repo", repo: "acme/cafe", source: "user_correction", confidence: 0.9, evidence: [{ type: "session_correction", session: `u${i}`, timestamp: "2027-01-01T09:00:00.000Z", typed: true }] });
-    }
+  it("finds the project under its short name, too", () => {
     apply();
-    expect(finishedWorkMemories(db, { repos: ["acme/cafe"] })).toHaveLength(1);
     expect(finishedWorkBlock(db, "cafe")).toContain("Recall 1.4.0 was deployed");
   });
 
@@ -288,34 +279,17 @@ describe("finished work", () => {
     expect(finishedWorkBlock(db, "other/shop")).toBeNull();
   });
 
-  it("prunes finished work older than 30 days, dry run changes nothing", () => {
-    const oldAt = new Date(Date.now() - 40 * 86_400_000).toISOString();
-    applyNoteFinishedWork(db, { id: "t", kind: "note_finished_work", status: "claimed", priority: 13, repo: "acme/cafe", target_key: "x", payload: { session_id: "s1", repo: "acme/cafe", agent: "claude-code", at: oldAt, answer: ANSWER }, result: null, failure_reason: null, claimed_by: "t", claimed_at: null, claim_expires_at: null, submitted_at: null, completed_at: null, created_at: oldAt, attempts: 0, max_attempts: 3 } as never, { lines: [{ text: "Recall 1.4.0 was deployed to the MacBook.", quote: "I deployed Recall 1.4.0 to the MacBook", replaces: [] }] });
-    const oldId = queryMemories(db, { repo: "acme/cafe" })[0]!.id;
-    const dry = pruneMemories(db, { dry_run: true });
-    expect(dry.finished_work_rejected).toContain(oldId);
-    expect(queryMemories(db, { repo: "acme/cafe" }).find((m) => m.id === oldId)!.status).not.toBe("rejected");
-    const done = pruneMemories(db, {});
-    expect(done.finished_work_rejected).toContain(oldId);
-    expect(queryMemories(db, { repo: "acme/cafe" }).find((m) => m.id === oldId)!.status).toBe("rejected");
-    expect(db.select().from(auditTrail).where(eq(auditTrail.memory_id, oldId)).all().some((r) => r.reason === "finished_work_over")).toBe(true);
-  });
-
-  it("a rejected finished-work line does not block the user's words", () => {
-    const id = createMemory(db, { type: "decision", text: "Recall 1.4.0 was deployed to the MacBook.", scope: "repo", repo: "acme/cafe", source: "user_correction", confidence: 0.35, auto_inject: false, evidence: [{ type: "session_correction", session: "s1", timestamp: AT, reported_by_agent: true }], capture_context: { finished_work: { at: AT, session: "s1" } } });
-    db.update(memories).set({ status: "rejected", confidence: 0, dedupe_key: null }).where(eq(memories.id, id)).run();
-    db.insert(auditTrail).values({ id: "audit-1", memory_id: id, action: "rejected", actor: "mcp", reason: null, timestamp: new Date().toISOString() }).run();
-    expect(isSimilarToRejectedFragment(db, "Recall 1.4.0 was deployed to the MacBook.")).toBe(false);
-  });
-
-  it("other makers leave marked memories alone: dedupe and promotion", () => {
-    const text = "Recall 1.4.0 was deployed to the MacBook.";
-    const [noted] = apply(ANSWER, text).memory_ids!;
-    const his = createMemory(db, { type: "decision", text, scope: "repo", repo: "acme/cafe", source: "user_correction", confidence: 0.9, evidence: [{ type: "session_correction", session: "u1", timestamp: "2027-01-01T09:00:00.000Z", typed: true }] });
-    expect(his).not.toBe(noted);
-    expect(planDedupeExact(db)).toHaveLength(0);
-    db.update(memories).set({ repetition_count: 2 }).where(eq(memories.repo, "acme/cafe")).run();
-    expect(planPromotions(db, { fragmentReasons: () => [] }).map(({ memory_id }) => memory_id)).not.toContain(noted);
+  it("is deleted after 30 days, and a dry run changes nothing", () => {
+    apply();
+    const { id } = finishedWorkNotes(db)[0]!;
+    const atDay = (days: number) => db.update(finishedWork).set({ at: new Date(Date.now() - days * 86_400_000).toISOString() }).run();
+    atDay(29);
+    expect(pruneMemories(db).finished_work_deleted).toEqual([]);
+    atDay(31);
+    expect(pruneMemories(db, { dry_run: true })).toMatchObject({ finished_work_deleted: [id], total: 1 });
+    expect(texts()).toHaveLength(1);
+    expect(pruneMemories(db).finished_work_deleted).toEqual([id]);
+    expect(db.select().from(finishedWork).all()).toEqual([]);
   });
 
   it("handleSessionEndHook notes only with a last assistant turn, never from a transcript", async () => {

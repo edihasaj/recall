@@ -1,19 +1,25 @@
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { Command } from "commander";
 import { processCorrection } from "../src/capture/correction.js";
+import { registerMemoryCommands } from "../src/cli/memory.js";
 import { buildSessionList } from "../src/compiler/session-list.js";
 import { finishedWorkBlock } from "../src/compiler/finished-work.js";
 import { clearKeychainReadCache } from "../src/credentials/keychain.js";
-import { closeDb, type RecallDb } from "../src/db/client.js";
+import { closeDb, initDb, type RecallDb } from "../src/db/client.js";
+import { finishedWork } from "../src/db/schema.js";
 import { noteFinishedWorkFromAnswer } from "../src/hooks/answer-hook.js";
 import { executeAnswerHook } from "../src/hooks/hook-client.js";
 import { handlePromptHook, handleSessionStartHook } from "../src/cli/hook.js";
 import { dispatchPendingTasks } from "../src/maintenance/dispatcher.js";
 import { applyNoteFinishedWork } from "../src/maintenance/finished-work.js";
-import { enqueueNoteFinishedWork, listTasks, produceNoteMemoryTasks } from "../src/maintenance/tasks.js";
-import { confirmMemory, getMemory, queryMemories } from "../src/models/memory.js";
+import { enqueueNoteFinishedWork, listTasks } from "../src/maintenance/tasks.js";
+import { finishedWorkNotes } from "../src/models/finished-work.js";
+import { queryMemories } from "../src/models/memory.js";
 import { pruneMemories } from "../src/pruning/pruner.js";
 import { forgetNamed } from "../src/security/named-secrets.js";
-import { bumpSyncVersion, pushMemories } from "../src/sync/client.js";
 import { clearOwnEnv, freshOwnStore, startOwnStub, useOwnEnv, type OwnStub } from "./helpers/own-server.js";
 
 // What an agent finished stands beside the lines of the user. It is never one of them, and it never gets in their way.
@@ -38,10 +44,10 @@ beforeEach(async () => {
 });
 afterEach(async () => { closeDb(); await stub.close(); vi.useRealTimers(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); clearOwnEnv(); clearKeychainReadCache(); });
 
-/** A note of finished work, as the applier stores it. */
-function note(text = NOTE, where = repo, at = AN_HOUR_AGO): string | undefined {
+/** Notes it as the applier does. */
+function note(text = NOTE, where = repo, at = AN_HOUR_AGO): void {
   const payload = { session_id: "s1", repo: where, agent: "claude-code", at, answer: text, prior: [] };
-  return applyNoteFinishedWork(db, { id: "t", kind: "note_finished_work", repo: where, payload, created_at: at } as never, { lines: [{ text, quote: text, replaces: [] }] }).memory_ids![0];
+  applyNoteFinishedWork(db, { id: "t", kind: "note_finished_work", repo: where, payload, created_at: at } as never, { lines: [{ text, quote: text, replaces: [] }] });
 }
 const list = (): string => buildSessionList(db, { repo }).parts.map(({ text }) => text).join("\n");
 const says = (json: unknown) => stub.respond(() => ({ status: 200, json: { choices: [{ message: { content: JSON.stringify(json) } }] } }));
@@ -50,34 +56,21 @@ const dispatch = () => dispatchPendingTasks(db, { provider: "own", maxTasks: 5 }
 
 describe("what the user says himself", () => {
   it("is a line of his own, also in the very words of a note, and stays when the note goes", async () => {
-    const noted = note()!;
+    note();
     says({ rules: [{ text: NOTE, type: "decision", scope: "repo", confidence: 0.9, durability: "durable", durability_evidence: "the price list is online" }] });
     await types("the price list of our cafe is online now, by the way, and it stays there");
     await dispatch();
-    const his = queryMemories(db, { repo }).find(({ id }) => id !== noted)!;
-    expect(his.evidence[0]).toMatchObject({ typed: true });
-    expect(list()).toContain(NOTE);
-    expect(getMemory(db, noted)!.evidence).toHaveLength(1);
+    expect(queryMemories(db, {})).toMatchObject([{ text: NOTE, evidence: [{ typed: true }] }]);
     vi.useFakeTimers({ toFake: ["Date"], now: IN_40_DAYS });
-    expect(pruneMemories(db).finished_work_rejected).toEqual([noted]);
-    expect([getMemory(db, noted)!.status, getMemory(db, his.id)!.status]).toEqual(["rejected", "candidate"]);
+    expect(pruneMemories(db).finished_work_deleted).toHaveLength(1);
     expect(list()).toContain(NOTE);
   });
 
   it("is a line of his own without a model, too", async () => {
-    const noted = note()!;
+    note();
     clearOwnEnv();
-    const { ids } = await processCorrection(db, NOTE, { sessionId: "s2", repo, force_semantic_capture: true });
-    expect(ids).toEqual([expect.not.stringMatching(noted)]);
-    expect(getMemory(db, noted)!.evidence).toHaveLength(1);
+    expect((await processCorrection(db, NOTE, { sessionId: "s2", repo, force_semantic_capture: true })).ids).toHaveLength(1);
     expect(list()).toContain(NOTE);
-  });
-
-  it("is no yes to a note: it becomes no rule", () => {
-    const noted = note()!;
-    expect(confirmMemory(db, noted)).toBe(false);
-    expect(getMemory(db, noted)).toMatchObject({ status: "candidate", auto_inject: false });
-    expect(list()).toBe("");
   });
 
   it("needs the reminder in a session, and a note alone does not", async () => {
@@ -88,28 +81,48 @@ describe("what the user says himself", () => {
 });
 
 describe("a note", () => {
-  it("stands there once, whoever finishes the same thing again", () => {
+  it("stands there once, whoever finishes the same thing again, and under each name of the project", () => {
     note();
-    expect(note()).toBeUndefined();
-    expect(queryMemories(db, { repo })).toHaveLength(1);
-    // The same key as a line of the user would make one entry of both, here and on his other computers.
-    expect(db.$client.prepare("select count(*) as n from memories where dedupe_key is not null").get()).toEqual({ n: 0 });
+    note();
+    note("the price list of the cafe is online", "cafe");
+    expect(finishedWorkNotes(db)).toHaveLength(1);
+    note(NOTE, "other/shop");
+    expect(finishedWorkNotes(db)).toHaveLength(2);
   });
 
   it("goes after 30 days only in the project that is cleaned up", () => {
     const long_ago = new Date(Date.now() - 40 * 86_400_000).toISOString();
-    const [here, there] = [note(NOTE, repo, long_ago), note(NOTE, "acme/other", long_ago)];
-    expect(pruneMemories(db, { repo }).finished_work_rejected).toEqual([here]);
-    expect(getMemory(db, there!)!.status).toBe("candidate");
+    note(NOTE, repo, long_ago);
+    note(NOTE, "acme/other", long_ago);
+    expect(pruneMemories(db, { repo }).finished_work_deleted).toHaveLength(1);
+    expect(finishedWorkNotes(db)).toMatchObject([{ repo: "acme/other" }]);
   });
 
-  it("goes to no paid model and to no team", async () => {
-    bumpSyncVersion(db, note()!);
-    expect(produceNoteMemoryTasks(db, { max_per_kind: 10 })).toBe(0);
-    const fetchMock = vi.fn();
-    vi.stubGlobal("fetch", fetchMock);
-    expect(await pushMemories(db, { remote_url: "https://sync.example.com", api_key: "k", team_id: "t", auto_sync: false, sync_interval_seconds: 300 })).toMatchObject({ pushed: 0 });
-    expect(fetchMock).not.toHaveBeenCalled();
+  it("is listed and thrown out by a command", async () => {
+    vi.stubEnv("RECALL_DATA_DIR", mkdtempSync(join(tmpdir(), "recall-finished-")));
+    closeDb();
+    db = initDb();
+    note();
+    note("The shop takes cards now.", "acme/shop");
+    const [shop, cafe] = finishedWorkNotes(db).map(({ id }) => id);
+    const said = vi.spyOn(console, "log").mockImplementation(() => {});
+    const refused = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(process, "exit").mockImplementation(() => { throw new Error("exit"); });
+    const runs = async (...args: string[]): Promise<string> => {
+      said.mockClear();
+      const program = new Command();
+      registerMemoryCommands(program);
+      await program.parseAsync(["node", "recall", "finished", ...args]);
+      return said.mock.calls.join("\n");
+    };
+    expect(await runs()).toMatch(/acme\/shop {2}The shop takes cards now\.\n.*acme\/cafe {2}The price list/);
+    expect(await runs("--repo", "cafe")).not.toContain("shop");
+    await expect(runs("--remove", "none")).rejects.toThrow("exit");
+    await expect(runs("--remove", "")).rejects.toThrow("exit");
+    expect(refused.mock.calls.join()).toContain("Note not found: none");
+    await runs("--remove", shop!.slice(0, 8));
+    expect(finishedWorkNotes(db).map(({ id }) => id)).toEqual([cafe]);
+    vi.restoreAllMocks();
   });
 });
 
@@ -153,6 +166,18 @@ describe("the text at the end of a turn", () => {
     expect(payloads().join()).not.toMatch(/\b140592\b/);
   });
 
+  it("loses it also where it is noted already, and no key tells it", async () => {
+    note("The door of the store opens with 140592 now.");
+    queue();
+    const before = listTasks(db, { kinds: ["note_finished_work"] })[0]!.target_key;
+    await types("the door of the store opens with 140592, tell nobody");
+    stub.named = { secrets: ["140592"] };
+    await dispatchPendingTasks(db, { provider: "own", kinds: ["extract_rules_from_prompt"] });
+    expect(db.select().from(finishedWork).all()).toMatchObject([{ text: "The door of the store opens with [REDACTED] now.", quote: "The door of the store opens with [REDACTED] now." }]);
+    // Whoever knows the rest of the text could find the number with the old key.
+    expect(listTasks(db, { kinds: ["note_finished_work"] })[0]!.target_key).not.toBe(before);
+  });
+
   it("holds no agent up when the service is busy", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout"] });
     vi.stubGlobal("fetch", (_: unknown, { signal }: { signal: AbortSignal }) => new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason))));
@@ -166,7 +191,7 @@ describe("the text at the end of a turn", () => {
     queue();
     stub.named = "We have to look at";
     expect((await dispatch()).outcomes).toMatchObject([{ reason: expect.not.stringContaining("undefined") }]);
-    expect(queryMemories(db, { repo })).toEqual([]);
+    expect(finishedWorkNotes(db)).toEqual([]);
   });
 
   it("is shown nowhere but in the block", () => {

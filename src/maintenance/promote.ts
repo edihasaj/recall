@@ -16,7 +16,7 @@ import { maintenanceCleanupLog, memories } from "../db/schema.js";
 import { getMemory } from "../models/memory.js";
 import { rowToMemory } from "../models/memory-row.js";
 import { recordAuditWithSnapshot } from "../audit/trail.js";
-import { hasNonDurableProvenance, isFinishedWork } from "../capture/provenance.js";
+import { hasNonDurableProvenance } from "../capture/provenance.js";
 import { isHighRiskRule } from "../capture/correction.js";
 import { checkContradiction } from "../contradictions/detector.js";
 import {
@@ -123,8 +123,7 @@ export function evaluatePromotionCandidates(
   const items = db.select().from(memories)
     .where(eq(memories.status, "candidate"))
     .all()
-    .map(rowToMemory)
-    .filter((m) => !isFinishedWork(m));
+    .map(rowToMemory);
   const byId = new Map(items.map((m) => [m.id, m]));
   const evidence = collectPromotionEvidenceBatch(db, items, {
     now: opts.now,

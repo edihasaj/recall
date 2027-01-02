@@ -17,11 +17,10 @@ corrections, and selected assistant output. Recall applies redaction to
 recognized sensitive patterns, but you should only connect sources whose
 content you want retained in local memory.
 
-At the end of a turn, Recall may keep short lines about what an agent
-finished, for 30 days. After 30 days the pruner rejects them. They travel
-to your other computers with Recall Cloud like every memory. Only your own
-model reads the answer. The answer itself leaves the database when the job
-is done or given up.
+With a language model of your own, Recall also keeps short lines about what
+an agent finished, and deletes them after 30 days. Only your own model reads
+the text of the agent that they come from. That text leaves the database when
+the job is done or given up.
 
 ## Connected agents
 

@@ -8,7 +8,7 @@ import {
   memoryInjections,
 } from "../db/schema.js";
 import { appendEvidence, getMemory } from "../models/memory.js";
-import { hasNonDurableProvenance, isFinishedWorkCaptureContext, isUmpSourceCaptureContext, isUserWritten, isUsersOwn } from "../capture/provenance.js";
+import { hasNonDurableProvenance, isUmpSourceCaptureContext, isUserWritten, isUsersOwn } from "../capture/provenance.js";
 import { recordAuditWithSnapshot } from "../audit/trail.js";
 import { DEFAULT_ACTOR, type DedupeExactPlan } from "./cleanup-types.js";
 
@@ -49,7 +49,7 @@ export function planDedupeExact(db: RecallDb): DedupeExactPlan[] {
     // never takes part in ordinary text dedupe, as survivor or loser: a
     // rejected UMP row reads as tombstoned to UMP clients and is then deleted
     // by retention. Ordinary duplicates still merge among themselves.
-    .filter((row) => !isUmpSourceCaptureContext(row.capture_context) && !isFinishedWorkCaptureContext(row.capture_context));
+    .filter((row) => !isUmpSourceCaptureContext(row.capture_context));
 
   const groups = new Map<string, typeof rows>();
   for (const row of rows) {

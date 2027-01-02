@@ -10,6 +10,8 @@ import {
   rejectMemory,
   queryMemories,
 } from "../models/memory.js";
+import { finishedWorkNotes, removeFinishedWork } from "../models/finished-work.js";
+import { isSameProject } from "../repo/aliases.js";
 import { scanAndStore } from "../scanner/repo.js";
 import { compileContext, compileContextHybrid } from "../compiler/context.js";
 import { processCorrection, processReviewFeedback } from "../capture/correction.js";
@@ -142,6 +144,30 @@ export function registerMemoryCommands(program: Command): void {
         );
       }
       console.log(`\n${items.length} memories total.`);
+    });
+
+  // --- finished ---
+
+  program
+    .command("finished")
+    .description("List what agents finished in the last 30 days, or throw a wrong note out")
+    .option("-r, --repo <repo>", "Only this project")
+    .option("--remove <id>", "Throw out the note with this id (full or prefix)")
+    .action((opts: { repo?: string; remove?: string }) => {
+      const db = initDb();
+      const notes = finishedWorkNotes(db).filter(({ repo }) => !opts.repo || (repo !== null && isSameProject(repo, opts.repo)));
+      if (opts.remove !== undefined) {
+        const [found, another] = notes.filter(({ id }) => opts.remove && id.startsWith(opts.remove));
+        if (!found || another) {
+          console.error(another ? `More than one note begins with ${opts.remove}` : `Note not found: ${opts.remove}`);
+          process.exit(1);
+        }
+        removeFinishedWork(db, found.id);
+        console.log(`Removed: ${found.text}`);
+        return;
+      }
+      for (const { id, at, repo, text } of notes) console.log(`${id.slice(0, 8)}  ${at.slice(0, 16).replace("T", " ")}  ${repo ?? "-"}  ${text}`);
+      console.log(notes.length > 0 ? `\n${notes.length} notes.` : "No finished work noted.");
     });
 
   // --- show ---

@@ -236,6 +236,7 @@ describe("own model retry: a store from before the update", () => {
     // Put the store back to what it was before this column existed.
     before.$client.exec("ALTER TABLE memory_maintenance_tasks DROP COLUMN not_before");
     before.$client.exec("DELETE FROM __drizzle_migrations WHERE created_at >= 1798467350433"); // 0014_own_model_not_before and later
+    before.$client.exec("DROP TABLE finished_work"); // 0016_finished_work
     before.$client.pragma("user_version = 14");
     before.$client.close();
 

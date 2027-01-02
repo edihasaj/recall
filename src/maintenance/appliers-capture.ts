@@ -24,7 +24,7 @@ import { isEphemeralTaskConstraint, isMachinePrompt, speaksOfOneSession } from "
 import { isFixedReplyInstruction } from "../capture/fixed-reply.js";
 import { decideCaptureScope } from "../capture/scope.js";
 import { isTypedIn, ownWordsBehind } from "../capture/own-words.js";
-import { standsApart, whoSaidIt } from "../capture/provenance.js";
+import { isUmpSourceRecord, whoSaidIt } from "../capture/provenance.js";
 import { getRepoQualityProfile, seedCandidateConfidence } from "../repo/quality.js";
 import { withoutSecret } from "../security/redaction.js";
 import { asHisMessage } from "./his-words.js";
@@ -288,8 +288,8 @@ function findSimilar(
     .filter((memory) => (repo ? true : memory.repo == null))
     .filter((memory) => memory.status !== "rejected" && mayRepeat(memory, { type, path_scope }))
     // Never reinforce a UMP source record from a capture: the overwrite would
-    // drop its stored protocol record. What an agent finished is no line of his either.
-    .filter((memory) => !standsApart(memory));
+    // drop its stored protocol record.
+    .filter((memory) => !isUmpSourceRecord(memory));
   const normalized = normalizeDedupeText(text);
   return candidates.filter((memory) => {
     if (normalizeDedupeText(memory.text) === normalized) return true;

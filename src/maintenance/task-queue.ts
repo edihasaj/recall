@@ -133,10 +133,12 @@ export interface InsertTaskInput {
   max_attempts?: number;
 }
 
-export function insertTaskIdempotent(
-  db: RecallDb,
-  input: InsertTaskInput,
-): string | null {
+/** A hook and the service can hand over the same message at the same time, so this looks and writes in one step. */
+export function insertTaskIdempotent(db: RecallDb, input: InsertTaskInput): string | null {
+  return db.$client.transaction(() => insertTask(db, input)).immediate();
+}
+
+function insertTask(db: RecallDb, input: InsertTaskInput): string | null {
   if (hasActiveTaskForTarget(db, input.kind, input.target)) return null;
   const id = randomUUID();
   db.insert(memoryMaintenanceTasks).values({

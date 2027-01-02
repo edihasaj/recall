@@ -8,7 +8,7 @@ import { randomUUID } from "node:crypto";
 import type { RecallDb } from "../db/client.js";
 import { memories, syncState } from "../db/schema.js";
 import { queueMemoryEmbeddingSync } from "../embeddings/embeddings.js";
-import { asReports, isFinishedWorkCaptureContext } from "../capture/provenance.js";
+import { asReports } from "../capture/provenance.js";
 import type { EvidenceEntry, SyncConfig, SyncResult } from "../types.js";
 import { normalizeSyncRemoteUrl } from "../security/outbound-url.js";
 
@@ -83,8 +83,7 @@ export async function pushMemories(
   }
 
   const syncableMemories = localMemories.filter(
-    // What an agent finished says nothing to a team, and there it would stand as a rule.
-    (memory) => !hasUmpRecordMarker(memory.capture_context) && !isFinishedWorkCaptureContext(memory.capture_context),
+    (memory) => !hasUmpRecordMarker(memory.capture_context),
   );
   const pushedThroughVersion = Math.max(
     ...localMemories.map((memory) => memory.sync_version),

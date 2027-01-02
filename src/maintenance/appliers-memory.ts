@@ -2,7 +2,7 @@ import { eq } from "drizzle-orm";
 import type { RecallDb } from "../db/client.js";
 import { memories } from "../db/schema.js";
 import { getMemory, setMemoryNote } from "../models/memory.js";
-import { asReports, isConfirmedByUser, isUsersOwn, lastSaidAt, standsApart } from "../capture/provenance.js";
+import { asReports, isConfirmedByUser, isUmpSourceRecord, isUsersOwn, lastSaidAt } from "../capture/provenance.js";
 import { mergeConflict, rewordingConflict } from "../capture/merge-guard.js";
 import { recordAuditWithSnapshot } from "../audit/trail.js";
 import { queueMemoryEmbeddingSync } from "../embeddings/embeddings.js";
@@ -228,14 +228,13 @@ export function applyMergeDuplicates(
   if (!chosen) throw new ApplyError(`winner ${winnerId} not found`, "target-missing");
   // Editing or superseding a UMP source record from an LLM merge would alter
   // or tombstone the stored protocol record. Producers already keep UMP rows
-  // out of clusters; this guards tasks enqueued before that exclusion. A note
-  // of finished work is no line to merge either.
-  if (standsApart(chosen)) {
-    throw new ApplyError(`winner ${winnerId} is a UMP source record or a note of finished work`, "invalid-state");
+  // out of clusters; this guards tasks enqueued before that exclusion.
+  if (isUmpSourceRecord(chosen)) {
+    throw new ApplyError(`winner ${winnerId} is a UMP source record`, "invalid-state");
   }
   const others = candidates.filter(({ id }) => id !== winnerId && result.same_ids.includes(id));
   const same = [chosen, ...others.flatMap(({ id }) => getMemory(db, id) ?? [])]
-    .filter((memory) => memory.status !== "rejected" && !standsApart(memory));
+    .filter((memory) => memory.status !== "rejected" && !isUmpSourceRecord(memory));
   // The model says which ones are the same. It can be wrong, and then the user has changed his mind. So what he said last
   // stays: of those on the list of a session, else of his own words. Only among reports the model's choice counts. And a
   // merge confirms nothing: the one that stays says what it said before, once or more than once.
