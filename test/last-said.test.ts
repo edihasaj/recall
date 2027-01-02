@@ -128,16 +128,16 @@ describe("the same words in two entries", () => {
 });
 
 describe("a message that a model reads later", () => {
-  const type = (text: string, at: string, session_id: string): string => {
+  const type = (text: string, at: string, session_id: string, repo = REPO): string => {
     vi.setSystemTime(new Date(at));
     return enqueueExtractRulesFromPrompt(db, {
-      prompt_id: `${session_id}-${text}`, raw_prompt: text, repo: REPO, path: null, agent: "claude-code", session_id,
+      prompt_id: `${session_id}-${text}`, raw_prompt: text, repo, path: null, agent: "claude-code", session_id,
     })!;
   };
-  const read = (task: string, text: string, at: string): void => {
+  const read = (task: string, text: string, at: string, scope = "repo"): void => {
     vi.setSystemTime(new Date(at));
     applyExtractRulesFromPrompt(db, getTask(db, task)!, {
-      rules: [{ text, type: "decision", scope: "repo", confidence: 0.9, durability: "durable" }],
+      rules: [{ text, type: "decision", scope, confidence: 0.9, durability: "durable" }],
     } as never);
   };
 
@@ -148,6 +148,14 @@ describe("a message that a model reads later", () => {
     read(wish, "Deploys go to harbor-02.", FRIDAY);
     const lines = buildSessionList(db, { repo: REPO }).parts[0]!.text.split("\n").slice(-2);
     expect(lines.map((line) => line.slice("2027-01-04 10:00 ".length))).toEqual(["Deploys go to harbor-02.", "Deploys go to harbor-07."]);
+  });
+
+  it("is said again when it holds for every project, in whichever one he says it", () => {
+    for (const [at, session, repo] of [[MONDAY, "s1", REPO], [TUESDAY, "s2", REPO], [FRIDAY, "s3", "acme/office"]] as const) {
+      read(type("no meetings on fridays, in all projects", at, session, repo), "Plan no meetings on Fridays, in any project.", at, "global");
+      const [line, ...others] = queryMemories(db, {});
+      expect([last(line!.id), line!.repo, others]).toEqual([at, null, []]);
+    }
   });
 
   it("still puts away what only an agent reported since then", () => {

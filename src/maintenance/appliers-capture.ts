@@ -17,6 +17,7 @@ import { applySupersession } from "../contradictions/supersession.js";
 import { recordContradiction } from "../contradictions/detector.js";
 import { closestStatement, mayRepeat } from "../capture/merge-guard.js";
 import { normalizeDedupeText } from "../models/dedupe.js";
+import { storedPlace } from "../models/memory-create.js";
 import type { CaptureContext, EvidenceEntry, MaintenanceTask, MemoryItem, MemoryType } from "../types.js";
 import type { RecentToolCall } from "../agents/types.js";
 import { isHighRiskRule } from "../capture/correction.js";
@@ -154,7 +155,9 @@ export function applyExtractRulesFromPrompt(
     const memoryType = (rule.type as MemoryType) ?? "rule";
     // Similar is not the same: a rule that contradicts its match is a new
     // memory, and the contradiction is flagged rather than reinforced.
-    const { memory: duplicate, conflict } = closestStatement(findSimilar(db, decision, { ...rule, type: memoryType }, isRisky), { ...decision, text: rule.text }) ?? {};
+    // Where it will be stored: a rule for every project has none, also when it is said inside one.
+    const place = storedPlace(decision);
+    const { memory: duplicate, conflict } = closestStatement(findSimilar(db, place, { ...rule, type: memoryType }, isRisky), { ...place, text: rule.text }) ?? {};
     if (duplicate && !conflict) {
       const before = getMemory(db, duplicate.id);
       if (note && !before?.note) setMemoryNote(db, duplicate.id, note);

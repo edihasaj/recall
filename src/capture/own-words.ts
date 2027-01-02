@@ -74,38 +74,69 @@ function standsInARow(typed: readonly string[], letters: string): boolean {
  * The same for words that an agent puts into the user's mouth. "Never use the shop" is no quote of "please use the shop",
  * though three of its four words stand there. Each word has to be his, one after the other, at most with a mistake of
  * typing put right: of 96 real quotes none left out a word. "Use the shop" is no quote of "never use the shop" either.
+ * And one word alone says nothing.
  */
 export function isQuoteOf(message: string, quote: string): boolean {
-  const [typed, words] = [plainWords(message), plainWords(quote)];
-  if (WITHOUT_SPACES.test(quote)) return standsUnturned(typed.join(""), words.join(""));
-  return words.length > 0 && typed.some((_, from) =>
-    standsFrom(typed, from, words) && !TURNED_BEFORE.test(typed.slice(Math.max(0, from - 6), from).join(" ")));
+  const words = plainWords(quote);
+  const turnedIn = (part: string): boolean[] => {
+    const typed = plainWords(part);
+    const found = places(typed, words);
+    return found.length > 0 || !WITHOUT_SPACES.test(quote) ? found : placesWithoutSpaces(typed, words);
+  };
+  // As he typed it first, because the "no" can also be a part of the quote.
+  return [message, message.replace(ANSWERS_NO, " ")].some((said) => {
+    const inOneSentence = said.split(/(?<=[.!?…])\s+|(?<=[。！？])/u).flatMap(turnedIn);
+    return (inOneSentence.length > 0 ? inOneSentence : turnedIn(said)).includes(false);
+  });
 }
 
-/** Whether these words stand there one after the other from this place on. */
-function standsFrom(typed: readonly string[], from: number, words: readonly string[]): boolean {
-  for (let [at, next] = [from, 0]; next < words.length; at++, next++) {
+/** "No, use the shop" and "no i use the shop" answer something else. "No deploys on Friday" speaks of the deploys, and "jo ne prod" means "not in production". */
+const ANSWERS_NO =
+  /(?<![\p{L}\p{N}])(?:no|jo|nein)(?:[,.!;:]|(?= (?:i|we|you|it|he|she|they|this|that|the|my|please|just|un[eë]?|ti|ich|wir|es)(?![\p{L}\p{N}])))/giu;
+
+/** Every place where these words stand one after the other, and whether a word beside it turns them round. */
+function places(typed: readonly string[], words: readonly string[]): boolean[] {
+  return typed.flatMap((_, from) => {
+    const to = words.length > 1 ? endOf(typed, from, words) : null;
+    if (to === null) return [];
+    return [TURNED_BEFORE.test(typed.slice(Math.max(0, from - 6), from).join(" ")) || TURNED_BEHIND.test(typed.slice(to).join(" "))];
+  });
+}
+
+/** Where the words end that stand there one after the other from this place on. */
+function endOf(typed: readonly string[], from: number, words: readonly string[]): number | null {
+  let at = from;
+  for (let next = 0; next < words.length; at++, next++) {
     const [his = "", word] = [typed[at], words[next]!];
     // "Frontend" is also "front end".
-    if (his === word + words[next + 1]) next += 1;
-    else if (word === his + typed[at + 1]) at += 1;
-    else if (word !== his && !isMistyped(his, word)) return false;
+    if (his === word + (words[next + 1] ?? " ")) next += 1;
+    else if (word === his + (typed[at + 1] ?? " ")) at += 1;
+    else if (word !== his && !isMistyped(his, word)) return null;
   }
-  return true;
+  return at;
 }
 
-const TURNING = "not|none|nor|nobody|nothing|n?ever|cannot|without|avoid|stop|skip|(?:ai|are|ca|could|did|do|does|had|has|have|is|must|should|was|were|wo|would)nt|nicht|nie|kein\\p{L}{0,2}|ohne|mos|nuk|kurre|asnje";
+const TURNING = "not|none|nor|nobody|nothing|never|cannot|donot|without|avoid|stop|skip|instead of|rather than|(?:ai|are|ca|could|did|do|does|had|has|have|is|must|should|was|were|wo|would)nt|nicht|nie|niemals|kein\\p{L}*|ohne|mos|nuk|kurre?|asnje|s(?:ka|du|duhet|bon|ben|mund)";
 /** One letter makes "done" of "dont", "ever" of "never", "agent" of "arent" and "skip" of "ship". */
-const TURNS_ROUND = new RegExp(`^(?:no|jo|${TURNING})$`, "u");
-/** "Do not automatically merge it" and "I dont want you to merge it" hold no "merge it". But "no, merge it" does. */
-const TURNED_BEFORE = new RegExp(`(?:^| )(?:${TURNING}|no longer)(?: (?:\\p{L}+ly|again|always|just|e|i|ma|ta|(?:want|need|have|try|du|dua)(?: \\p{L}+)? (?:to|me|te)))*$`, "u");
+const TURNS_ROUND = new RegExp(`^(?:no|jo|ever|${TURNING})$`, "u");
+/** "Do not automatically merge it", "I dont want you to merge it" and "never in my life merge it" hold no "merge it". */
+const LIGHT = [
+  "\\p{L}+ly|ever|again|always|just|more|longer|mehr|please|fall|umstanden|to|be|e|i|ma|ta|te|me|let(?: \\p{L}+)?",
+  "(?:want|need|have|try|du|dua)(?: \\p{L}+)? (?:to|me|te|ta)|(?:at|in|under) (?:any|my|a million) \\p{L}+",
+].join("|");
+const TURNED_BEFORE = new RegExp(`(?:^| )(?:${TURNING}|no|jo)(?: (?:${LIGHT}))*$`, "u");
+/** In German it stands behind it: "Benutze den Laden nicht am Freitag." In "den Laden, nicht den Markt" and "nicht nur am Freitag" it turns something else. */
+const TURNED_BEHIND = /^(?:nicht|nie|niemals)(?!\p{L}| (?:nur|de[mnr]|die|das|ein\p{L}*)(?!\p{L}))/u;
 
 /** The same where no spaces are written. There a word that turns it round stands right before it, in Japanese behind it. Here without accents too. */
-function standsUnturned(typed: string, letters: string): boolean {
-  const around = letters.length > 1 ? typed.split(letters) : [];
-  return around.slice(1).some((after, at) =>
-    !/(?:[别別勿莫]|[不没沒無无][\u3400-\u9fff]?|禁止|อยา|ไม|หาม)$/u.test(around[at]!) && !/^(?:し|さ)?(?:ない|ません|禁止)/u.test(after));
+function placesWithoutSpaces(typed: readonly string[], words: readonly string[]): boolean[] {
+  const letters = inARow(words);
+  const around = letters.length > 1 ? inARow(typed).split(letters) : [];
+  return around.slice(1).map((after, at) => TURNED_BEFORE_WITHOUT_SPACES.test(around[at]!) || TURNED_BEHIND_WITHOUT_SPACES.test(after));
 }
+const inARow = (words: readonly string[]): string => words.join(" ").replace(new RegExp(` ?(${WITHOUT_SPACES.source}) ?`, "gu"), "$1");
+const TURNED_BEFORE_WITHOUT_SPACES = new RegExp(`(?:[别別勿莫][\\u3400-\\u9fff]?|[不没沒無无][\\u3400-\\u9fff]{0,2}|禁止|อยา|ไม|หาม|(?<![a-z])(?:${TURNING}))$`, "u");
+const TURNED_BEHIND_WITHOUT_SPACES = /^[\u3040-\u309f]{0,4}(?:ない|ません|な(?![\u3040-\u309f]))|^禁止/u;
 
 /**
  * "teh" and "recieve", or a letter that is missing, too many or another one. In a longer word two: "everth8ng",
