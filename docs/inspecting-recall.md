@@ -24,13 +24,14 @@ read_when:
   - `~/.recall/logs/daemon.stderr.log`
 - Codex MCP config: `~/.codex/config.toml`
 - Claude MCP config: `~/.claude/settings.json`
+- Antigravity: `~/.gemini/config/hooks.json` and `~/.gemini/config/mcp_config.json`
 
 ## What Was Shipped
 
 - Recall is now a macOS app bundle, not just repo-local dev scripts.
 - The app embeds its own Node runtime plus Recall runtime files.
 - The app manages the bundled daemon through launchd.
-- Recall MCP is configured globally for Codex and Claude.
+- Recall MCP is configured globally for Codex, Claude and Antigravity.
 - `.recall/context.md` remains optional export/fallback only; MCP is the primary path.
 - Global `agent-scripts` guidance now tells agents to:
   - query Recall MCP before repo-specific assumptions
@@ -330,7 +331,7 @@ open "$(ls -t ~/Library/Logs/DiagnosticReports/Recall* | head -n 1)"
 
 ## Inspect MCP Wiring
 
-Recall reaches Codex and Claude Code over one of two MCP transports:
+Recall reaches Codex, Claude Code and Antigravity over one of two MCP transports:
 
 | Transport | Registration | Processes |
 | --- | --- | --- |

@@ -28,7 +28,7 @@ Capture sources: explicit corrections, code review feedback, repository scans, a
 
 - CLI: `recall correct`, `recall query`, `recall setup`, `recall doctor`, `recall scan`
 - MCP server: `capture_correction`, `query`, `confirm`, `reject`, and the rest of the memory tools for any MCP-capable agent
-- Lifecycle hooks: SessionStart injection and per-prompt capture for Claude Code, Codex, opencode, and other agents
+- Lifecycle hooks: SessionStart injection and per-prompt capture for Claude Code, Codex, and Google Antigravity; MCP plus a managed rules file for other agents
 - Daemon endpoints for editors and custom integrations
 - Web dashboard: memories, knowledge graph (2D and 3D), event timeline, and live sessions
 

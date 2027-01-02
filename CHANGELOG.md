@@ -2,6 +2,30 @@
 
 ## Unreleased
 
+## 2.5.0 - 2027-01-02
+
+After the update run `recall setup` once more. It connects Google Antigravity when that is installed.
+
+### Google Antigravity
+
+- Recall now reads what you type in Google Antigravity, and gives its sessions the list of what you told
+  agents before. Until now it did neither. On four computers of one person 552 of 6,216 messages of a month
+  were typed there, and one week it was every fifth one. `recall setup` adds the hooks and the MCP server,
+  also for each Antigravity account in T3 Code, and leaves the entries of other tools as they are.
+- Messages that you type while the agent works, and your answers on a card of questions, are read as well.
+  When Antigravity shortens a conversation, the agent gets the list again. What it finished is noted as in
+  Claude Code and Codex.
+- `recall doctor` says whether both are connected, and why hooks that stand there do not run.
+
+### Also
+
+- The program in `RECALL_CHECK_COMMAND` now learns in which project you typed the message (`repo`), so it
+  can treat the project of a client differently.
+- `--no-prompt-injection` and `RECALL_HOOK_INJECT_PROMPT=false` keep Recall quiet about messages also when
+  the background service answers. Before, they only worked while the service was not running.
+- `recall setup` no longer replaces the config file of Copilot, opencode, Cursor or Windsurf by a copy when it
+  is a link to another file, and keeps its rights.
+
 ## 2.4.0 - 2027-01-02
 
 After the update run `recall setup` again: Claude Code gets one more hook, for finished work, and

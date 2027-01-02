@@ -88,8 +88,9 @@ prompts. The prompt event is recorded with `automated: true`.
 | `claude -p`, Claude Code's MCP server and GitHub action | A program. Claude Code says so in `CLAUDE_CODE_ENTRYPOINT`. In the [Mac App Store edition](mac-app-store.md#agent-connections) the hook passes it on only when its command names `X-Claude-Code-Entrypoint` |
 | One that is not saved, such as `codex exec --ephemeral`, `claude -p --no-session-persistence`, or what the Codex app asks by itself | A program, because nobody can come back to it |
 | Claude Code that another agent has started, whatever name it carries | A program. Another agent stands above it, with a shell or a script between them, or nobody can type to it: it has no terminal and gets no stream of messages from an app |
-| The terminal, VS Code and JetBrains, the desktop apps of Claude and Codex, T3 Code | You. T3 Code marks what other agents send, and those messages are left out |
-| The Agent SDKs, any other agent or app, an unreadable rollout, everything that an older version saved | Nobody knows |
+| `agy -p`, and an Antigravity that another agent has started | A program. The programs above the hook show it |
+| The terminal, VS Code and JetBrains, the desktop apps of Claude and Codex, editors that start `agy acp`, T3 Code | You. T3 Code marks what other agents send, and those messages are left out |
+| The app of Antigravity, `agy server`, the Agent SDKs, any other agent or app, an unreadable rollout, everything that an older version saved | Nobody knows |
 
 When nobody knows, a short text counts as yours. One of 2,000 characters or more does
 not: it is usually a task that a program wrote or a pasted document. Recall keeps what
@@ -98,7 +99,7 @@ it finds there as a report, which does not stand on the
 it in a message or confirm it.
 
 An agent hands the sessions that it starts its own environment, and with it the name of
-the app in which you type. So for each message in Claude Code the hook also looks at the
+the app in which you type. So for each message in Claude Code and Antigravity the hook also looks at the
 processes above it, with `/bin/ps` on a Mac and `/proc` on Linux, in about 30 ms. It keeps
 nothing of what it sees there. On Windows, in the Mac App Store edition and when the
 processes cannot be read, only the name counts, and such a prompt can look like yours.

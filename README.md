@@ -208,6 +208,7 @@ Supported runtimes, and how deep the integration goes:
 | --- | --- | --- |
 | Claude Code | MCP + lifecycle hooks + managed `~/.claude/CLAUDE.md` block | automatic |
 | Codex | MCP + `hooks.json` (legacy `notify` bridge below 0.115.0), wired into every `CODEX_HOME` profile | automatic |
+| Google Antigravity | MCP (`~/.gemini/config/mcp_config.json`) + `hooks.json`, also for each account in T3 Code | automatic |
 | GitHub Copilot | MCP (`~/.copilot/mcp-config.json`) + `.github/copilot-instructions.md` | model-driven |
 | opencode | MCP (`~/.config/opencode/opencode.json`) + `~/.config/opencode/AGENTS.md` | model-driven |
 | Cursor | MCP (`~/.cursor/mcp.json`) + `.cursor/rules/recall.mdc` | model-driven |

@@ -219,7 +219,7 @@ to clear the saved setting.
 
 The next agent does not know what the one before it has finished, and reports it as missing or
 builds it once more. So with a model of your own, Recall keeps that as well. At the end of a turn
-the hook hands the last text of the agent to the background service, in Claude Code and in Codex,
+the hook hands the last text of the agent to the background service, in Claude Code, Codex and Antigravity,
 and only in a session in which you typed something yourself. Your model writes down what is
 different from now on, in at most two lines: what was released, merged, switched on, sent, paid
 or measured to the end. Then it checks each line against the text once more. What is only in the
@@ -325,6 +325,25 @@ server opens the database lazily on the first tool call, so `initialize` and
 lock. The raised timeout leaves headroom for slow cold starts, such as the
 first launch after an app update.
 
+## Google Antigravity
+
+Antigravity has no hook for a message. It has one before each call of its model, and there Recall does all that it does
+elsewhere at the start of a session and with each message:
+
+| Hook | What Recall does in it |
+|---|---|
+| `PreInvocation` | Reads what you typed since the call before, also what you typed while the agent was working. Gives the agent the list, the reminder and the matches |
+| `PostToolUse`, only for `ask_question` | Reads what you picked or wrote on a card of questions |
+| `Stop` | Notes [finished work](#finished-work) when the agent came to its end by itself |
+
+- A conversation gets the list once. When Antigravity has shortened the conversation, the agent has lost the list and gets it again. A conversation from before Recall was connected gets it with its next message, and its old messages are not read.
+- To know what is new, Recall reads the file of the conversation. In `~/.recall/antigravity` it keeps one small file for each conversation with the time of the last message that it has read, and deletes it after 90 days.
+- A subagent of Antigravity gets nothing and is not read. A mere command for the program, such as `/compact`, is no message.
+- Antigravity waits for the hook before each call of its model. Most calls bring nothing new, and then it has its answer in about 0.04 seconds.
+- `recall setup` adds one entry, `recall`, to `~/.gemini/config/hooks.json`, and the MCP server to `~/.gemini/config/mcp_config.json`. With `--scope project` both go into the `.agents` folder of the project. T3 Code gives each of its Antigravity accounts a folder of its own with these two files. Setup connects each of them, and writes a file to which several of them link only once. The entries of other tools stay as they are, and when you switch the hooks off there (`"enabled": false`), they stay off.
+
+Recall was tried with version 1.6.4 in the way in which T3 Code starts it (`agy acp`). The apps of Antigravity read the same two files.
+
 ## Runtimes without lifecycle hooks
 
 GitHub Copilot, opencode, Cursor and Windsurf expose no hook API, so nothing can observe their prompts, tool calls, or session lifecycle. `recall setup --yes` still wires them, using the two levers they do offer:
@@ -341,7 +360,7 @@ GitHub Copilot, opencode, Cursor and Windsurf expose no hook API, so nothing can
 
 Consequences worth knowing:
 
-- **Capture is model-driven.** Nothing forces these runtimes to save a correction; they save it if they follow the rules block. Hook-based runtimes (Claude Code, Codex) do not have that gap.
+- **Capture is model-driven.** Nothing forces these runtimes to save a correction; they save it if they follow the rules block. Hook-based runtimes (Claude Code, Codex, Antigravity) do not have that gap.
 - **`--uninstall-hooks` removes the rules block and leaves MCP registered**, matching the behavior for hook-based runtimes. Use `--mcp-only` to skip the rules block entirely.
 - **A config Recall cannot parse is never rewritten.** Comments or trailing commas (e.g. a hand-maintained `opencode.jsonc`) make setup report a failed step and tell you to add the server manually, rather than silently dropping your edits.
 - `recall doctor` lists these runtimes only once detected, and reports `rules:` instead of `hooks:`.
@@ -374,12 +393,12 @@ A model judges what lasts. The patterns of path B only decide who is asked:
    an agent reports it.
    Much of what you type is an answer: "not on elm, keep that one clean" says nothing without the question before it.
    So your own model also gets the end of what the agent wrote before your message, at most 1,500 characters, from the
-   file in which Claude Code or Codex keeps the session. It is only told to understand you with it. What the agent says
+   file in which Claude Code, Codex or Antigravity keeps the session. It is only told to understand you with it. What the agent says
    or proposes is not your word, also when you say ok to it: a line is saved only when your message holds the words that
    it is based on. One thing is different: when the agent asks plainly whether something shall hold from now on or in
    every case, your "yes", "no" or "2" decides that, and Recall saves what you decided. After "shall I push it?" your yes
    says nothing that lasts. A mere "no" is not read either when the agent went on working after its question or when you
-   stopped it, because it may be about that. What you pick or write on a card of questions in Claude Code counts like a
+   stopped it, because it may be about that. What you pick or write on a card of questions in Claude Code or Antigravity counts like a
    typed answer to that question, in a session that you have begun or in which you typed last: an agent that hands work to
    another one can answer its cards. The hook for it comes with `recall setup`. A paid model does not get any of this text. Of 60 invented answers with something
    lasting, all came onto the list with it, and 34 without it.
@@ -676,6 +695,7 @@ The program gets one JSON object on its standard input:
 | `system`, `user` | The two parts of the question, with your message, what the agent wrote before it, and the lines |
 | `agent` | The agent in which you typed the message, such as `claude-code` |
 | `profile` | The folder of the account with which you typed it, such as `/Users/me/.claude-work`. So the program can use the same one, and no other account sees the message. It is missing when Recall does not know it. |
+| `repo` | The project in which you typed it, such as `acme/shop`. It is missing outside of any project. |
 
 It writes the JSON object for which the question asks on its standard output and ends with code 0. For example, with the command line of Claude Code:
 
