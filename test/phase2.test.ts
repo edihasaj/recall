@@ -240,7 +240,7 @@ describe("scope inference", () => {
       expect(inferScope(`Use uv ${place}.`)).toMatchObject({ scope: "global", reason: "explicit global/cross-repo scope marker" });
     });
 
-  it.each(["Use uv in the project.", "Use uv for the whole project.", "Use uv in all files of the project.", "Use uv in this repo.", "Use uv here, not in every project.", "Use uv here, not for all projects.", "Use uv here, not everywhere.",
+  it.each(["Use uv in the project.", "Use uv for the whole project.", "Use uv in all files of the project.", "Use uv in this repo.", "Use uv here, not in every project.", "Use uv here, not for all projects.", "Use uv here, not everywhere.", "Use uv here, not in all repos.", "Use uv here, not across all repos.",
     "In the widgets repo, show a badge for every project.", "Show the status for each project.", "List the invoices for all customer projects."])(
     "does not take one that only speaks of projects for all of them: %s", (text) => expect(inferScope(text).scope).not.toBe("global"));
 

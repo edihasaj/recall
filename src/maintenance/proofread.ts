@@ -33,7 +33,9 @@ const SYSTEM = [
 const NO_NOTES =
   "None. A first reader found nothing that lasts, and mostly he is right. Put only into 'left_out' what he himself settles, wants or refuses in this message, also in passing, and what an agent would do wrong next month without it. What he only asks or mentions, what he offers for this work, and what only the agent wrote are none.";
 /** They only take what the agent has named. */
-export const TAKING = stemsOf("yes yep yeah ok okay alright sure fine good great perfect nice cool sounds agreed exactly ahead thanks thx pls please use take keep go one ja mire vazhdo");
+export const TAKING = stemsOf("yes yep yeah ok okay alright sure fine good great perfect nice cool agreed exactly ahead thanks thx pls please use take keep go one ja mire vazhdo");
+const onlyTakes = (words: string): boolean =>
+  !/\b(?:not|never|no (?!thanks|thx))|n['’]t\b/i.test(words) && stemsOf(words.replace(/\bsounds (?=fine|good|great|nice|perfect)/gi, "")).every((word) => TAKING.includes(word));
 
 const FAULTS: readonly unknown[] = ["who", "narrow", "wide", "turned", "unclear", "added", "bare"];
 
@@ -73,7 +75,7 @@ async function compare(...[task, lines, about, ask, isAlone]: [...Parameters<typ
   for (const one of listed(left_out)) {
     const [text, words] = [sentence(one?.text), String(one?.words ?? "")];
     // Where nobody had found anything, "ok" says only what the agent said.
-    if (isAlone && stemsOf(words).every((word) => TAKING.includes(word))) continue;
+    if (isAlone && onlyTakes(words)) continue;
     if (!text || !isTypedIn(message, words) || [...right, ...added].some((line) => holds(line, { text }))) continue;
     added.push({ text, type: "decision", scope: "repo", confidence: 0.8, durability: "durable", durability_evidence: words.slice(0, 500) });
   }
