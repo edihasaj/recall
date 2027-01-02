@@ -12,7 +12,7 @@ const CLAUDE_MD_RELATIVE_PATH = [".claude", "CLAUDE.md"] as const;
 
 // Bumped whenever the managed CLAUDE.md block content changes. recall doctor
 // uses this to detect stale blocks and report them as "out of date".
-const CLAUDE_MD_BLOCK_VERSION = 5;
+const CLAUDE_MD_BLOCK_VERSION = 6;
 const CLAUDE_MD_BEGIN = `<!-- recall:managed:memory:begin v${CLAUDE_MD_BLOCK_VERSION} -->`;
 const CLAUDE_MD_END = "<!-- recall:managed:memory:end -->";
 // Detect any managed begin marker — current `memory` name plus the legacy
