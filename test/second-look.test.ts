@@ -180,7 +180,7 @@ describe("the second look", () => {
       stub.corrected = overlooked;
       await read({ rules: [found(LINE)] }, { rules: [] });
       stub.proofread.length = 0;
-      const others = [{ raw_prompt: MESSAGE, reported_by_agent: true }, { raw_prompt: "Push both commits to the main branch of the private manager repository", agent_said: "Where should I push?", picked: true }, { raw_prompt: "go on" }, { raw_prompt: `${MESSAGE} ${"Go on with the page. ".repeat(80)}` }];
+      const others = [{ raw_prompt: MESSAGE, reported_by_agent: true }, { raw_prompt: "Push both commits to the main branch of the private manager repository", agent_said: "Where should I push?", picked: true as const }, { raw_prompt: "go on" }, { raw_prompt: `${MESSAGE} ${"Go on with the page. ".repeat(80)}` }];
       for (const [at, other] of others.entries()) {
         enqueueExtractRulesFromPrompt(db, { prompt_id: `o-${at}`, repo: "acme/shop", path: null, agent: "claude-code", session_id: "s2", queued_for: "own", ...other });
       }
