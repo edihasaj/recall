@@ -1,5 +1,5 @@
 import { isAutomatedCodexSource, readCodexThread } from "../cli/codex-thread-origin.js";
-import { isStartedByProgram, readProcesses, type ProcessInfo } from "./started-by.js";
+import { isStartedByProgram, isTypedInAntigravity, readProcesses, type ProcessInfo } from "./started-by.js";
 
 /** Who writes the prompts of a session. Null when nobody knows. */
 export type PromptWriter = "person" | "program" | null;
@@ -29,6 +29,12 @@ export function codexPromptWriter(transcriptPath: unknown): PromptWriter {
   const thread = readCodexThread(transcriptPath);
   if (isAutomatedCodexSource(thread.source)) return "program";
   return thread.source === "cli" || (thread.source === "vscode" && CODEX_APPS.has(thread.originator ?? "")) ? "person" : null;
+}
+
+/** Antigravity tells its hooks nothing about how it was started. T3 Code marks what others send. */
+export function antigravityPromptWriter(processes: () => readonly ProcessInfo[] | null = readProcesses, from: number = process.ppid): PromptWriter {
+  const isTyped = isTypedInAntigravity(processes() ?? [], from);
+  return isTyped === null ? null : isTyped ? "person" : "program";
 }
 
 /** What the prompt hook hears about it. */

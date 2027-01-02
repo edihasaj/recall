@@ -201,6 +201,9 @@ it.each([
   ["/Users/me/projects/x/.claude/projects/-x/1.jsonl", "/Users/me/projects/x/.claude"],
   ["/Users/me/.codex/sessions/2027/01/02/rollout-1.jsonl", "/Users/me/.codex"],
   ["C:\\Users\\me\\.claude\\projects\\-x\\1.jsonl", "C:\\Users\\me\\.claude"],
+  ["/Users/me/.gemini/antigravity-cli/brain/5d1c/.system_generated/logs/transcript_full.jsonl", "/Users/me/.gemini"],
+  ["/Users/me/.t3/userdata/providers/antigravity/ac0a/antigravity-acp/brain/5d1c/.system_generated/logs/transcript_full.jsonl", "/Users/me/.t3/userdata/providers/antigravity/ac0a"],
+  ["/Users/me/brain/5d1c/1.jsonl", undefined],
   ["/tmp/1.jsonl", undefined], [null, undefined], [undefined, undefined],
 ])("takes the folder of the account from %s", (path, folder) => expect(profileOf(path)).toBe(folder));
 

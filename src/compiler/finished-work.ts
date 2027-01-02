@@ -3,9 +3,10 @@ import type { RecallDb } from "../db/client.js";
 import { finishedWorkNotes } from "../models/finished-work.js";
 import { isSameProject, memoryRepoAliases } from "../repo/aliases.js";
 import { renderSaidAt } from "./context-render.js";
+import { FINISHED_LATELY } from "./list-heading.js";
 
 export const FINISHED_WORK_HEADING =
-  "Finished lately, as agents reported it at the end of their work. These are not the user's words. Before you say that something is missing, still open or broken, or start to build it, look here first. Check a detail in the project itself before you rely on it:";
+  `${FINISHED_LATELY} These are not the user's words. Before you say that something is missing, still open or broken, or start to build it, look here first. Check a detail in the project itself before you rely on it:`;
 
 const MAX_LINES = 12;
 const MAX_CHARS = 3_000;

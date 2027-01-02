@@ -18,6 +18,31 @@ export function answersOnCard(response: unknown): CardAnswer[] {
   });
 }
 
+/** What Antigravity writes for a question that he left open. */
+const LEFT_OPEN = "User Skipped";
+
+/**
+ * What he answered on a card of Antigravity: it gives back one text, "A1: Blue, and keep it\nA2: User Skipped". His own
+ * words can hold lines too, so each answer ends where the next number in turn begins.
+ */
+export function answersInText(args: unknown, result: unknown): CardAnswer[] {
+  const { questions } = Object(args) as { questions?: unknown };
+  if (!Array.isArray(questions) || typeof result !== "string") return [];
+  const answers: CardAnswer[] = [];
+  let rest = `\n${result}`;
+  for (const [at, one] of questions.entries()) {
+    const start = rest.indexOf(`\nA${at + 1}: `);
+    if (start < 0) break;
+    rest = rest.slice(start + `\nA${at + 1}: `.length);
+    const end = at + 1 < questions.length ? rest.indexOf(`\nA${at + 2}: `) : -1;
+    const text = end < 0 ? rest : rest.slice(0, end);
+    const { question, options } = Object(one) as { question?: unknown; options?: unknown };
+    const answer = typeof question === "string" && text.trim() !== LEFT_OPEN ? answerOnCard(question, options, text) : null;
+    if (answer) answers.push(answer);
+  }
+  return answers;
+}
+
 /** One answer with what the card asked. A way is a mere text on some cards. Null when he answered nothing. */
 export function answerOnCard(question: string, options: unknown, text: unknown): CardAnswer | null {
   if (typeof text !== "string" || !text.trim()) return null;

@@ -12,7 +12,8 @@ export interface ProcessInfo {
   args: readonly string[];
 }
 
-const AGENT = /(?:^|\/)(?:claude|codex(?:-[\w.-]+)?)$|\/claude\/versions\/[^/]+$/;
+const AGENT = /(?:^|\/)(?:claude|codex(?:-[\w.-]+)?|agy|antigravity)$|\/claude\/versions\/[^/]+$/;
+const ANTIGRAVITY = /(?:^|\/)(?:agy|antigravity)$/;
 const NODE = /(?:^|\/)(?:node|bun)[\d.]*$/;
 const AGENT_SCRIPT = /@anthropic-ai\/claude-code\/|@openai\/codex\//;
 /** The desktop app keeps its own one in a folder with a space in its name. */
@@ -27,9 +28,12 @@ function isAgent(args: readonly string[]): boolean {
     || DESKTOP_AGENT.test(args.slice(0, 8).join(" "));
 }
 
+/** `agy acp` is how an editor and T3 Code start it. They send it one message after the other. */
+const isServer = (args: readonly string[]): boolean => ANTIGRAVITY.test(args[0] ?? "") && args[1] === "acp";
+
 /** An app in which a person types sends one message after the other. Of eight real ones each was started like this. */
 const takesStream = (args: readonly string[]): boolean =>
-  args.some((arg, at) => arg === "--input-format=stream-json" || (arg === "--input-format" && args[at + 1] === "stream-json"));
+  isServer(args) || args.some((arg, at) => arg === "--input-format=stream-json" || (arg === "--input-format" && args[at + 1] === "stream-json"));
 
 /**
  * Whether a program began the session whose hook runs as process `from`. An agent right above another one is its
@@ -52,6 +56,23 @@ export function isStartedByProgram(processes: readonly ProcessInfo[], from: numb
     hasSession = true;
   }
   return false;
+}
+
+/** With one of these `agy` answers a single question and ends. */
+const ASKED_ONCE = /^--?(?:p|print|prompt)(?:=|$)/;
+
+/**
+ * Whether a person types in the Antigravity whose hook runs as process `from`: in an app that started `agy acp`, or in a
+ * terminal. Null when nobody knows. Its own app runs the hooks, too, and one `agy server` can work for several terminals.
+ */
+export function isTypedInAntigravity(processes: readonly ProcessInfo[], from: number): boolean | null {
+  const byPid = new Map(processes.map((one) => [one.pid, one]));
+  let one = byPid.get(from);
+  // At most a shell stands between the two.
+  for (let up = 0; one && up < 3 && !ANTIGRAVITY.test(one.args[0] ?? ""); up++) one = byPid.get(one.ppid);
+  if (!one || !ANTIGRAVITY.test(one.args[0] ?? "")) return null;
+  if (one.args.some((arg) => ASKED_ONCE.test(arg)) || isStartedByProgram(processes, one.pid)) return false;
+  return isServer(one.args) || (one.has_terminal && one.args[1] !== "server") ? true : null;
 }
 
 /** All processes of this computer. Null when they cannot be read, and on Windows. */

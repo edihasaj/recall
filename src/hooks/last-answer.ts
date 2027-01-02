@@ -9,13 +9,20 @@ const MOST_BYTES = 512 * 1024;
 const MOST_CHARS = 1_500;
 
 /** Most lines hold what a tool gave back, and some of them are long. */
-const TELLS_SOMETHING = /"assistant"|_call"|"turn_aborted"|\[Request interrupted by user/;
+const TELLS_SOMETHING = /"assistant"|_call"|"turn_aborted"|"PLANNER_RESPONSE"|\[Request interrupted by user/;
+
+/** Each answer of the model in Antigravity, with its text, its calls of tools, or both. */
+const ANTIGRAVITY_SAYS = "PLANNER_RESPONSE";
 
 interface SessionRecord {
   type?: unknown;
   isSidechain?: unknown;
   message?: { content?: unknown };
   payload?: { type?: unknown; role?: unknown; content?: unknown };
+  /** Antigravity has no envelope around what it writes. */
+  status?: unknown;
+  content?: unknown;
+  tool_calls?: unknown;
 }
 interface Part {
   type?: unknown;
@@ -23,7 +30,7 @@ interface Part {
 }
 
 /**
- * The end of what the agent wrote last, from the file in which Claude Code or Codex keeps the session. Null when it is
+ * The end of what the agent wrote last, from the file in which Claude Code, Codex or Antigravity keeps the session. Null when it is
  * not there. `asTheEnd` wants it only when the agent stopped there by itself: a mere "no" while it works, or after he
  * stopped it, may be about what it does and not about what it had asked.
  */
@@ -54,15 +61,16 @@ function recordIn(line: string): SessionRecord | null {
 }
 
 /** A call of a tool, or that the user stopped the agent. */
-function isNoEnd({ type, message, payload }: SessionRecord): boolean {
+function isNoEnd({ type, message, payload, status, tool_calls }: SessionRecord): boolean {
+  if (type === ANTIGRAVITY_SAYS) return status === "CANCELED" || partsOf(tool_calls).length > 0;
   if (type === "assistant") return partsOf(message?.content).some((part) => part.type === "tool_use");
   if (type === "user") return partsOf(message?.content).some(({ text }) => typeof text === "string" && text.startsWith("[Request interrupted by user"));
   return /_call$|^turn_aborted$/.test(String(payload?.type));
 }
 
 /** Only what the agent says has a text. A thought and a call of a tool have other fields. */
-function answerIn({ type, message, payload }: SessionRecord): string {
-  const content = type === "assistant" ? message?.content : payload?.role === "assistant" ? payload.content : null;
+function answerIn({ type, message, payload, content: said }: SessionRecord): string {
+  const content = type === ANTIGRAVITY_SAYS ? said : type === "assistant" ? message?.content : payload?.role === "assistant" ? payload.content : null;
   if (typeof content === "string") return content;
   return partsOf(content).flatMap(({ text }) => (typeof text === "string" ? [text] : [])).join("\n");
 }

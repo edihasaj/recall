@@ -10,6 +10,7 @@ import { escaped } from "../security/named-secrets.js";
 import { CONFIDENCE_EPSILON } from "./context-query.js";
 import { dedupeById, filterSessionScoped } from "./context-rank.js";
 import { canonicalInjectionText, OWN_WORDS_NOTE, renderMemoryText, renderOwnWords, renderSaidAt } from "./context-render.js";
+import { LIST_IS_ABOUT } from "./list-heading.js";
 
 export const SESSION_LIST_MAX_PART_CHARS = 9_000;
 export const SESSION_LIST_MAX_PARTS = 4;
@@ -29,7 +30,7 @@ export const SESSION_LIST_REMINDER =
   "Before you answer: go through all that Recall told you at the start of this session. When a line fits this request, follow it. When a later line says something else, follow the later one. A line about something else changes nothing in your answer, and you leave it unsaid.";
 const PROJECTS_NOTE = "A line with a project in brackets holds for that project, also when you work on it from here.";
 const introFor = (repo: string | null): string =>
-  `what the user has told you about ${repo === null ? "" : "this project and about "}working with them. It holds for this whole session, whatever else you read meanwhile. Before you answer a request, go through this list. When a line fits the request, follow it and say in a few words that you do; when the request goes against a line, say so first. Each line begins with the time at which the user last said it. Where two lines contradict each other, the user has changed their mind: only the later line holds, no matter under which heading it stands or how often the other one was said. Follow it without asking which one is right.`;
+  `${repo === null ? "" : "this project and about "}working with them. It holds for this whole session, whatever else you read meanwhile. Before you answer a request, go through this list. When a line fits the request, follow it and say in a few words that you do; when the request goes against a line, say so first. Each line begins with the time at which the user last said it. Where two lines contradict each other, the user has changed their mind: only the later line holds, no matter under which heading it stands or how often the other one was said. Follow it without asking which one is right.`;
 
 export type SessionListMode = "all" | "confirmed" | "off";
 
@@ -331,7 +332,7 @@ function headerFor(repo: string | null, lines: readonly ListedMemory[]): Header 
     ...(lines.some(({ project }) => project) ? [PROJECTS_NOTE] : []),
     ...(lines.some(({ is_translated }) => is_translated) ? [OWN_WORDS_NOTE] : []),
   ].join(" ");
-  return (part, total) => `Recall${repo === null ? "" : ` (${repo})`}${total === 1 ? "" : `, part ${part} of ${total}`}: ${intro}`;
+  return (part, total) => `Recall${repo === null ? "" : ` (${repo})`}${total === 1 ? "" : `, part ${part} of ${total}`}${LIST_IS_ABOUT}${intro}`;
 }
 
 function renderPart(header: Header, part: PackedPart, partNumber: number, totalParts: number): string {

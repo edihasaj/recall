@@ -22,8 +22,12 @@ export interface CheckQuestion {
   profile: unknown;
 }
 
-/** The folder of the account in which he types: "/Users/me/.claude" for "/Users/me/.claude/projects/-x/1.jsonl". */
-export const profileOf = (transcript: string | null | undefined): string | undefined => /^(.+)[\\/](?:projects|sessions)[\\/]/.exec(transcript ?? "")?.[1];
+/**
+ * The folder of the account in which he types: "/Users/me/.claude" for "/Users/me/.claude/projects/-x/1.jsonl", and
+ * "/Users/me/.gemini" for "/Users/me/.gemini/antigravity-cli/brain/5d1c/.system_generated/logs/transcript_full.jsonl".
+ */
+export const profileOf = (transcript: string | null | undefined): string | undefined =>
+  (/^(.+)[\\/](?:projects|sessions)[\\/]/.exec(transcript ?? "") ?? /^(.+)[\\/][^\\/]+[\\/]brain[\\/][^\\/]+[\\/]\.system_generated[\\/]/.exec(transcript ?? ""))?.[1];
 
 /**
  * What a program of the user answers to this question, for example with a stronger model than his own one. It gets the

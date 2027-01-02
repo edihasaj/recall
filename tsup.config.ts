@@ -26,6 +26,7 @@ const buildInfo = { sha, built_at: new Date().toISOString(), dependencies };
 export default defineConfig({
   entry: {
     cli: "src/cli.ts",
+    "antigravity-hook": "src/antigravity-hook.ts",
     daemon: "src/daemon.ts",
     mcp: "src/mcp/server.ts",
     "sync-server": "src/sync/server.ts",
