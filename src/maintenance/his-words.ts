@@ -5,6 +5,7 @@ import { isUserWritten } from "../capture/provenance.js";
 import type { RecallDb } from "../db/client.js";
 import { memoryMaintenanceTasks } from "../db/schema.js";
 import { queryMemories } from "../models/memory.js";
+import { mayHoldSecret } from "../security/secret-phrases.js";
 import type { MaintenanceTask, MemoryItem } from "../types.js";
 import type { Prompt } from "./dispatcher-prompts.js";
 import type { ExtractedRule } from "./tasks.js";
@@ -51,7 +52,8 @@ const SYSTEM = [
 /**
  * His messages before this report, the last one at the end: those of its session first when there is no room for all.
  * Also those from other projects, because he often speaks about one in the session of another: of 84 real lines 30 came
- * from there. One that waits to be read itself is left out. It brings its own line, and its passwords still stand in it.
+ * from there. One that waits to be read itself is left out, because it brings its own line. So is one that may hold a
+ * password and in which nobody has looked for it yet.
  */
 export function typedBefore(db: RecallDb, task: MaintenanceTask): TypedMessage[] {
   const since = new Date(Date.parse(task.created_at) - HOURS_BEFORE * 3_600_000).toISOString();
@@ -63,17 +65,21 @@ export function typedBefore(db: RecallDb, task: MaintenanceTask): TypedMessage[]
        AND COALESCE(json_extract(result, '$.capture_skipped'), '') NOT IN ('automated', 'agent_authored', 'not_user_text', 'card_answer')
      ORDER BY session_id = ? DESC, created_at DESC LIMIT 200`,
   ).all(since, task.created_at, String(task.payload.session_id ?? "")) as Array<{ session: string; at: string; text: string | null; typed: number }>;
-  const waiting = db.$client.prepare(
-    `SELECT json_extract(payload, '$.session_id') AS session, json_extract(payload, '$.raw_prompt') AS text FROM memory_maintenance_tasks
-     WHERE kind = 'extract_rules_from_prompt' AND status IN ('pending', 'claimed') AND id <> ?`,
-  ).all(task.id) as Array<{ session: string | null; text: string | null }>;
-  const isWaiting = (session: string, text: string): boolean =>
-    waiting.some((one) => one.session === session && one.text && (one.text.includes(text) || text.includes(one.text)));
+  const read = db.$client.prepare(
+    `SELECT json_extract(payload, '$.session_id') AS session, json_extract(payload, '$.raw_prompt') AS text,
+       status IN ('pending', 'claimed') AS waits, json_extract(payload, '$.secrets_checked') = 1 AS checked
+     FROM memory_maintenance_tasks
+     WHERE kind = 'extract_rules_from_prompt' AND json_extract(payload, '$.reported_by_agent') IS NOT 1`,
+  ).all() as Array<{ session: string | null; text: string | null; waits: number; checked: number | null }>;
+  const mayLookAt = (session: string, text: string): boolean => {
+    const own = read.filter((one) => one.session === session && one.text === text);
+    return !own.some(({ waits }) => waits) && (!mayHoldSecret(text) || own.some(({ checked }) => checked));
+  };
   const kept: TypedMessage[] = [];
   let chars = 0;
   for (const { text, typed, ...row } of rows) {
     // "yes" says nothing without the question before it, and that is not kept.
-    if (!text || hasFewWords(text) || !isHis({ ...row, text, typed: typed === 1 }) || isWaiting(row.session, text)) continue;
+    if (!text || hasFewWords(text) || !isHis({ ...row, text, typed: typed === 1 }) || !mayLookAt(row.session, text)) continue;
     chars += Math.min(text.length, LONGEST);
     if (kept.length === MOST_MESSAGES || chars > MOST_CHARS) break;
     kept.push({ ...row, text, typed: typed === 1 });
@@ -128,22 +134,27 @@ interface Found {
  */
 export async function withHisWords(db: RecallDb, task: MaintenanceTask, answer: unknown, ask: (question: Prompt, kind: string) => Promise<unknown>): Promise<unknown> {
   const { rules } = Object(answer) as { rules?: ExtractedRule[] };
-  const messages = task.payload.reported_by_agent === true && Array.isArray(rules) && rules.length > 0 ? typedBefore(db, task) : [];
+  if (task.payload.reported_by_agent !== true || !Array.isArray(rules) || rules.length === 0) return answer;
+  const messages = typedBefore(db, task);
+  const remember = (his_words: readonly HisWord[]): void => {
+    db.update(memoryMaintenanceTasks).set({ payload: { ...task.payload, his_words } }).where(eq(memoryMaintenanceTasks.id, task.id)).run();
+  };
+  // An earlier try of this task may have found some.
+  if (messages.length === 0) remember([]);
   if (messages.length === 0) return answer;
   const known = linesFrom(db, messages);
-  const { notes } = Object(await ask(questionAbout(rules!, messages, known), "his_words")) as { notes?: Found[] };
+  const { notes } = Object(await ask(questionAbout(rules, messages, known), "his_words")) as { notes?: Found[] };
   const his: HisWord[] = [];
-  const lines = rules!.flatMap((rule, at): ExtractedRule[] => {
+  const lines = rules.flatMap((rule, at): ExtractedRule[] => {
     const found = Array.isArray(notes) ? notes.find((one) => Number(one?.note) === at + 1) : undefined;
     const message = messages[Number(found?.message) - 1];
     const [words, line] = [String(found?.words ?? "").trim(), String(found?.line ?? "").trim()];
-    if (message && known[Number(found?.known) - 1]) return [];
+    if (known[Number(found?.known) - 1]) return [];
     if (!message || !line || line.length > LONGEST_LINE || found?.for_good !== true || !isQuoteOf(message.text, words)) return [rule];
     his.push({ line, message });
     return [{ ...rule, text: line, durability: "durable", durability_evidence: words.slice(0, 500) }];
   });
-  // Also when there are none: an earlier try of this task may have found some.
-  db.update(memoryMaintenanceTasks).set({ payload: { ...task.payload, his_words: his } }).where(eq(memoryMaintenanceTasks.id, task.id)).run();
+  remember(his);
   return { rules: lines };
 }
 

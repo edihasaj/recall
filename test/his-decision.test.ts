@@ -245,6 +245,16 @@ describe("a line that he did not decide by his short answer", () => {
     expect(readAlone()).toHaveLength(2);
   });
 
+  it("takes none with it that he did decide when his message alone brings no answer", async () => {
+    stub.decided = { decided: [true, false] };
+    stub.respond((request) => ({ status: 200, json: { choices: [{ message: { content: isAlone(request) ? "We have to look at it" : JSON.stringify({ rules:
+      ["Backups are encrypted from now on.", "Never rebase the gallery branch."].map((text) => ({ type: "decision", scope: "repo", confidence: 0.9, text, durability_evidence: "yes, never rebase" })) }) } }] } }));
+    await type("yes, never rebase", session("Backups should be encrypted from now on, I think. Shall they?"));
+    await dispatch();
+    expect(readAlone()).toHaveLength(1);
+    expect(texts()).toEqual(["Backups are encrypted from now on."]);
+  });
+
   it("changes an older line all the same when his message alone does", async () => {
     older("The gym opens at 8.");
     stub.changed = { changed: [{ note: 1, words: "gym 9 now", now: "The gym opens at 9 now, no longer at 8." }] };

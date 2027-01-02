@@ -43,20 +43,32 @@ export function ownWordsBehind(line: string, message: string, quotes: readonly s
   return said.length <= MOST_CHARS ? said : `${said.slice(0, MOST_CHARS - 1)}…`;
 }
 
-const plainWords = (text: string): string[] => wordsOf(text.replaceAll(REDACTED, " ").normalize("NFD").replace(/\p{M}/gu, ""));
+/** "Don't" is also "dont". */
+const plainWords = (text: string): string[] =>
+  wordsOf(text.replaceAll(REDACTED, " ").normalize("NFD").replace(/\p{M}/gu, "").replace(/(?<=\p{L})['’‘`´](?=\p{L})/gu, ""));
+
+/** Chinese, Japanese and Thai. */
+const WITHOUT_SPACES = /[\u0e00-\u0e7f\u3040-\u30ff\u3400-\u9fff]/;
 
 /** Whether the user has typed the words on which a model bases a line, in this order, and not the agent before him. */
 export function isTypedIn(message: string, quote: string): boolean {
   const [typed, words] = [plainWords(message), plainWords(quote)];
   if (words.length === 0) return false;
-  // "e-mail" is also "email", and some languages write no spaces. But "an order" holds no "no".
-  const joined = words.join("");
-  const isLong = joined.length >= (WITHOUT_SPACES.test(joined) ? 2 : 5);
-  return (isLong && typed.join("").includes(joined)) || inOrder(words, typed) >= words.length * MOST_OF_A_QUOTE;
+  return standsInARow(typed, words.join("")) || inOrder(words, typed) >= words.length * MOST_OF_A_QUOTE;
 }
 
-/** Chinese, Japanese and Thai. */
-const WITHOUT_SPACES = /[\u0e00-\u0e7f\u3040-\u30ff\u3400-\u9fff]/;
+/**
+ * "e-mail" is also "email" and "e mail", so here only the letters count, from the beginning of one word to the end of
+ * another: "canon event" holds no "none". Some languages write no spaces, and there any place is the beginning of one.
+ */
+function standsInARow(typed: readonly string[], letters: string): boolean {
+  if (WITHOUT_SPACES.test(letters)) return letters.length > 1 && typed.join("").includes(letters);
+  return letters.length > 4 && typed.some((_, from) => {
+    let row = "";
+    for (let at = from; at < typed.length && row.length < letters.length; at++) row += typed[at];
+    return row === letters;
+  });
+}
 
 /**
  * The same for words that an agent puts into the user's mouth. "Never use the shop" is no quote of "please use the shop",
@@ -64,17 +76,50 @@ const WITHOUT_SPACES = /[\u0e00-\u0e7f\u3040-\u30ff\u3400-\u9fff]/;
  */
 export function isQuoteOf(message: string, quote: string): boolean {
   const [typed, words] = [plainWords(message), plainWords(quote)];
-  const isHis = (word: string): boolean => typed.some((his) => his === word
-    || (Math.min(his.length, word.length) > 3 && his.slice(0, 3) === word.slice(0, 3) && Math.abs(his.length - word.length) <= 2));
-  return isTypedIn(message, quote) && (words.every(isHis) || typed.join("").includes(words.join("")));
+  if (words.length === 0) return false;
+  if (standsInARow(typed, words.join(""))) return true;
+  const isSame = (word: string, his: string): boolean => word === his || isMistyped(his, word);
+  if (inOrder(words, typed, isSame) < words.length * MOST_OF_A_QUOTE) return false;
+  const inTwo = typed.slice(1).map((word, at) => typed[at]! + word);
+  return words.every((word, at) => typed.some((his) => isSame(word, his) || his === word + words[at + 1] || his === words[at - 1] + word) || inTwo.includes(word));
+}
+
+/** One letter makes "done" of "dont", "ever" of "never" and "agent" of "arent". */
+const TURNS_ROUND = /^(?:no|not|none|n?ever|(?:ai|are|ca|did|do|does|had|has|have|is|must|was|were|wo)nt|nicht|nie|kein\p{L}{0,2}|ohne|mos|nuk|jo|kurre|asnje)$/u;
+
+/**
+ * "teh" and "recieve", or a letter that is missing, too many or another one. In a long word two: "everth8ng". A number
+ * is only itself, and hardly anybody mistypes the first letter.
+ */
+function isMistyped(his: string, word: string): boolean {
+  const numberIn = (text: string): string => text.replace(/\P{N}+/gu, "");
+  const letters = Math.min(his.length, word.length);
+  if (letters < 3 || Math.abs(his.length - word.length) > 2 || (numberIn(word) && numberIn(word) !== numberIn(his))) return false;
+  const mistakes = mistakesIn(his, word);
+  if (mistakes === 1 && his.length === word.length && [...his].sort().join("") === [...word].sort().join("")) return true;
+  return letters > 3 && his[0] === word[0] && mistakes <= (letters > 8 ? 2 : 1) && ![his, word].some((one) => TURNS_ROUND.test(one));
+}
+
+/** How many letters to put in, take out, change or swap with the next one to make the one word of the other. */
+function mistakesIn(his: string, word: string): number {
+  let [before, last]: [number[], number[]] = [[], Array.from({ length: word.length + 1 }, (_, at) => at)];
+  for (let i = 1; i <= his.length; i++) {
+    const row = [i];
+    for (let j = 1; j <= word.length; j++) {
+      const isSwap = i > 1 && j > 1 && his[i - 1] === word[j - 2] && his[i - 2] === word[j - 1];
+      row.push(Math.min(last[j]! + 1, row[j - 1]! + 1, last[j - 1]! + (his[i - 1] === word[j - 1] ? 0 : 1), isSwap ? before[j - 2]! + 1 : Infinity));
+    }
+    [before, last] = [last, row];
+  }
+  return last[word.length]!;
 }
 
 /** How many of these words stand in the other text in the same order, whatever stands between them. */
-function inOrder(words: readonly string[], others: readonly string[]): number {
+function inOrder(words: readonly string[], others: readonly string[], isSame = (word: string, other: string): boolean => word === other): number {
   let longest = new Array<number>(others.length + 1).fill(0);
   for (const word of words) {
     const next = [0];
-    for (const [at, other] of others.entries()) next.push(word === other ? longest[at]! + 1 : Math.max(longest[at + 1]!, next[at]!));
+    for (const [at, other] of others.entries()) next.push(isSame(word, other) ? longest[at]! + 1 : Math.max(longest[at + 1]!, next[at]!));
     longest = next;
   }
   return longest.at(-1)!;

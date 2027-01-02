@@ -90,7 +90,8 @@ async function saidAlone(db: RecallDb, task: MaintenanceTask, ask: (question: Pr
   const alone = { ...task, payload };
   // A way that he picked is a sentence of the agent, whatever it says by itself.
   const question = payload.picked !== true && isEligibleForOwnCapture(String(payload.raw_prompt)) && saysMore(task) ? buildPrompt(alone) : null;
-  return question ? rulesOf(await lookCloser(db, alone, question, await ask(question, "read_alone"), ask)) : [];
+  const said = question && await ask(question, "read_alone");
+  return said ? rulesOf(await lookCloser(db, alone, question, said, ask)) : [];
 }
 
 /** They only take what the agent has named. */
@@ -136,7 +137,7 @@ function decisionQuestion({ payload: { raw_prompt: message, agent_said } }: Main
 /** The same question once more, when the first answer holds nothing that lasts. Null when there is no need. */
 export function secondLook(task: MaintenanceTask, question: Prompt, answer: unknown): Prompt | null {
   if (task.kind !== "extract_rules_from_prompt") return null;
-  const { rules } = answer as { rules?: unknown };
+  const { rules } = Object(answer) as { rules?: unknown };
   if (!Array.isArray(rules) || rules.some(isLasting)) return null;
   return { ...question, user: `${question.user}\n${LOOK_AGAIN}` };
 }

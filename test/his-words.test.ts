@@ -1,7 +1,9 @@
+import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildSessionList } from "../src/compiler/session-list.js";
 import { clearKeychainReadCache } from "../src/credentials/keychain.js";
 import { closeDb, type RecallDb } from "../src/db/client.js";
+import { memoryMaintenanceTasks } from "../src/db/schema.js";
 import { handlePromptHook } from "../src/hooks/hook-handlers.js";
 import { dispatchPendingTasks } from "../src/maintenance/dispatcher.js";
 import { claimTask, submitTask, listTasks } from "../src/maintenance/tasks.js";
@@ -100,11 +102,11 @@ describe("what an agent reports", () => {
     expect(JSON.stringify(stub.aboutHisWords[0]!.body)).toContain("1. (message 1) Workplaces are made by hand.");
   });
 
-  it("makes none either when the model only says which one it is", async () => {
+  it.each([1, null])("makes none either when the model only says which one it is, of message %s", async (message) => {
     await handlePromptHook({ text: MESSAGE, repo, session_id: "s1", agent: "claude-code", typed: true }, { db });
     finds("Workplaces are made by hand.");
     await read();
-    stub.said = goesBackTo({ known: 1, line: null, words: null });
+    stub.said = goesBackTo({ known: 1, message, line: null, words: null });
     await reports();
     expect(lines()).toEqual(["Workplaces are made by hand."]);
   });
@@ -174,6 +176,35 @@ describe("the messages that are looked at", () => {
     expect(listTasks(db, { status: "completed" }).map(({ id }) => id)).toEqual([report!.id]);
     expect(stub.aboutHisWords).toEqual([]);
     expect(JSON.stringify(queryMemories(db, { repo }))).not.toContain("140592");
+  });
+
+  it("are not those that may hold a password and that nobody has read", async () => {
+    await handlePromptHook({ text: `${MESSAGE} and the door opens with 140592`, repo, session_id: "s1", agent: "claude-code", typed: true }, { db });
+    db.$client.prepare("update memory_maintenance_tasks set status = 'abandoned'").run();
+    await types("we make all of the 120 workplaces by hand");
+    await reports();
+    expect(shown()).toEqual(["we make all of the 120 workplaces by hand"]);
+  });
+
+  it("are also those beside which a short one or a report waits", async () => {
+    await types(MESSAGE);
+    await handlePromptHook({ text: "settings", repo, session_id: "s1", agent: "claude-code", typed: true }, { db });
+    await captureCorrectionFallback(db, { text: MESSAGE, repo, session_id: "s1" }, "mcp:claude-code");
+    db.$client.prepare("update memory_maintenance_tasks set not_before = '2099-01-01T00:00:00.000Z' where status = 'pending'").run();
+    await reports();
+    expect(shown()).toEqual([MESSAGE]);
+  });
+
+  it("do not count any more when a second try finds none", async () => {
+    await types(MESSAGE);
+    await captureCorrectionFallback(db, { text: REPORT, repo }, "mcp:claude-code");
+    const [task] = listTasks(db, { status: "pending" });
+    const his_words = [{ line: REPORT, message: { session: "s1", at: "2026-12-28T17:00:00Z", text: MESSAGE, typed: true } }];
+    db.update(memoryMaintenanceTasks).set({ payload: { ...task!.payload, his_words } }).where(eq(memoryMaintenanceTasks.id, task!.id)).run();
+    db.$client.prepare("delete from activity_events").run();
+    finds(REPORT);
+    await read();
+    expect(queryMemories(db, { repo })).toMatchObject([{ text: REPORT, evidence: [{ reported_by_agent: true }] }]);
   });
 
   it("are not looked at without any, and not when nothing was found in the report", async () => {

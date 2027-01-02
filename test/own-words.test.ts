@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { isTypedIn, ownWordsBehind, ownWordsOf } from "../src/capture/own-words.js";
+import { isQuoteOf, isTypedIn, ownWordsBehind, ownWordsOf } from "../src/capture/own-words.js";
 import { closeDb, type RecallDb } from "../src/db/client.js";
 import { compileContext, compileContextHybrid } from "../src/compiler/context.js";
 import { renderOwnWords } from "../src/compiler/context-render.js";
@@ -26,6 +26,7 @@ describe("whether the user has typed a quote", () => {
     ["with two words of four in another way", "delivery bei birne costs", false],
     ["of somebody else", "der server ash ist neu", false],
     ["with a word written in two", "die Liefer-ung bei Birne kostet", true],
+    ["that begins and ends inside of words", "ferung bei bir", false],
     ["with words that stand elsewhere in it", "jetzt kostet die lieferung rot", false],
     ["that is empty", "", false],
     ["that has no word", "…", false],
@@ -39,6 +40,40 @@ describe("whether the user has typed a quote", () => {
 
   it("works for a language that writes no spaces", () => {
     expect([isTypedIn("请以后都用中文回答，谢谢", "以后都用中文"), isTypedIn("别用elm，保持干净", "别用 elm"), isTypedIn("请以后都用中文回答", "部署到新服务器")]).toEqual([true, true, false]);
+  });
+});
+
+describe("whether every word of a quote is the user's", () => {
+  it.each([
+    ["please use the shop", "use the shop"],
+    ["dont ask me every single time", "don't ask me every time"],
+    ["and dont touch the prices", "don\u2019t touch the prices"],
+    ["fix everth8ng and teh recieved mails", "Fix everything and the received mails"],
+    ["keep it in the front end", "keep it in the frontend"],
+    ["send me an e-mail only on fridays", "send an email only on fridays"],
+    ["请以后都用中文回答，谢谢", "以后都用中文"],
+  ])("%s: %s", (message, quote) => {
+    expect(isQuoteOf(message, quote)).toBe(true);
+  });
+
+  it.each([
+    ["please use the shop", "never use the shop"],
+    ["the work on it is done for now", "the work on it is dont for now"],
+    ["did you ever ask me that before", "did you never ask me that before"],
+    ["the agent can read the mails here", "the arent can read the mails here"],
+    ["ist das eine kleine rechnung für uns", "ist das keine rechnung für uns"],
+    ["please deliver the boxes to him today", "please delete the boxes to him today"],
+    ["the store opens the door at nine", "the stop opens the door at nine"],
+    ["please reactivate the account of nora", "please deactivate the account of nora"],
+    ["commit the change before you go", "comment the change before you go"],
+    ["check the format of this file", "check the force of this file"],
+    ["we pay 4500 for the year in all", "we pay 4600 for the year in all"],
+    ["put it on the list for me", "put it no the list for me"],
+    ["the canon event is on friday", "none vent"],
+    ["please use the shop", "e the sho"],
+    ["请以后都用中文回答，谢谢", "以后都用英文"],
+  ])("not in %s: %s", (message, quote) => {
+    expect(isQuoteOf(message, quote)).toBe(false);
   });
 });
 

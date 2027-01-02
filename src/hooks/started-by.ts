@@ -20,41 +20,22 @@ const DESKTOP_AGENT = /^\/\S+\/Application Support\/Claude\/claude-code\/\S+\/cl
 
 function isAgent(args: readonly string[]): boolean {
   const program = args[0] ?? "";
+  // Before the script of Node its own options may stand: "node --no-warnings …/cli.js".
+  const script = args.slice(1).find((arg) => !arg.startsWith("-")) ?? "";
   return AGENT.test(program)
-    || (NODE.test(program) && AGENT_SCRIPT.test(args[1] ?? ""))
+    || (NODE.test(program) && AGENT_SCRIPT.test(script))
     || DESKTOP_AGENT.test(args.slice(0, 8).join(" "));
 }
 
-/** Behind these may stand several words. */
-const WITH_SEVERAL = /^--(?:allowed-?tools|disallowed-?tools|tools|add-dir|mcp-config|betas|plugin-dir)$/i;
-
-/** Where the options of Claude begin: behind the program, behind the script that Node runs, or behind a path with a space in it. */
-function optionsOf(args: readonly string[]): readonly string[] {
-  if (NODE.test(args[0] ?? "")) return args.slice(2);
-  const end = DESKTOP_AGENT.test(args.slice(0, 8).join(" ")) ? args.findIndex((arg) => arg.endsWith("/claude")) : 0;
-  return args.slice(end + 1);
-}
-
-/**
- * `claude -p` answers once and leaves. An app that keeps a conversation going with it sends the messages as a stream.
- * Behind two words in a row stands free text, and "what does mkdir -p do" has no option in it.
- */
-function isAskedOnce(args: readonly string[]): boolean {
-  if (args.includes("--input-format")) return false;
-  let option = "";
-  let words = 1;
-  for (const arg of optionsOf(args)) {
-    if (arg === "-p" || arg === "--print") return true;
-    if (arg.startsWith("-")) [option, words] = [arg, 0];
-    else if (++words > 1 && !WITH_SEVERAL.test(option)) return false;
-  }
-  return false;
-}
+/** An app in which a person types sends one message after the other. Of eight real ones each was started like this. */
+const takesStream = (args: readonly string[]): boolean =>
+  args.some((arg, at) => arg === "--input-format=stream-json" || (arg === "--input-format" && args[at + 1] === "stream-json"));
 
 /**
  * Whether a program began the session whose hook runs as process `from`. An agent right above another one is its
- * launcher. With a shell or a script between the two, the upper one has started the lower one. When its shell has ended
- * already, nobody stands above, and a `claude -p` without a terminal still tells.
+ * launcher. With a shell or a script between the two, the upper one has started the lower one. When that shell has ended
+ * already, nobody stands above. Then it still tells that nobody can type to this one: without a terminal and without a
+ * stream of messages it answers once and leaves, like `claude -p "<brief>"`.
  */
 export function isStartedByProgram(processes: readonly ProcessInfo[], from: number): boolean {
   const byPid = new Map(processes.map((one) => [one.pid, one]));
@@ -67,7 +48,7 @@ export function isStartedByProgram(processes: readonly ProcessInfo[], from: numb
       isBetween = hasSession;
       continue;
     }
-    if (isBetween || (!hasSession && !one.has_terminal && isAskedOnce(one.args))) return true;
+    if (isBetween || (!hasSession && !one.has_terminal && !takesStream(one.args))) return true;
     hasSession = true;
   }
   return false;

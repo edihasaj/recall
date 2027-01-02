@@ -20,6 +20,7 @@ describe("an agent above another one", () => {
     ["several processes", [ASKED_ONCE, "python3 run.py", "/bin/bash run.sh", IN_AN_APP, "T3 Code"]],
     ["a runner, from Codex", ["claude", "node /opt/routed/cli.js run", "zsh", "/opt/codex/codex-aarch64-apple-darwin app-server", "T3 Code"]],
     ["a shell, from Codex by npm", ["claude", "zsh", "node /usr/lib/node_modules/@openai/codex/bin/codex.js", "zsh @"]],
+    ["a shell, from Node with an option of its own", ["claude", "zsh", "node --no-warnings --max-old-space-size=8192 /usr/lib/node_modules/@anthropic-ai/claude-code/cli.js --resume s1", "zsh @"]],
     ["a shell, from a version of its own", ["claude", "zsh", "/home/u/.local/share/claude/versions/2.1.299 --resume s1", "zsh @"]],
     ["a shell, from the desktop app", ["claude", "zsh", "/Users/u/Library/Application Support/Claude/claude-code/2.1.299/4fa9/claude.app/Contents/MacOS/claude --verbose"]],
   ])("has started it when %s stands between them", (_, lines) => {
@@ -31,29 +32,31 @@ describe("an agent above another one", () => {
     ["a terminal", ["claude @", "-zsh @", "login @"]],
     ["a script of his own", ["claude @", "/bin/sh /Users/u/bin/claude-work @", "-zsh @"]],
     ["a launcher", ["claude @", "node /usr/lib/node_modules/@anthropic-ai/claude-code/cli.js @", "zsh @"]],
-    ["the desktop app", ["/Users/u/Library/Application Support/Claude/claude-code/2.1.299/4fa9/claude.app/Contents/MacOS/claude --verbose", "/Applications/Claude.app/Contents/MacOS/Claude"]],
+    ["the desktop app", ["/Users/u/Library/Application Support/Claude/claude-code/2.1.299/4fa9/claude.app/Contents/MacOS/claude --output-format stream-json --verbose --input-format stream-json", "/Applications/Claude.app/Contents/MacOS/Claude"]],
   ])("is not there when a person begins it in %s", (_, lines) => {
     expect(isProgram(...lines)).toBe(false);
   });
 });
 
-describe("`claude -p` whose shell has ended", () => {
+describe("an agent whose shell has ended", () => {
   it.each([
     ASKED_ONCE,
     "claude --model m --print Write the notes.",
     "node /usr/lib/node_modules/@anthropic-ai/claude-code/cli.js -p Write the notes.",
     "/Users/u/Library/Application Support/Claude/claude-code/2.1.299/4fa9/claude.app/Contents/MacOS/claude --model m -p Write the notes.",
     "claude --allowedTools Bash Read Edit -p Write the notes.",
-  ])("still tells by having no terminal: %s", (line) => {
+    "claude --append-system-prompt You are a reviewer. -p Write the notes.",
+    "claude Write the notes. -p",
+    "claude Write the notes.",
+    "claude -p Why does --input-format fail with a text?",
+  ])("still tells when nobody can type to it: %s", (line) => {
     expect(isProgram(line)).toBe(true);
   });
 
   it.each([
     ["in a terminal", `${ASKED_ONCE} @`],
-    ["for a program that sends one message after the other", "claude -p --input-format stream-json --verbose"],
-    ["only in the words of the message", "claude what does mkdir -p do"],
-    ["only in the words of a setting", "claude --append-system-prompt Never use mkdir -p here."],
-    ["only in the words of the message, for a script of Node", "node /usr/lib/node_modules/@anthropic-ai/claude-code/cli.js what does mkdir -p do"],
+    ["for an app that sends one message after the other", "claude -p --input-format stream-json --verbose"],
+    ["for one that writes the option in another way", "claude --append-system-prompt You are kind. --input-format=stream-json"],
   ])("but not %s", (_, line) => {
     expect(isProgram(line)).toBe(false);
   });
