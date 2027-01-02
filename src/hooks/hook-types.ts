@@ -56,6 +56,8 @@ export interface ToolHookInput {
   agent?: string;
   /** The tool was a card of questions, and this is what the user answered. */
   answers?: readonly CardAnswer[];
+  /** The file in which the agent keeps this session. Only such a card needs it. */
+  transcript_path?: string | null;
   /** Who sits at the session, as for a prompt. */
   automated?: boolean;
   typed?: boolean;
@@ -180,6 +182,8 @@ export interface ClaudeCodeHookPayload {
   tool_response?: unknown;
   error?: unknown;
   transcript_path?: string | null;
+  last_assistant_message?: string;
+  stop_hook_active?: boolean;
 }
 
 export interface CodexNotifyPayload {

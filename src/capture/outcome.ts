@@ -13,6 +13,7 @@ export const CAPTURE_REASONS = {
   agent_authored: "Not saved. An agent wrote it, not you.",
   automated: "Not saved. It came from an automated run.",
   not_user_text: "Not saved. It looks like generated or system text.",
+  card_answer: "Each answer on the card was read by itself.",
   question_only: "Not saved. It reads as a question, and a question sets no rule.",
   pasted_text: "Not saved. It looks like pasted output.",
   no_rule_signal: "Not saved. Nothing in the wording marks a lasting rule.",

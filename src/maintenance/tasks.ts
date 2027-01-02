@@ -40,7 +40,9 @@ export {
   produceNoteMemoryTasks,
   NOTE_MEMORY_INSTRUCTIONS,
   enqueueMaintenanceTasks,
+  enqueueNoteFinishedWork,
 } from "./task-producers.js";
+export type { FinishedWorkLine, FinishedWorkResult } from "./finished-work.js";
 
 export {
   peekTasks,

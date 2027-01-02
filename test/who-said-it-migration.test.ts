@@ -37,7 +37,8 @@ const ofTeam = (id: string) => db.update(memories).set({ team_id: "team" }).wher
 
 /** Opens the store as the first start of this version does. */
 function update() {
-  db.$client.exec("delete from __drizzle_migrations where created_at = (select max(created_at) from __drizzle_migrations)");
+  db.$client.exec("delete from __drizzle_migrations where created_at >= 1798500600000"); // 0015_who_said_it and later
+  db.$client.exec("drop table finished_work"); // 0016_finished_work
   db.$client.pragma(`user_version = ${RECALL_DB_USER_VERSION - 1}`);
   db.$client.close();
   db = initStandaloneDb(path);

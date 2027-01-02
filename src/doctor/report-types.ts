@@ -27,6 +27,8 @@ export interface DispatcherHealth {
   pending_tasks: Record<string, number>;
   last_dispatch_at: string | null;
   last_dispatch_outcome: "ok" | "error" | null;
+  /** How the program of the user that checks the lines did last. */
+  last_check?: { at: string; error: string | null } | null;
 }
 
 export interface DoctorReport {

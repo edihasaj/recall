@@ -24,6 +24,7 @@ import {
   applySynthesizeRepo,
 } from "./appliers-history.js";
 import { applyExtractRulesFromPrompt } from "./appliers-capture.js";
+import { applyNoteFinishedWork, type FinishedWorkResult } from "./finished-work.js";
 
 export { ApplyError } from "./appliers-types.js";
 export type { ApplyOutcome } from "./appliers-types.js";
@@ -63,6 +64,8 @@ export function applyTaskResult(
       return applyExtractRulesFromPrompt(db, task, result as ExtractRulesFromPromptResult, byAgent);
     case "note_memory":
       return applyNoteMemory(db, task, result as NoteMemoryResult);
+    case "note_finished_work":
+      return applyNoteFinishedWork(db, task, result as FinishedWorkResult);
     default: {
       const never: never = task.kind;
       throw new ApplyError(`unknown kind ${never}`, "unsupported-kind");

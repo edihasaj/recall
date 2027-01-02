@@ -5,7 +5,6 @@ import {
   existsSync,
   lstatSync,
   mkdirSync,
-  readFileSync,
   readdirSync,
   renameSync,
   rmSync,
@@ -39,6 +38,9 @@ const DAILY_BACKUP_RE = /^recall-(\d{4}-\d{2}-\d{2})\.db$/;
 // lived forever. The backups directory is Recall-owned, so treat any name
 // carrying a `.db` segment as a snapshot.
 const BACKUP_FILE_RE = /\.db(\.|$)/;
+// What is left of a backup that was ended half-way, as ".recall-2027-01-02.db.812.<uuid>.tmp", is none.
+const UNFINISHED_RE = /^\..*\.tmp(?:-journal)?$/;
+const UNFINISHED_MAX_AGE_MS = 3_600_000;
 const INSTALL_BACKUP_DIR_RE = /^published-\d+\.\d+\.\d+-/;
 
 export interface BackupResult {
@@ -96,10 +98,17 @@ export function ensureDailyBackup(
     throw new Error(`Refusing unsafe backup path: ${target}`);
   }
 
-  const all = readdirSync(dir)
+  const now = options.now?.getTime() ?? Date.now();
+  const files = readdirSync(dir)
     .filter((name) => BACKUP_FILE_RE.test(name))
     .filter((name) => isRegularFileWithoutSymlink(join(dir, name)))
     .map((name) => ({ name, path: join(dir, name), mtime: statSync(join(dir, name)).mtimeMs }));
+  const all = files.filter(({ name }) => !UNFINISHED_RE.test(name));
+  for (const { name, path, mtime } of files) {
+    if (!UNFINISHED_RE.test(name) || mtime >= now - UNFINISHED_MAX_AGE_MS) continue;
+    rmSync(path, { force: true });
+    result.removed.push(path);
+  }
 
   const entries = all
     .filter((entry) => DAILY_BACKUP_RE.test(entry.name))
@@ -127,7 +136,7 @@ export function ensureDailyBackup(
   // Age-based sweep for one-off snapshots. Never touches the snapshot taken
   // in this run, and never touches anything when the sweep is disabled.
   if (oneOffMaxAgeDays > 0) {
-    const cutoff = (options.now?.getTime() ?? Date.now()) - oneOffMaxAgeDays * 86_400_000;
+    const cutoff = now - oneOffMaxAgeDays * 86_400_000;
     for (const entry of all) {
       if (DAILY_BACKUP_RE.test(entry.name)) continue;
       if (entry.path === result.created) continue;
@@ -160,7 +169,7 @@ export function listBackups(dbPath: string = getDbPath()): BackupListing[] {
   if (!existsSync(dir)) return [];
   const flat = readdirSync(dir)
     .map((name) => {
-      if (!BACKUP_FILE_RE.test(name)) return null;
+      if (!BACKUP_FILE_RE.test(name) || UNFINISHED_RE.test(name)) return null;
       const path = join(dir, name);
       if (!isRegularFileWithoutSymlink(path)) return null;
       const stat = statSync(path);
@@ -326,10 +335,23 @@ function atomicSnapshotFile(source: string, target: string): void {
   }
 }
 
+/**
+ * SQLite answers this, and nobody reads the file himself. When a process closes the file of a store that it has open, the
+ * system drops all its locks on it. The next program that closes the store then takes itself for the last one and removes
+ * the log into which the first one goes on writing: nobody sees what it writes, and after its end it is lost.
+ */
 function isSqliteDatabase(path: string): boolean {
+  let store: Database.Database | undefined;
   try {
-    return readFileSync(path).subarray(0, 16).toString("utf8") === "SQLite format 3\u0000";
-  } catch {
-    return false;
+    // An empty file would be an empty store for SQLite.
+    if (statSync(path).size === 0) return false;
+    store = new Database(path, { readonly: true, fileMustExist: true });
+    store.pragma("schema_version");
+    return true;
+  } catch (error) {
+    // A store that is busy or damaged is one all the same, and whoever reads it is told what it has.
+    return /^SQLITE_(?!NOTADB|CANTOPEN)/.test(String((error as { code?: unknown }).code));
+  } finally {
+    store?.close();
   }
 }

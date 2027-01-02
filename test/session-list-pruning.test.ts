@@ -127,6 +127,12 @@ describe("everything else is pruned as before", () => {
     expect(getMemory(db, confirmed)!.auto_inject).toBe(false);
   });
 
+  it("when nobody knows for which project he said it, one that was said once", () => {
+    const db = freshDb();
+    const id = said(db, 40, { ...ONCE, scope: "global", repo: null, capture_context: { scope_unresolved: true } });
+    expect(prune(db)).toEqual([id]);
+  });
+
   it("when only confirmed ones stand on the list, one that was said once", () => {
     const db = freshDb();
     process.env.RECALL_SESSION_LIST = "confirmed";

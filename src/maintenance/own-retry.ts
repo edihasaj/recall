@@ -8,17 +8,21 @@ import {
   LlmRequestError,
   LlmUnavailableError,
   OWN_CALL_TIMEOUT_MS,
+  OWN_THOUGHT_TIMEOUT_MS,
 } from "../llm/client.js";
+import { CHECK_TIMEOUT_MS } from "../llm/check-command.js";
 
 // How the dispatcher treats a failed call to the own model. Paid providers do
 // not use this file.
 
 /**
- * A message takes up to nine questions: the secrets in what the agent wrote before it, those in the message, what lasts,
- * what it changes, a second look, whether he decided it by a short one, and what that says by itself, with a change and a
- * second look again. Each may take the whole limit.
+ * A message takes up to eleven questions: the secrets in what the agent wrote before it, those in the message, what lasts,
+ * what it changes, a second look, whether he decided it by a short one, and what that says by itself, with a change, a
+ * second look and twice whether it still holds. Each may take the whole limit. A longer message takes up to eleven, too,
+ * and about two of them the model thinks: what its lines say, and what those say that it has written itself. A program of
+ * the user can be asked these two first, and when it does not answer, the model is.
  */
-export const OWN_LEASE_SECONDS = Math.ceil((9 * OWN_CALL_TIMEOUT_MS) / 1000) + 60;
+export const OWN_LEASE_SECONDS = Math.ceil((9 * OWN_CALL_TIMEOUT_MS + 2 * (OWN_THOUGHT_TIMEOUT_MS + CHECK_TIMEOUT_MS)) / 1000) + 60;
 
 const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;

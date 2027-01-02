@@ -33,6 +33,7 @@ import {
 } from "./loop-activity.js";
 import { RESTORE_ACTOR, RESTORE_REASON_PREFIX } from "./restore.js";
 import { givenListMode, sessionListGroup, type SessionListGroup } from "../compiler/session-list.js";
+import { deleteOldFinishedWork } from "../models/finished-work.js";
 
 const DEFAULT_CONFIG: PruneConfig = {
   candidate_unconfirmed_days: 30,
@@ -72,6 +73,8 @@ export interface PruneResult {
   rejected_pruned: string[];
   transient_pruned: string[];
   unhealthy_demoted: string[];
+  /** Notes of finished work that are over. */
+  finished_work_deleted: string[];
   total: number;
 }
 
@@ -112,6 +115,7 @@ export function pruneMemories(
     rejected_pruned: [],
     transient_pruned: [],
     unhealthy_demoted: [],
+    finished_work_deleted: deleteOldFinishedWork(db, { now, repo: cfg.repo, dryRun: cfg.dry_run }),
     total: 0,
   };
   const nowIso = new Date(now).toISOString();
@@ -351,7 +355,8 @@ export function pruneMemories(
     result.stale_archived.length +
     result.rejected_pruned.length +
     result.transient_pruned.length +
-    result.unhealthy_demoted.length;
+    result.unhealthy_demoted.length +
+    result.finished_work_deleted.length;
 
   return result;
 }
@@ -396,6 +401,7 @@ export function formatPruneReport(result: PruneResult, dryRun: boolean): string 
     `Rejected pruned:   ${result.rejected_pruned.length}`,
     `Transient pruned:  ${result.transient_pruned.length}`,
     `Unhealthy demoted: ${result.unhealthy_demoted.length}`,
+    `Finished work over: ${result.finished_work_deleted.length}`,
     `Total affected:    ${result.total}`,
   ];
 

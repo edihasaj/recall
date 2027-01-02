@@ -26,6 +26,10 @@ export function holdsFinishedJson(content: string, thoughtsApart: boolean): bool
   return found !== null && found.nothingBehind && (thoughtsApart || found.standsFirst);
 }
 
+/** Whether a thought stands before the answer. A mark that the answer quotes ends none, and between two marks can be nothing. */
+export const beginsWithThought = (content: string): boolean =>
+  content.slice(0, stretchesOf(content).at(-1)!.start).replace(/<\/?think>/g, "").trim() !== "";
+
 /** The objects between two marks. A model can think, answer, and quote the mark in a remark behind its answer. */
 interface Stretch {
   start: number;

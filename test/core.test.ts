@@ -284,6 +284,16 @@ describe("state machine", () => {
     expect(mem.confidence).toBeCloseTo(0.4);
   });
 
+  it("leaves a line some confidence however often it fails, because only the user takes all of it", () => {
+    const db = freshDb();
+    const id = createMemory(db, { type: "rule", text: "test", scope: "repo", source: "user_correction", confidence: 0.4 });
+    for (const fails of [() => demoteMemory(db, id, "contradicted"), () => recordFeedback(db, id, "s1", true, "contradicted")]) {
+      fails();
+      fails();
+      expect(getMemory(db, id)!.confidence).toBeGreaterThan(0);
+    }
+  });
+
   it("rejects immediately", () => {
     const db = freshDb();
     const id = createMemory(db, {
@@ -294,10 +304,16 @@ describe("state machine", () => {
       confidence: 0.7,
     });
 
+    rejectMemory(db, id, "cli");
+    expect(getMemory(db, id)).toMatchObject({ status: "rejected", confidence: 0 });
+  });
+
+  it("keeps the confidence when nobody but a clean-up rejects it", () => {
+    const db = freshDb();
+    const id = createMemory(db, { type: "rule", text: "wrong", scope: "repo", source: "user_correction", confidence: 0.7 });
+
     rejectMemory(db, id);
-    const mem = getMemory(db, id)!;
-    expect(mem.status).toBe("rejected");
-    expect(mem.confidence).toBe(0);
+    expect(getMemory(db, id)).toMatchObject({ status: "rejected", confidence: 0.7 });
   });
 
   it("cannot promote rejected memory", () => {

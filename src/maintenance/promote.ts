@@ -13,11 +13,10 @@ import { and, eq } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import type { RecallDb } from "../db/client.js";
 import { maintenanceCleanupLog, memories } from "../db/schema.js";
-import { getMemory } from "../models/memory.js";
+import { getMemory, waitsForTheUser } from "../models/memory.js";
 import { rowToMemory } from "../models/memory-row.js";
 import { recordAuditWithSnapshot } from "../audit/trail.js";
 import { hasNonDurableProvenance } from "../capture/provenance.js";
-import { isHighRiskRule } from "../capture/correction.js";
 import { checkContradiction } from "../contradictions/detector.js";
 import {
   collectPromotionEvidenceBatch,
@@ -99,12 +98,11 @@ function planRepetitionPromotions(
     // A global row whose scope signal never resolved to a known repo stays a
     // candidate until an explicit confirm; auto-promoting it would inject a
     // possibly repo-specific rule into every repository.
-    if (memory.capture_context?.scope_unresolved) continue;
+    // So does a destructive verb with a high-risk target, and "when I say X, do Y".
+    if (waitsForTheUser(memory)) continue;
     // Skip rows that the fragment filter would also match — let it reject them
     // first so we don't flip-flop.
     if (fragmentReasons(text).length > 0) continue;
-    // Destructive verbs paired with high-risk targets, and "when I say X, do Y", never auto-promote.
-    if (isHighRiskRule(text)) continue;
     if (row.repetition_count >= 2) {
       out.push({ kind: "promote_repeat_correction", memory_id: row.id, text, matched_pattern: "repetition" });
     }
@@ -201,9 +199,8 @@ function applyLiveContradictionCheck(
 export function applyPromoteRepeat(db: RecallDb, runId: string, plan: PromoteRepeatPlan): void {
   const before = getMemory(db, plan.memory_id);
   if (!before || before.status !== "candidate" || hasNonDurableProvenance(before)) return;
-  // Re-check at apply time: an unresolved-scope global never auto-promotes.
-  if (before.capture_context?.scope_unresolved) return;
-  if (isHighRiskRule(before.text)) return;
+  // Re-check at apply time.
+  if (waitsForTheUser(before)) return;
 
   const now = new Date().toISOString();
   db.update(memories)

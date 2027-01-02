@@ -53,39 +53,39 @@ const joined = (list: ReturnType<typeof buildSessionList>): string =>
   list.parts.map((part) => part.text).join("\n");
 
 describe("compact session list", () => {
-  it("caps at 60 ids, newest confirmed first, newest waiting filling the remainder", () => {
+  it("caps at 120 ids, newest confirmed first, newest waiting filling the remainder", () => {
     const db = freshDb();
-    const confirmed = Array.from({ length: 40 }, (_, i) => addConfirmed(db, `confirmed rule ${i}`, i));
-    const waiting = Array.from({ length: 40 }, (_, i) => addWaiting(db, `waiting rule ${i}`, 100 + i));
+    const confirmed = Array.from({ length: 80 }, (_, i) => addConfirmed(db, `confirmed rule ${i}`, i));
+    const waiting = Array.from({ length: 80 }, (_, i) => addWaiting(db, `waiting rule ${i}`, 100 + i));
 
     const list = buildSessionList(db, { repo: REPO, mode: "all" });
     const ids = shownIds(list);
 
-    expect(ids).toHaveLength(60);
-    expect(new Set(ids).size).toBe(60);
-    expect(new Set(ids)).toEqual(new Set([...confirmed, ...waiting.slice(20)]));
-    expect(list.omitted_count).toBe(20);
-    expect(joined(list)).toContain("20 older ones are not shown.");
-    expect(joined(list).length).toBeLessThanOrEqual(12_000);
+    expect(ids).toHaveLength(120);
+    expect(new Set(ids).size).toBe(120);
+    expect(new Set(ids)).toEqual(new Set([...confirmed, ...waiting.slice(40)]));
+    expect(list.omitted_count).toBe(40);
+    expect(joined(list)).toContain("40 older ones are not shown.");
+    expect(joined(list).length).toBeLessThanOrEqual(20_000);
     for (const part of list.parts) expect(part.text.length).toBeLessThanOrEqual(9_000);
     // Deterministic: a second build is identical.
     expect(buildSessionList(db, { repo: REPO, mode: "all" })).toEqual(list);
   });
 
-  it("lets the 12000-char cap bind before 60 ids", () => {
+  it("lets the 20000-char cap bind before 120 ids", () => {
     const db = freshDb();
     const pad = "x".repeat(210);
-    const confirmed = Array.from({ length: 70 }, (_, i) => addConfirmed(db, `confirmed ${i} ${pad}`, i));
+    const confirmed = Array.from({ length: 150 }, (_, i) => addConfirmed(db, `confirmed ${i} ${pad}`, i));
 
     const list = buildSessionList(db, { repo: REPO, mode: "all" });
     const ids = shownIds(list);
 
     expect(ids.length).toBeGreaterThan(0);
-    expect(ids.length).toBeLessThan(60);
+    expect(ids.length).toBeLessThan(120);
     expect(new Set(ids)).toEqual(new Set(confirmed.slice(confirmed.length - ids.length)));
-    expect(list.omitted_count).toBe(70 - ids.length);
+    expect(list.omitted_count).toBe(150 - ids.length);
     expect(joined(list)).toContain(`${list.omitted_count} older ones are not shown.`);
-    expect(joined(list).length).toBeLessThanOrEqual(12_000);
+    expect(joined(list).length).toBeLessThanOrEqual(20_000);
     for (const part of list.parts) expect(part.text.length).toBeLessThanOrEqual(9_000);
   });
 
@@ -124,8 +124,8 @@ describe("compact session list", () => {
 
   it("keeps omitted items told, eligible and searchable, without editing them", () => {
     const db = freshDb();
-    const confirmed = Array.from({ length: 40 }, (_, i) => addConfirmed(db, `confirmed rule ${i}`, i));
-    const waiting = Array.from({ length: 40 }, (_, i) => addWaiting(db, `waiting uniqueword${i} rule ${i}`, 100 + i));
+    const confirmed = Array.from({ length: 80 }, (_, i) => addConfirmed(db, `confirmed rule ${i}`, i));
+    const waiting = Array.from({ length: 80 }, (_, i) => addWaiting(db, `waiting uniqueword${i} rule ${i}`, 100 + i));
     const all = [...confirmed, ...waiting];
     const before = new Map(all.map((id) => {
       const memory = getMemory(db, id)!;
@@ -137,7 +137,7 @@ describe("compact session list", () => {
     const omitted = all.filter((id) => !shown.has(id));
 
     expect(list.omitted_count).toBe(omitted.length);
-    expect(omitted).toEqual(waiting.slice(0, 20));
+    expect(omitted).toEqual(waiting.slice(0, 40));
 
     // Omission is only from the rendered list.
     expect(toldLines(db, { repo: REPO, mode: "all" }).map((line) => line.memory_id).sort())

@@ -4,8 +4,10 @@ import { createActivityEvent } from "../models/activity.js";
 import { detectCorrections, processCorrection } from "../capture/correction.js";
 import { isGeneratedCaptureContext } from "../capture/provenance.js";
 import { agentAuthoredEnvelope, carriesUserMessage, isAgentAuthoredPrompt, userAuthoredPortion } from "../capture/agent-authored.js";
+import { markedIn, typedPart } from "../capture/attached.js";
 import { skipReason, type CaptureReason } from "../capture/outcome.js";
 import { forOwnModel } from "../capture/own-capture.js";
+import { profileOf } from "../llm/check-command.js";
 import { captureCorrectionFallback } from "../mcp/fallback.js";
 import {
   detectAndRecordRetrievalMissesSemantic,
@@ -19,6 +21,7 @@ import {
   MAX_PREV_ASSISTANT_LENGTH,
   MAX_PROMPT_TEXT_LENGTH,
   MAX_TOOL_INPUT_SUMMARY_LENGTH,
+  QUESTION_CARD,
   type AssistantCompletionHookInput,
   type HookResult,
   type HookRuntimeOptions,
@@ -41,7 +44,8 @@ import {
   recordInjectionEmission,
   sessionListEnabled,
 } from "./session-hooks.js";
-import { lastAnswerIn } from "./last-answer.js";
+import { codexCardAnswers } from "./codex-card.js";
+import { atMost, lastAnswerIn } from "./last-answer.js";
 import { handleCard } from "./question-card.js";
 import { SESSION_LIST_REMINDER } from "../compiler/session-list.js";
 import { sessionListParts } from "../models/session-list-delivery.js";
@@ -56,7 +60,11 @@ export async function handlePromptHook(
 ): Promise<HookResult> {
   const db = opts.db ?? initDb();
   const telemetrySessionId = given.session_id?.trim() || "hook";
-  const input = withoutNamed(telemetrySessionId, given, "text", "prev_assistant_turn", "recent_tool_calls");
+  // When he typed nothing beside it, this stays a text of T3 Code.
+  const typed = typedPart(given.text) || given.text;
+  const marked = markedIn(given.text);
+  const card = given.agent === "codex" ? codexCardAnswers(given.transcript_path, typed) : null;
+  const input = withoutNamed(telemetrySessionId, { ...given, text: typed }, "text", "prev_assistant_turn", "recent_tool_calls");
   return withHookTelemetry(db, "prompt_submitted", input.agent ?? "hook", {
     session_id: telemetrySessionId,
     payload: {
@@ -93,7 +101,8 @@ export async function handlePromptHook(
     const captureIsAgentWritten = isAgentAuthoredPrompt(captureProbe);
     const captureIsGenerated = isGeneratedCaptureContext(captureProbe);
     const promptIsAgentWritten = envelope !== null && !hasPreface;
-    const safeCaptureText = captureText === null || promptIsAgentWritten || captureIsAgentWritten || captureIsGenerated
+    // A card in Codex gives its questions back as a message. Only the answers on it are his.
+    const safeCaptureText = card || captureText === null || promptIsAgentWritten || captureIsAgentWritten || captureIsGenerated
       ? null
       : captureText;
     const userAuthored = input.automated !== true && !generated && safeCaptureText !== null;
@@ -102,6 +111,7 @@ export async function handlePromptHook(
       repo: repo ?? undefined,
       path: input.path,
       agent: input.agent,
+      profile: profileOf(input.transcript_path),
       typed: input.typed === true,
       prev_assistant_turn: truncateOptionalText(
         input.prev_assistant_turn ? redactSensitiveText(input.prev_assistant_turn) : undefined,
@@ -110,7 +120,7 @@ export async function handlePromptHook(
       recent_tool_calls: recentToolCalls,
     };
     // Only one's own model reads what the agent said, and Recall keeps it nowhere but in the question that waits for that model.
-    const { text: forModel = null, agent_said } = (userAuthored && wholeMessage && forOwnModel(wholeMessage, (asTheEnd) => lastAnswerIn(input.transcript_path, asTheEnd))) || {};
+    const { text: forModel = null, agent_said } = (userAuthored && wholeMessage && forOwnModel(wholeMessage, (asTheEnd) => (marked ? atMost(marked) : lastAnswerIn(input.transcript_path, asTheEnd)))) || {};
     // A message without a match is no correction, so this event says what became of it.
     const handedOver = forModel && correctionMatches.length === 0
       ? await processCorrection(db, forModel, { sessionId, ...surroundings, agent_said })
@@ -120,9 +130,13 @@ export async function handlePromptHook(
       ? null
       : input.automated === true
         ? "automated"
-        : promptIsAgentWritten || captureIsAgentWritten
-          ? "agent_authored"
-          : safeCaptureText === null || generated ? "not_user_text" : skipReason(safeCaptureText);
+        : card
+          ? "card_answer"
+          : promptIsAgentWritten || captureIsAgentWritten
+            ? "agent_authored"
+            : safeCaptureText === null || generated ? "not_user_text" : skipReason(safeCaptureText);
+
+    if (card) await handleCard({ ...input, name: QUESTION_CARD, exit_code: 0, answers: card }, opts);
 
     createActivityEvent(db, {
       session_id: sessionId,
@@ -134,11 +148,11 @@ export async function handlePromptHook(
         client: input.agent ?? "hook",
         name: "prompt_submitted",
         repo_path: input.repo_path ?? null,
-        ...(input.automated === true ? { automated: true } : {}),
+        ...(input.automated === true ? { automated: true } : input.typed === true ? { typed: true } : {}),
       },
       result: {
         // No more than the own model has seen, so that no secret stays in a part that nobody looked at.
-        text: forModel ?? text,
+        text: forModel ?? (card ? card.map((answer) => redactTypedMessage(answer.text)).join("\n") : text),
         prev_assistant_turn: surroundings.prev_assistant_turn,
         recent_tool_calls: recentToolCalls,
         submitted_at: new Date().toISOString(),
@@ -197,9 +211,10 @@ export async function handlePromptHook(
       });
     }
 
-    // The list at the start of a session is soon forgotten. One line brings an agent back to it.
+    // The list at the start of a session is soon forgotten. One line brings an agent back to it. What agents finished is
+    // nothing to follow, so alone it needs none.
     const remind = promptInjectionEnabled && !generated && sessionListEnabled()
-      && sessionListParts(db, sessionId).length > 0;
+      && sessionListParts(db, sessionId).some(({ memory_ids }) => memory_ids.length > 0);
     const promptInjection = remind ? withReminder(injection) : injection;
 
     return {

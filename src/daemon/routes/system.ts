@@ -16,7 +16,7 @@ import {
 } from "../../webui/server.js";
 import { spawn } from "node:child_process";
 import { APP_SESSION } from "../../capture/provenance.js";
-import { DISPATCH_WAKE_DEBOUNCE_MS } from "../loops.js";
+import { DISPATCH_WAKE_DEBOUNCE_MS } from "../../maintenance/dispatch-scheduling.js";
 import type { ReliabilityProbeResult } from "../../reliability/probe.js";
 import type { ReliabilityVerdict } from "../../reliability/verdict.js";
 

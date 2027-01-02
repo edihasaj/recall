@@ -22,6 +22,7 @@ export function registerMaintenanceTools({ db, tool }: ToolContext): void {
     "synthesize_repo",
     "verify_capture",
     "note_memory",
+    "note_finished_work",
   ] as const;
 
   tool(

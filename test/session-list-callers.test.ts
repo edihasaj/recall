@@ -73,7 +73,8 @@ describe("who puts a memory on the list", () => {
     });
     rejectMemory(db, id, "user");
     await call("reactivate", { memory_id: id });
-    expect(getMemory(db, id)).toMatchObject({ status: "candidate", evidence: [{ reported_by_agent: true }] });
+    // The other computers take it back too, though an agent says it.
+    expect(getMemory(db, id)).toMatchObject({ status: "candidate", evidence: [{ reported_by_agent: true, brought_back: true }] });
     expect(listText()).toBe("");
   });
 
@@ -89,7 +90,8 @@ describe("who puts a memory on the list", () => {
     expect(await call("rollback", { memory_id: other, audit_entry_id: rejection!.id })).toContain("failed");
     expect(getMemory(db, other!)!.text).toBe("use pnpm");
     expect(await call("rollback", { memory_id: id, audit_entry_id: rejection!.id })).toContain("successfully");
-    expect(getMemory(db, id!)).toMatchObject({ status: "active", evidence: [{ reported_by_agent: true }, { reported_by_agent: true }] });
+    const report = { reported_by_agent: true };
+    expect(getMemory(db, id!)).toMatchObject({ status: "active", evidence: [report, report, { ...report, brought_back: true }] });
     expect(listText()).not.toContain("use uv");
     // The same for a program that asks the service, and for the command line without a terminal.
     const res = { statusCode: 0, setHeader: () => {}, writeHead: () => res, end: () => {} };
@@ -99,9 +101,19 @@ describe("who puts a memory on the list", () => {
     });
     expect(getAuditTrail(db, id!).filter(({ action }) => action === "rolled_back")).toHaveLength(2);
     expect(listText()).not.toContain("use uv");
-    // The user himself gets it back as it was.
+    // The user himself gets it back as it was, with his word of today: his other computers know it as thrown out.
+    const before = JSON.parse(rejection!.before_snapshot!).evidence;
     expect(rollbackMemory(db, id!, rejection!.id, "cli")).toBe(true);
+    expect(getMemory(db, id!)!.evidence).toEqual([...before, expect.objectContaining({ session: "cli", context: "user explicitly confirmed" })]);
     expect(listText()).toMatch(/or confirmed:\n\S+ \S+ use uv$/m);
+    // Nothing was thrown out since then, so this one only gives back the old words.
+    expect(rollbackMemory(db, id!, rejection!.id, "cli")).toBe(true);
+    expect(getMemory(db, id!)!.evidence).toEqual(before);
+    // And nothing comes back with a time at which it was thrown out as well.
+    const thrownOut = getAuditTrail(db, id!).find(({ action, before_snapshot }) => action === "rolled_back" && JSON.parse(before_snapshot!).status === "rejected")!;
+    rejectMemory(db, id!, "user");
+    expect(rollbackMemory(db, id!, thrownOut.id, "cli")).toBe(true);
+    expect(getMemory(db, id!)).toMatchObject({ status: "rejected", evidence: JSON.parse(thrownOut.before_snapshot!).evidence });
   });
 
   it("not the tool that an agent finishes a task with", async () => {

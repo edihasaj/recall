@@ -4,12 +4,15 @@ import {
   TaskClaimConflictError,
   abandonInvalidOpenTasks,
   abandonClaimedTask,
+  abandonOverAttemptTasks,
   claimTask,
   deferPendingTask,
   listTasks,
   releaseTask,
   submitTask,
+  sweepExpiredLeases,
 } from "./tasks.js";
+import { readRules } from "./task-protocol.js";
 import { OWN_LEASE_SECONDS, ownNotBeforeAfterBadAnswer, settleOwnFailure } from "./own-retry.js";
 import {
   callLlm,
@@ -19,8 +22,11 @@ import {
   type LlmProvider,
 } from "../llm/client.js";
 import { resolveLlmProvider } from "../credentials/keychain.js";
+import { askCheckCommand } from "../llm/check-command.js";
 import { MaintenanceTaskKind as MaintenanceTaskKindSchema } from "../types/maintenance.js";
 import { buildPrompt, type Prompt } from "./dispatcher-prompts.js";
+import { withHisWords } from "./his-words.js";
+import { withKosovoWords } from "./kosovo-words.js";
 import { lookCloser } from "./second-look.js";
 import { blankSecrets } from "./secret-check.js";
 
@@ -87,6 +93,11 @@ export function parseDispatcherKinds(raw?: string): MaintenanceTaskKind[] | unde
   return kinds;
 }
 
+/** Whether the background service does this kind of work: with `RECALL_DISPATCHER_KINDS` it does only what is named there. */
+export function dispatcherDoes(kind: MaintenanceTaskKind): boolean {
+  return parseDispatcherKinds(process.env.RECALL_DISPATCHER_KINDS)?.includes(kind) ?? true;
+}
+
 export async function dispatchPendingTasks(
   db: RecallDb,
   options: DispatchOptions = {},
@@ -106,6 +117,8 @@ export async function dispatchPendingTasks(
   if (!provider) return report;
   if (options.kinds && options.kinds.length === 0) return report;
 
+  sweepExpiredLeases(db);
+  abandonOverAttemptTasks(db);
   abandonInvalidOpenTasks(db);
   const pending = listTasks(db, {
     status: "pending",
@@ -196,12 +209,20 @@ async function runSingle(
     provider,
     model,
     system: question.system,
-    user: question.user,
+    user: provider === "own" ? withKosovoWords(question.user, claimed.payload.raw_prompt) : question.user,
     max_output_tokens: question.max_output_tokens,
     json_output: true,
+    think: question.think,
     task_kind,
     task_id: claimed.id,
     repo: claimed.repo,
+  });
+  // What the lines say is compared with the message by a program of the user, when he has one. It can ask a stronger model.
+  const check = (question: Prompt): Promise<unknown> => askCheckCommand(db, {
+    system: question.system, user: withKosovoWords(question.user, claimed.payload.raw_prompt), agent: claimed.payload.agent, profile: claimed.payload.profile,
+  }, claimed, (text) => {
+    const answer = parseJson(text);
+    return Array.isArray(Object(answer).notes) ? answer : null;
   });
   const unusable = (answer: LlmCallResult, reason: string): DispatchOutcome => {
     submitTask(db, claimed.id, DISPATCH_AGENT, {});
@@ -238,7 +259,17 @@ async function runSingle(
     if (!parsed) return unusable(llmResult, "llm did not return valid JSON");
     // Each call to a paid model costs. The own one is asked more.
     if (provider === "own") {
-      parsed = await lookCloser(db, claimed, prompt, parsed, async (question, kind) => parseJson((await ask(question, kind)).text));
+      // These only make the first answer better. Without a usable one it stays as it is, and the message is not lost. An
+      // answer without the thoughts that it needs is none.
+      const more = async (question: Prompt, kind: string): Promise<unknown> => {
+        const checked = kind === "proofread" ? await check(question) : null;
+        return checked ?? ask(question, kind).then(({ text, thought }) => (question.think && !thought ? null : parseJson(text)), (error) => {
+          if (error instanceof LlmRequestError) return null;
+          throw error;
+        });
+      };
+      parsed = await lookCloser(db, claimed, prompt, parsed, more);
+      if (readRules(parsed)) parsed = await withHisWords(db, claimed, parsed, more);
     }
 
     const submit = submitTask(db, claimed.id, DISPATCH_AGENT, parsed);

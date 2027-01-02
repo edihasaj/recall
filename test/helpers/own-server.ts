@@ -31,12 +31,34 @@ export interface OwnStub {
   aboutChanges: StubRequest[];
   /** Whether he decided the lines that were found after an answer of a few words. */
   aboutDecisions: StubRequest[];
+  /** In which of his messages he has said what an agent reports. */
+  aboutHisWords: StubRequest[];
+  /** Whether each line that was found still holds when the work is done. */
+  aboutLasting: StubRequest[];
+  /** Whether each note about finished work is finished by the text itself. */
+  aboutFinished: StubRequest[];
+  /** Whether each line says what he said, and what none of them says. */
+  proofread: StubRequest[];
+  /** In which form he wants what he got, when nothing that lasts was found. First at once, and then with a thought. */
+  aboutTaste: StubRequest[];
   /** What it answers to the question about secrets: always the same, or by the question. */
   named: unknown;
   /** What it answers to the question about changes. */
   changed: unknown;
   /** What it answers to the question about decisions. */
   decided: unknown;
+  /** What it answers to the question about his messages. A text is an answer that was cut off. */
+  said: unknown;
+  /** What it answers to the question whether the lines still hold. */
+  lasting: unknown;
+  /** What it answers to the question whether the notes are finished. */
+  finished: unknown;
+  /** What it answers when it proofreads the lines: always the same, or one after the other. A number is the status with which it refuses. */
+  corrected: unknown;
+  /** What it answers to the question about his taste: always the same, or one after the other. */
+  taste: unknown;
+  /** What it thought before these two. */
+  thoughts: string;
   respond: (answer: (req: StubRequest) => StubAnswer) => void;
   close: () => Promise<void>;
 }
@@ -53,23 +75,42 @@ export async function startOwnStub(): Promise<OwnStub> {
   const secondLooks: StubRequest[] = [];
   const aboutChanges: StubRequest[] = [];
   const aboutDecisions: StubRequest[] = [];
+  const aboutHisWords: StubRequest[] = [];
+  const aboutLasting: StubRequest[] = [];
+  const aboutFinished: StubRequest[] = [];
+  const proofread: StubRequest[] = [];
+  const aboutTaste: StubRequest[] = [];
   const stub = {
-    requests, aboutSecrets, secondLooks, aboutChanges, aboutDecisions,
-    named: { secrets: [] } as unknown, changed: { changed: [] } as unknown, decided: { decided: Array(9).fill(true) } as unknown,
+    requests, aboutSecrets, secondLooks, aboutChanges, aboutDecisions, aboutHisWords, aboutLasting, aboutFinished, proofread, aboutTaste,
+    named: { secrets: [] } as unknown, changed: { changed: [] } as unknown, decided: { decided: Array(9).fill(true) } as unknown, said: { notes: [] } as unknown,
+    lasting: { notes: [] } as unknown, finished: { notes: [1, 2].map((note) => ({ note, verdict: "done" })) } as unknown,
+    corrected: { notes: [], left_out: [] } as unknown, taste: { kind: "other" } as unknown, thoughts: "He says",
   };
   const server: Server = createServer((req, res) => {
     let raw = "";
     req.on("data", (chunk) => { raw += chunk; });
     req.on("end", () => {
       const request = { url: req.url ?? "", body: raw ? JSON.parse(raw) as Record<string, unknown> : {} };
-      const isAboutSecrets = raw.includes("You guard a notebook.");
-      const isSecondLook = raw.includes("A first reader found nothing in this prompt.");
-      const isAboutChanges = raw.includes("You keep the notebook of a user");
-      const isAboutDecisions = raw.includes("You check the notebook of a user");
-      (isAboutSecrets ? aboutSecrets : isAboutChanges ? aboutChanges : isAboutDecisions ? aboutDecisions : isSecondLook ? secondLooks : requests).push(request);
-      const named = typeof stub.named === "function" ? stub.named((request.body.messages as Array<{ content: string }>)[1]!.content) : stub.named;
-      const fixed = isAboutSecrets ? named : isAboutChanges ? stub.changed : isAboutDecisions ? stub.decided : null;
-      const { status, json } = fixed ? { status: 200, json: { choices: [{ message: { content: JSON.stringify(fixed) } }] } } : answer(request);
+      const named = (): unknown => (typeof stub.named === "function" ? stub.named((request.body.messages as Array<{ content: string }>)[1]!.content) : stub.named);
+      // Each question beyond the first one has words of its own.
+      const others: Array<{ words: string; kept: StubRequest[]; says?: () => unknown }> = [
+        { words: "You guard a notebook.", kept: aboutSecrets, says: named },
+        { words: "You keep the notebook of a user", kept: aboutChanges, says: () => stub.changed },
+        { words: "You check the notebook of a user", kept: aboutDecisions, says: () => stub.decided },
+        { words: "Only what he himself has said goes into it.", kept: aboutHisWords, says: () => stub.said },
+        { words: "You keep the page that an agent reads", kept: aboutLasting, says: () => stub.lasting },
+        { words: "Check each note against the whole text.", kept: aboutFinished, says: () => stub.finished },
+        { words: "You proofread the notes of an agent", kept: proofread, says: () => (Array.isArray(stub.corrected) ? stub.corrected[proofread.length - 1] : stub.corrected) },
+        { words: "You know the taste of a user.", kept: aboutTaste, says: () => (Array.isArray(stub.taste) ? stub.taste[aboutTaste.length - 1] : stub.taste) },
+        { words: "A first reader found nothing in this prompt.", kept: secondLooks },
+      ];
+      const other = others.find(({ words }) => raw.includes(words));
+      (other?.kept ?? requests).push(request);
+      const fixed = other?.says?.() ?? null;
+      const cut = typeof fixed === "string" ? { message: { content: fixed }, finish_reason: "length" } : null;
+      const reasoning = other?.kept === proofread || other?.kept === aboutTaste ? stub.thoughts : undefined;
+      const { status, json } = typeof fixed === "number" ? { status: fixed, json: {} }
+        : fixed ? { status: 200, json: { choices: [cut ?? { message: { content: JSON.stringify(fixed), reasoning } }] } } : answer(request);
       res.writeHead(status, { "Content-Type": "application/json" });
       res.end(JSON.stringify(json));
     });

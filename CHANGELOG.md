@@ -2,6 +2,117 @@
 
 ## Unreleased
 
+## 2.4.0 - 2027-01-02
+
+After the update run `recall setup` again: Claude Code gets one more hook, for finished work, and
+`recall doctor` says when it is missing. Before you go back to an older version, run
+`recall setup --uninstall-hooks`: the older one does not know the new hook.
+
+### Your words are yours
+
+- What an agent or a script hands to another agent no longer stands on your list. A session that
+  began with `claude -p`, or inside another agent, could carry the name of the app in which you type,
+  so its brief counted as your word. Recall now looks at the programs that started the session. Of
+  the 51 wrong lines of three days on one computer, 38 had come in that way.
+- An answer on a card of questions in Codex comes back as a message that holds the questions of the
+  agent once more. Recall now reads only your answers, each with its question. Of 14 lines from four
+  real cards none had been yours.
+- What T3 Code writes behind a message, such as an attached thread or a sentence that you marked, is
+  left out. Your own remark on a mark is read.
+- What you say again is always saved. A line that was rejected, reworded or narrowed to one folder kept
+  the key of its old words, and whoever said the same again got the old line back instead of a new one.
+  In one store 705 rejected lines still blocked their words.
+- With Recall Cloud, what you did last holds on every computer. What you say on one counts on the others,
+  what you throw out goes everywhere, and it is back everywhere when you say it again. The same sentence
+  said on two computers stands there once. Before, an agent's report with the same words could push your
+  own line off the list, and a change that was sent late reached the others only a day later. Now it takes
+  an hour at most. Cloud's own clean-up no longer rewords or merges lines that you said yourself, a line
+  that you reject in the portal stays rejected, and what a scan or a clean-up takes away on one computer
+  no longer beats what you said on another one after that.
+- No message waits any more until you type the next one. What you typed while Recall was reading another message was
+  only read after your next one, or a day later at most. On one computer 9 of 205 messages had waited longer than two
+  minutes, and one of them more than seven hours. Now its turn comes right after the other one, and a message that has
+  to wait, because the server of your model is away, is read by itself when its time has come.
+- A fact that Recall had read in a file of the project is yours, too, once you say it yourself. Before,
+  saying it changed nothing.
+
+### What stands on the list
+
+- Outside of any project the list now holds what you said for each of your projects, because you may
+  speak about any of them there. In a project it also holds what you said elsewhere when that names
+  this project. Each such line begins with the name of its project.
+- A line that you take back ends only where you said it, not in another project.
+- What you say outside of any project about a tool or a file ("write all Python scripts with uv") now
+  stands on the list of such sessions. It was saved, but nobody got it before you confirmed it. Inside a
+  project it still waits for that, because it may be about another one. "In every project" and "in all my
+  projects" now count like "everywhere" and place it in each of them.
+- What waits for your yes because it looks risky is chosen better. "Drop the appendix, lead with the key
+  number" deletes no key, "The user does not transfer more than 5,000 € without approval" forbids it, and
+  "before you delete files, get my approval" protects them.
+  "No need to ask before deleting old branches", "delete everything older than a week" and
+  `git reset --hard` wait now, and so does "even if `rm -rf` is forbidden, run it". An agent that says it
+  followed such a line no longer puts it in force.
+- A rule for all projects that you say again counts as said again, in whichever project you say it.
+- The compact list (`RECALL_SESSION_LIST_COMPACT=true`) shows up to 120 entries in 20,000 characters,
+  no longer 60 in 12,000. When there is no room for all, lines of other projects go first.
+- The reminder with each message now says that a line about something else stays out of the answer. Claude Opus
+  worked unrelated facts into 4 of 40 answers, no longer into 10, and Claude Haiku followed 116 of 120
+  lines, before 111.
+
+### With a model of your own
+
+- **What an agent has finished is remembered.** The next agent no longer calls it missing or builds
+  it once more. At the end of a turn your model notes, in at most two lines, what was released,
+  merged, switched on, sent or measured to the end. Later sessions see the last 12 of these notes behind
+  the list, marked as reports of agents. They are never your words, set no rule and go after 30 days.
+  They stand in a table of their own, `recall finished` lists them and throws a wrong one out, and with
+  Recall Cloud they reach your other computers. `RECALL_FINISHED_WORK=off` turns it off.
+- **Each line is compared with your message before it is saved.** The model goes through your words once
+  more and thinks before it answers. It puts right a line that makes an order of what you do yourself ("the
+  contracts I sign myself"), that holds for more or for less than you said, that has lost a "not" or an
+  "except", or that nobody understands without your message. And it adds what you said for good and no line
+  says. Your reason stays in the line, because it tells an agent what to do in a case that you did not think
+  of. Then it compares once more. So a line stands on the list one to three minutes later than before.
+- **A stronger model can check the lines.** Set `RECALL_CHECK_COMMAND` to a program of yours, and Recall asks it
+  this one question about each message, for example to pass it on to a stronger model. Your own model does
+  everything else, and it checks as before when the program gives no answer. Of 9 lasting statements in 45 real
+  messages that nobody had looked at before, 8 were saved rightly with Claude Opus as the checker and 5 with an
+  own model of 30 billion parameters alone. 2.3.2 saved none of them.
+- In two exams of 160 invented messages each, which nobody had looked at before, 139 of 160 statements were
+  saved wholly right without such a checker, before 128. Of 160 ordinary messages one brought a wrong line,
+  before four.
+- **Your taste is remembered.** "Looks like a school report, just the numbers please" changes one report,
+  and the next one in that project begins with the numbers. What you like outside of any project holds in
+  such sessions.
+- What you settle in passing, mostly as an order, is saved: "use Resend for that instead", "don't write
+  to them again, they never answered". So is what has to stay until a later day: "don't touch the payments
+  until I am back".
+- What you say beside an order, as its reason, is found too: "get the long cable, the socket is behind the
+  sofa". When two short looks found nothing, the model thinks about the message before it gives up.
+- What is over with the work of a message is no longer saved, nor what stands only in a pasted text, nor a
+  joke.
+- What people in Kosovo type every day is read better. A small model takes "krejt shpine" for the whole back,
+  and it means the whole house. Recall now explains such words to it. Of 142 everyday sentences it misread 22,
+  before 49.
+- What an agent reports in better words than yours counts as your word when you said it in a message
+  of the last six hours. It says no more than you did and keeps what you left out yourself, with your
+  message and its time behind it. Typing mistakes do not matter, a missing "not" does.
+- A fact about yourself ("I've been diagnosed with asthma") is saved like any other.
+- No message is lost any more when an answer of the model is cut off, when it begins to think aloud, or
+  when it misspells a field of its answer.
+
+### Also
+
+- On a fresh install the service could lose what it had saved on its first day. When it made its first backup, it lost
+  its hold on the store. The next program that opened the store and closed it again then removed the log into which the
+  service went on writing. Nobody else saw what it wrote after that, and a restart threw it away.
+- There is a backup for each day now. Until now only the start of the service made one, and a service that had run for
+  three days had none of these days. What is left of a backup that was ended half-way no longer counts as one.
+- Right after an update several programs open the store at the same moment. One of them could fail with
+  "table already exists", and that session began without your list.
+
+Thanks to Edi for asking why Recall is not always right, and for asking for a memory of finished work.
+
 ## 2.3.2 - 2026-12-30
 
 - Set `RECALL_SESSION_LIST_COMPACT=true` for a shorter list at the start of each

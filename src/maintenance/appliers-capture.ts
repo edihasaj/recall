@@ -11,24 +11,42 @@ import {
   queryMemories,
   restoreAutoInject,
   updateMemoryCaptureContext,
+  waitsForTheUser,
 } from "../models/memory.js";
 import { recordAuditWithSnapshot } from "../audit/trail.js";
 import { applySupersession } from "../contradictions/supersession.js";
 import { recordContradiction } from "../contradictions/detector.js";
 import { closestStatement, mayRepeat } from "../capture/merge-guard.js";
 import { normalizeDedupeText } from "../models/dedupe.js";
+import { storedPlace } from "../models/memory-create.js";
 import type { CaptureContext, EvidenceEntry, MaintenanceTask, MemoryItem, MemoryType } from "../types.js";
 import type { RecentToolCall } from "../agents/types.js";
 import { isHighRiskRule } from "../capture/correction.js";
-import { isEphemeralTaskConstraint, isMachinePrompt } from "../capture/context.js";
+import { isEphemeralTaskConstraint, isMachinePrompt, speaksOfOneSession } from "../capture/context.js";
 import { isFixedReplyInstruction } from "../capture/fixed-reply.js";
 import { decideCaptureScope } from "../capture/scope.js";
 import { isTypedIn, ownWordsBehind } from "../capture/own-words.js";
 import { isUmpSourceRecord, whoSaidIt } from "../capture/provenance.js";
 import { getRepoQualityProfile, seedCandidateConfidence } from "../repo/quality.js";
 import { withoutSecret } from "../security/redaction.js";
+import { asHisMessage } from "./his-words.js";
 import type { ExtractRulesFromPromptResult } from "./tasks.js";
 import type { ApplyOutcome } from "./appliers-types.js";
+
+interface CapturePayload {
+  repo?: string | null;
+  path?: string | null;
+  agent?: string | null;
+  session_id?: string;
+  raw_prompt?: string;
+  agent_said?: string;
+  picked?: boolean;
+  prev_assistant_turn?: string | null;
+  recent_tool_calls?: RecentToolCall[] | null;
+  affects?: string | null;
+  reported_by_agent?: boolean;
+  typed?: boolean;
+}
 
 // LLM-primary capture applier. The LLM extracted zero or more rules from the
 // raw user prompt; for each one we create a candidate memory (subject to
@@ -51,20 +69,7 @@ export function applyExtractRulesFromPrompt(
   result: ExtractRulesFromPromptResult,
   byAgent = false,
 ): ApplyOutcome {
-  const payload = task.payload as {
-    repo?: string | null;
-    path?: string | null;
-    agent?: string | null;
-    session_id?: string;
-    raw_prompt?: string;
-    agent_said?: string;
-    picked?: boolean;
-    prev_assistant_turn?: string | null;
-    recent_tool_calls?: RecentToolCall[] | null;
-    affects?: string | null;
-    reported_by_agent?: boolean;
-    typed?: boolean;
-  };
+  const payload = task.payload as CapturePayload;
   const repo = payload.repo ?? null;
   const profile = getRepoQualityProfile(db, repo ?? undefined);
 
@@ -90,14 +95,17 @@ export function applyExtractRulesFromPrompt(
   // Same scope decision as the regex capture path: with no repo, a rule that
   // names a known repo is stored there, and one with its own repo-specific
   // signal is stored global but flagged so it never auto-promotes.
-  const knownRepos = repo ? [] : listRepos(db);
+  const knownRepos = repo && !result.rules.some((rule) => rule.repo) ? [] : listRepos(db);
 
   const createdIds: string[] = [];
   const reinforcedIds: string[] = [];
-  const sessionId = payload.session_id ?? "unknown";
   for (const found of result.rules) {
+    // An agent reported it, and the user had said it himself. Then his message stands behind the line.
+    const his = byAgent ? null : asHisMessage(task, found.text);
+    const said = his?.payload as CapturePayload | undefined ?? payload;
+    const sessionId = said.session_id ?? "unknown";
     // A line stands on the user's list as his word. What only the agent wrote before his message is not.
-    if (payload.agent_said && !isTypedIn(payload.raw_prompt ?? "", found.durability_evidence ?? "")) continue;
+    if (said.agent_said && !isTypedIn(said.raw_prompt ?? "", found.durability_evidence ?? "")) continue;
     // Recall keeps no password, and a sentence that is about nothing else helps nobody without it.
     const text = withoutSecret(found.text);
     if (text === null) continue;
@@ -107,6 +115,7 @@ export function applyExtractRulesFromPrompt(
     // English heuristic only for legacy responses that predate that field.
     if (
       rule.scope === "session" ||
+      speaksOfOneSession(rule.text) ||
       isFixedReplyInstruction(rule.text) ||
       rule.durability === "ephemeral" ||
       rule.durability === "ambiguous" ||
@@ -118,33 +127,38 @@ export function applyExtractRulesFromPrompt(
       continue;
     }
 
-    const own_words = payload.picked ? null : ownWordsBehind(rule.text, payload.raw_prompt ?? "", [rule, ...result.rules].map((one) => one.durability_evidence ?? ""));
+    // The agent knew which names he meant, so what it reports is no mere translation.
+    const own_words = payload.picked || his ? null : ownWordsBehind(rule.text, payload.raw_prompt ?? "", [rule, ...result.rules].map((one) => one.durability_evidence ?? ""));
     const evidence: EvidenceEntry = {
       type: "session_correction",
       session: sessionId,
       // When it was typed. A model can read it hours later, and what was said last holds.
-      timestamp: task.created_at,
-      context: payload.raw_prompt ?? "",
-      ...whoSaidIt({ ...payload, reported_by_agent: byAgent || payload.reported_by_agent }),
+      timestamp: (his ?? task).created_at,
+      context: said.raw_prompt ?? "",
+      ...whoSaidIt({ ...said, reported_by_agent: byAgent || said.reported_by_agent }),
       ...(own_words ? { own_words } : {}),
     };
 
     const note = withoutSecret(rule.affects ?? payload.affects ?? "") || null;
-    const decision = decideCaptureScope(knownRepos, repo, rule.text, rule.scope, rule.path_scope ?? null);
+    // What changes a line of another project belongs to that one. A name that a model has made up is none.
+    const home = rule.repo && knownRepos.includes(rule.repo) ? rule.repo : repo;
+    const decision = decideCaptureScope(knownRepos, home, rule.text, rule.scope, rule.path_scope ?? null);
     const ruleRepo = decision.repo;
     const ruleProfile = ruleRepo === repo ? profile : getRepoQualityProfile(db, ruleRepo ?? undefined);
+    const reasons = [decision.scope_unresolved, rule.scope_unresolved];
+    const unresolved = ruleRepo === null && !reasons.includes(null) ? reasons.find(Boolean) : undefined;
     const ruleContext: CaptureContext = {
       ...captureContext,
       repo: ruleRepo,
-      ...(decision.scope_unresolved
-        ? { scope_unresolved: true, scope_reason: decision.scope_unresolved }
-        : {}),
+      ...(unresolved ? { scope_unresolved: true, scope_reason: unresolved } : {}),
     };
     const isRisky = rule.is_destructive_risky || isHighRiskRule(rule.text);
     const memoryType = (rule.type as MemoryType) ?? "rule";
     // Similar is not the same: a rule that contradicts its match is a new
     // memory, and the contradiction is flagged rather than reinforced.
-    const { memory: duplicate, conflict } = closestStatement(findSimilar(db, decision, { ...rule, type: memoryType }, isRisky), { ...decision, text: rule.text }) ?? {};
+    // Where it will be stored: a rule for every project has none, also when it is said inside one.
+    const place = storedPlace(decision);
+    const { memory: duplicate, conflict } = closestStatement(findSimilar(db, place, { ...rule, type: memoryType }, isRisky), { ...place, text: rule.text }) ?? {};
     if (duplicate && !conflict) {
       const before = getMemory(db, duplicate.id);
       if (note && !before?.note) setMemoryNote(db, duplicate.id, note);
@@ -152,14 +166,12 @@ export function applyExtractRulesFromPrompt(
       restoreAutoInject(db, duplicate.id);
       // Only replace stored context when this capture actually knows more.
       // capture_context is a plain overwrite, so a context-poor repeat would
-      // otherwise erase the richer context of the original capture.
-      if (isRicherCaptureContext(ruleContext, before?.capture_context ?? null)) {
-        // Keep an unresolved-scope flag: a restatement carries no new scope
-        // evidence, so only an explicit confirm may clear it.
-        const carried = before?.capture_context?.scope_unresolved
-          ? { scope_unresolved: true, scope_reason: before.capture_context.scope_reason }
-          : {};
-        updateMemoryCaptureContext(db, duplicate.id, { ...ruleContext, ...carried });
+      // otherwise erase the richer context of the original capture. Said again
+      // in the same way, nobody knows its project any better. Once he says it
+      // for every project, it holds in each of them.
+      const isPlacedNow = before?.capture_context?.scope_unresolved === true && !unresolved;
+      if (isPlacedNow || isRicherCaptureContext(ruleContext, before?.capture_context ?? null)) {
+        updateMemoryCaptureContext(db, duplicate.id, ruleContext);
       }
       // Only distinct sessions count as repetition: one session restating the
       // same rule five times is one signal, not five.
@@ -174,9 +186,8 @@ export function applyExtractRulesFromPrompt(
       if (
         updated &&
         updated.status !== "active" &&
-        !updated.capture_context?.scope_unresolved &&
+        !waitsForTheUser(updated) &&
         !rule.is_destructive_risky &&
-        !isHighRiskRule(updated.text) &&
         countDistinctCorrectionSessions(updated) >= ruleProfile.repeat_sessions_required
       ) {
         promoteMemory(db, duplicate.id, "repeat_correction");

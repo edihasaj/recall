@@ -1,5 +1,7 @@
-import { eq, and, sql } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
+import { isHighRiskRule } from "../capture/correction-detect.js";
+import { hasUsersYes, isUnplaced } from "../capture/provenance.js";
 import type { RecallDb } from "../db/client.js";
 import { memories } from "../db/schema.js";
 import { memoryDedupeKey } from "./dedupe.js";
@@ -7,6 +9,7 @@ import { normalizeNote } from "./retrieval-text.js";
 import { queueMemoryEmbeddingSync } from "../embeddings/embeddings.js";
 import {
   CONFIDENCE,
+  type MemoryItem,
   type MemoryStatus,
   type MemoryType,
   type MemoryScope,
@@ -14,6 +17,9 @@ import {
   type EvidenceEntry,
   type CaptureContext,
 } from "../types.js";
+
+/** What is risky, and what nobody knows the place of, only becomes active by the user's own yes, however often it was said. */
+export const waitsForTheUser = (memory: MemoryItem): boolean => isUnplaced(memory) || (isHighRiskRule(memory.text) && !hasUsersYes(memory));
 
 // --- Create ---
 
@@ -42,6 +48,9 @@ export function statusFromConfidence(confidence: number): MemoryStatus {
   return "active";
 }
 
+/** Only what the user himself threw out has no confidence at all. The other computers know it by that. */
+export const liveConfidence = (confidence: number): number => Math.max(0.01, Math.min(1, confidence));
+
 /** Where a memory is stored. A rule for every repo is stored without one. */
 export function storedPlace(input: Pick<CreateMemoryInput, "scope" | "repo" | "path_scope">): {
   scope: MemoryScope;
@@ -54,6 +63,19 @@ export function storedPlace(input: Pick<CreateMemoryInput, "scope" | "repo" | "p
   if (scope === "path" && !path_scope) scope = "repo";
   if (scope === "repo" && !repo) scope = "global";
   return scope === "global" ? { scope, repo: null, path_scope: null } : { scope, repo, path_scope };
+}
+
+/**
+ * The line that says these words, when there is one. A line that Recall Cloud has rejected or reworded comes back with
+ * the key of its old words, and one that now holds for a single folder keeps the key of the whole project. None of them
+ * says it any more, so it gives the key away. Before, whatever the user said again in these words was lost in it: 705
+ * rejected lines of one store still held their key.
+ */
+export function lineThatSays(db: RecallDb, key: string): typeof memories.$inferSelect | null {
+  const holder = db.select().from(memories).where(eq(memories.dedupe_key, key)).get();
+  if (!holder || (holder.status !== "rejected" && memoryDedupeKey(holder) === key)) return holder ?? null;
+  db.update(memories).set({ dedupe_key: null }).where(eq(memories.id, holder.id)).run();
+  return null;
 }
 
 export function createMemory(db: RecallDb, input: CreateMemoryInput): string {
@@ -74,10 +96,11 @@ export function createMemory(db: RecallDb, input: CreateMemoryInput): string {
 
   const note = normalizeNote(input.note);
   if (dedupeKey) {
-    const existing = db.select().from(memories)
-      .where(and(eq(memories.dedupe_key, dedupeKey), sql`${memories.status} != 'rejected'`))
-      .get();
-    if (existing) {
+    // A scan finds the same facts each time. For it, a line that was rejected or reworded still stands for them.
+    const existing = input.source === "user_correction" || input.source === "user_reported_review"
+      ? lineThatSays(db, dedupeKey)
+      : db.select().from(memories).where(eq(memories.dedupe_key, dedupeKey)).get();
+    if (existing && existing.status !== "rejected") {
       // A repeat capture can carry the note the first one lacked.
       if (note && !existing.note) setMemoryNote(db, existing.id, note);
       return existing.id;

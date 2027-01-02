@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { getEmbeddingCacheRoot } from "../embeddings/cache.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-export const RECALL_DB_USER_VERSION = 16;
+export const RECALL_DB_USER_VERSION = 17;
 
 export function getDbPath(): string {
   const dataDir =
@@ -106,7 +106,14 @@ export function createStandaloneDb(dbPath: string): { db: RecallDb; sqlite: Data
 function migrateIfNeeded(db: RecallDb) {
   const current = Number(db.$client.pragma("user_version", { simple: true }) ?? 0);
   if (current >= RECALL_DB_USER_VERSION) return;
-  migrate(db, { migrationsFolder: getMigrationsPath() });
+  const config = { migrationsFolder: getMigrationsPath() };
+  try {
+    migrate(db, config);
+  } catch {
+    // After an update a hook and the service can open the store at the same moment. Each of them has looked what is left
+    // to do before it waits for the other one. Looked at again, nothing is left, and a real fault comes up once more.
+    migrate(db, config);
+  }
   setDbUserVersion(db.$client);
 }
 

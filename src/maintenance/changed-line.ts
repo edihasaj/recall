@@ -1,10 +1,11 @@
 import type { RecallDb } from "../db/client.js";
 import { repeatConflict } from "../capture/merge-guard.js";
-import { changesAmong, lastChangeOf, saysTheSame } from "../capture/outdated.js";
+import { saysTheSame } from "../capture/outdated.js";
 import { askedIn } from "../capture/own-capture.js";
 import { messageBehind, ownWordsOf } from "../capture/own-words.js";
+import { isUnplaced } from "../capture/provenance.js";
 import { renderMemoryText, renderOwnWords } from "../compiler/context-render.js";
-import { memoriesOnList } from "../compiler/session-list.js";
+import { endedOnList, memoriesOnList } from "../compiler/session-list.js";
 import { generateEmbedding, loadEmbeddingConfigFromEnv, loadStoredVectors } from "../embeddings/embeddings.js";
 import { isFunctionWord } from "../security/secret-values.js";
 import { retrievalMatchScore } from "../text/match.js";
@@ -22,7 +23,7 @@ const LEAST_WORDS = 0.3;
 /** What is longer is no remark in passing, and it is slow to compare. */
 const LONGEST_MESSAGE = 2_000;
 /** As many as one answer may bring. */
-const MOST_RULES = 10;
+export const MOST_RULES = 10;
 /** Of 1,067 changed lines none got more than 93 characters longer. */
 const MOST_ADDED = 200;
 
@@ -47,9 +48,10 @@ const flat = (text: string): string => text.replace(/\s+/g, " ").trim().toLowerC
 export async function linesAbout(db: RecallDb, task: MaintenanceTask): Promise<MemoryItem[]> {
   const { raw_prompt: message, repo, agent_said } = task.payload;
   if (typeof message !== "string" || message.length > LONGEST_MESSAGE) return [];
-  const onList = memoriesOnList(db, { repo: typeof repo === "string" ? repo : null });
-  const changes = changesAmong(onList);
-  const lines = onList.filter((line) => !lastChangeOf(line, changes));
+  const here = typeof repo === "string" ? repo : null;
+  const onList = memoriesOnList(db, { repo: here });
+  const ended = endedOnList(db, here, onList);
+  const lines = onList.filter((line) => !ended.has(line));
   if (lines.length === 0) return [];
   const config = loadEmbeddingConfigFromEnv();
   const nearest = async (text: string): Promise<MemoryItem[]> => {
@@ -142,8 +144,9 @@ export function readAboutLines(task: MaintenanceTask, lines: readonly MemoryItem
       const [words, now] = [String(one?.words ?? "").trim(), String(one?.now ?? "").trim()];
       if (!older || read.has(older) || !words || !message.includes(flat(words)) || !isNewVersionOf(older, now, message)) return [];
       read.add(older);
-      const { type, scope, path_scope, note } = older;
-      return [{ older, rule: { text: now, type, scope, path_scope, confidence: 0.8, durability: "durable" as const, durability_evidence: words.slice(0, 500), affects: note } }];
+      const { type, scope, path_scope, note, repo, capture_context } = older;
+      const scope_unresolved = isUnplaced(older) ? capture_context!.scope_reason || "older line" : null;
+      return [{ older, rule: { text: now, type, scope, path_scope, confidence: 0.8, durability: "durable" as const, durability_evidence: words.slice(0, 500), affects: note, scope_unresolved, ...(repo ? { repo } : {}) } }];
     }),
     faults: listed(faults).filter(lineOf).map((one) => String(one?.words ?? "")),
   };
@@ -176,11 +179,19 @@ export function withAboutLines(task: MaintenanceTask, found: readonly ExtractedR
   const asked = String(task.payload.agent_said ?? "");
   const kept = changed.filter((one) => !twin(one) || (namesWhatIsOver(one) && isAboutOlder(message, asked, one)));
   const replaced = new Set(kept.map(twin));
-  const isFault = (one: ExtractedRule): boolean => faults.some((words) => isSamePlace(message, quoteOf(one), words));
   return [
     ...kept.map((one) => ({ ...one.rule, affects: twin(one)?.affects ?? one.rule.affects })),
-    ...found.filter((one) => !replaced.has(one) && !isFault(one)),
+    ...withoutFaults(task, found.filter((one) => !replaced.has(one)), faults),
   ].slice(0, MOST_RULES);
+}
+
+/** Whether the line says what an older one says from now on. */
+export const isNewVersion = ({ changed }: AboutLines, { text }: ExtractedRule): boolean => changed.some(({ rule }) => rule.text === text);
+
+/** What he reports as a fault is no fact, also when it is found later. */
+export function withoutFaults(task: MaintenanceTask, found: readonly ExtractedRule[], faults: readonly string[]): ExtractedRule[] {
+  const message = flat(String(task.payload.raw_prompt));
+  return found.filter((one) => !faults.some((words) => isSamePlace(message, quoteOf(one), words)));
 }
 
 /**
@@ -199,7 +210,15 @@ const DENIED = /(?:\b(?:never|instead of|rather than)|(?:\b(?:can)?not|n['’]t)
 
 /** Numbers whole, and of a word that tells something the beginning, because an ending changes with the sentence. */
 export const stemsOf = (text: string): string[] =>
-  (text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter((word) => !isFunctionWord(word)).map((word) => (/\p{N}/u.test(word) ? word : word.slice(0, 5)));
+  (text.toLowerCase().replace(/['’]s\b/g, "").match(/[\p{L}\p{N}]+/gu) ?? []).filter((word) => !isFunctionWord(word)).map((word) => (/\p{N}/u.test(word) ? word : word.slice(0, 5)));
+
+/** How much of a statement a line has to hold to be about the same. */
+const HOLDS_IT = 0.6;
+
+export function holds(line: { text: string }, statement: { text: string }): boolean {
+  const [words, his] = [stemsOf(String(line.text)), stemsOf(String(statement.text))];
+  return his.length > 0 && his.filter((word) => words.includes(word)).length >= his.length * HOLDS_IT;
+}
 
 const quoteOf = ({ durability_evidence }: ExtractedRule): string => String(durability_evidence ?? "");
 

@@ -23,3 +23,22 @@ if (button && !mobile) {
     button.textContent = "Install on Linux";
   }
 }
+
+const copySetupButton = document.querySelector("[data-copy-agent-setup]");
+const setupStatus = document.querySelector("[data-agent-setup-status]");
+
+if (copySetupButton) {
+  copySetupButton.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(copySetupButton.dataset.copyText || "");
+      copySetupButton.textContent = "Copied";
+      if (setupStatus) setupStatus.textContent = "Prompt copied.";
+      window.setTimeout(() => {
+        copySetupButton.textContent = "Copy";
+        if (setupStatus) setupStatus.textContent = "";
+      }, 1600);
+    } catch {
+      if (setupStatus) setupStatus.textContent = "Copy unavailable. Select and copy the prompt above.";
+    }
+  });
+}

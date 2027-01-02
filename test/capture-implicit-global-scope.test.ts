@@ -17,7 +17,7 @@ import { flushEmbeddingJobs } from "../src/embeddings/embeddings.js";
 import { applyExtractRulesFromPrompt } from "../src/maintenance/appliers.js";
 import type { MaintenanceTask } from "../src/types.js";
 
-function extractTask(sessionId: string): MaintenanceTask {
+function extractTask(sessionId: string, more: object = {}): MaintenanceTask {
   const now = new Date().toISOString();
   return {
     id: `task-${sessionId}`,
@@ -26,7 +26,7 @@ function extractTask(sessionId: string): MaintenanceTask {
     priority: 14,
     repo: null,
     target_key: `prompt:${sessionId}`,
-    payload: { repo: null, path: null, session_id: sessionId, raw_prompt: "x" },
+    payload: { repo: null, path: null, session_id: sessionId, raw_prompt: "x", ...more },
     result: null,
     failure_reason: null,
     claimed_by: "test",
@@ -296,11 +296,12 @@ describe("correction capture without repo context", () => {
       confidence: 0.95,
     };
 
-    const { ids } = await processCorrection(db, rule.text, { sessionId: "s1" });
+    const { ids } = await processCorrection(db, rule.text, { sessionId: "s1", prev_assistant_turn: "Which one shall I use?" });
     expect(getMemory(db, ids[0])?.capture_context?.scope_unresolved).toBe(true);
 
-    for (const session of ["s2", "s3", "s4"]) {
-      applyExtractRulesFromPrompt(db, extractTask(session), { rules: [rule] });
+    // About one of the later messages more is known than about the first one, and about the others less.
+    for (const [session, more] of [["s2", {}], ["s3", { agent: "codex", path: "src/a.ts" }], ["s4", {}]] as const) {
+      applyExtractRulesFromPrompt(db, extractTask(session, more), { rules: [rule] });
     }
     const after = getMemory(db, ids[0]);
     expect(after?.status).toBe("candidate");
@@ -312,5 +313,10 @@ describe("correction capture without repo context", () => {
     const resolved = queryMemories(db, { repo: "acme/widgets" })
       .find((memory) => memory.text.startsWith("Always run vitest"));
     expect(resolved?.repo).toBe("acme/widgets");
+
+    // Said in a project for all of them, it holds in each one from then on.
+    applyExtractRulesFromPrompt(db, extractTask("s6", { repo: "acme/widgets" }), { rules: [{ ...rule, scope: "global" }] });
+    expect(getMemory(db, ids[0])).toMatchObject({ status: "active", repo: null, text: rule.text });
+    expect(getMemory(db, ids[0])!.capture_context).not.toHaveProperty("scope_unresolved");
   });
 });

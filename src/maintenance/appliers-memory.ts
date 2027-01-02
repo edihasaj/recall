@@ -178,9 +178,9 @@ function rejectMemoryFromTask(
   if (before.status === "rejected" || isConfirmedByUser(before)) {
     return { audit_entry_id: null, target_id: memoryId, changed_fields: [] };
   }
-  const now = new Date().toISOString();
+  // A model decides that, not he. So no time of a decision against the words, as `rejectMemory` writes it down for him.
   db.update(memories)
-    .set({ status: "rejected", confidence: 0, dedupe_key: null, updated_at: now })
+    .set({ status: "rejected", dedupe_key: null, updated_at: new Date().toISOString() })
     .where(eq(memories.id, memoryId))
     .run();
   queueMemoryEmbeddingSync(db, memoryId);

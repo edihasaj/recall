@@ -5,7 +5,7 @@ import { agentAuthoredEnvelope, carriesUserMessage, handoffUserMessages, hasAgen
 // These are transport envelopes, not natural-language intent heuristics.
 // A generated message arriving on a user-prompt hook is still generated.
 export function isGeneratedCaptureContext(text: string): boolean {
-  return /^\s*<(?:system|developer|paseo-system|agent-response|task-notification|system-reminder)(?:\s|>)/i.test(text)
+  return /^\s*<(?:system|developer|paseo-system|agent-response|task-notification|system-reminder|t3_context|assistant_citations)(?:\s|>)/i.test(text)
     || /^\s*\[(?:system|developer|tool result)\]/i.test(text)
     || /^\s*generate a title and a git branch name for a coding agent\b/i.test(text)
     || (/^\s*(?:classify|analy[sz]e|extract|score|summari[sz]e|generate|you are)\b/i.test(text)
@@ -170,6 +170,9 @@ export function isConfirmedByUser(memory: MemoryItem): boolean {
 export function hasUsersYes(memory: MemoryItem): boolean {
   return ownWords(memory).some(({ context, session }) => context === EXPLICIT_CONFIRM_CONTEXT || session === APP_SESSION);
 }
+
+/** Said outside of any project, and it may be about one of them. With his yes it holds in all of them. */
+export const isUnplaced = (memory: MemoryItem): boolean => memory.capture_context?.scope_unresolved === true && !hasUsersYes(memory);
 
 const ownWords = (memory: MemoryItem) =>
   memory.evidence.flatMap((entry) => (entry.type === "session_correction" && isUserWritten(entry) ? [entry] : []));

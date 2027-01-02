@@ -3,6 +3,7 @@ export type AgentAuthoredEnvelope =
   | "routed_worker"
   | "t3_context_handoff"
   | "t3_note"
+  | "t3_side_chat"
   | "t3_continuation"
   | "t3_guest_message"
   | "t3_agent_message"
@@ -41,6 +42,9 @@ const T3_CONTEXT_HANDOFF_RE = /^Context handoff \(/;
 // user's next message, or sends it alone.
 const T3_NOTE_RE =
   /^Note: (?:(?:the T3 server restarted|the agent runtime process exited), and this background work was cancelled|Stop on this thread also stopped these delegated tasks)\b/;
+
+// What a side chat begins with: what it is for, and what happened in the main thread. The message stands behind it.
+const T3_SIDE_CHAT_RE = /^You are in a side chat beside the main thread\./;
 
 // The text with which T3 goes on after a turn that was cut short. The same
 // sentence comes back in session after session, so it would look confirmed.
@@ -90,6 +94,7 @@ export function agentAuthoredEnvelope(rawText: string): AgentAuthoredEnvelope | 
   if (ROUTED_WORKER_RE.test(text)) return "routed_worker";
   if (T3_CONTEXT_HANDOFF_RE.test(text)) return "t3_context_handoff";
   if (T3_NOTE_RE.test(text)) return "t3_note";
+  if (T3_SIDE_CHAT_RE.test(text)) return "t3_side_chat";
   if (T3_CONTINUATION_RE.test(text)) return "t3_continuation";
   if (T3_GUEST_MESSAGE_RE.test(text)) return "t3_guest_message";
   if (T3_AGENT_MESSAGE_RE.test(text)) return "t3_agent_message";
@@ -105,7 +110,7 @@ export function isAgentAuthoredPrompt(text: string): boolean {
 
 /** Envelopes that stand in front of the user's own message instead of replacing it. */
 export function carriesUserMessage(envelope: AgentAuthoredEnvelope | null): boolean {
-  return envelope === "t3_context_handoff" || envelope === "t3_note";
+  return envelope === "t3_context_handoff" || envelope === "t3_note" || envelope === "t3_side_chat";
 }
 
 /**
@@ -136,7 +141,7 @@ export function handoffUserMessages(text: string): string[] {
 }
 
 /**
- * Extract the final user message behind a T3 context handoff or note. Prefer the
+ * Extract the final user message behind a T3 context handoff, note or side-chat text. Prefer the
  * renderer's blank-line delimiter. Older or transformed envelopes may retain
  * only the `User message:` line, which is safe only when it occurs once.
  */

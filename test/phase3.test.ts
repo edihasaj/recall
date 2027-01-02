@@ -519,6 +519,7 @@ describe("pruning", () => {
       rejected_pruned: [],
       transient_pruned: [],
       unhealthy_demoted: [],
+      finished_work_deleted: [],
       total: 1,
     };
     const report = formatPruneReport(result, false);
@@ -605,6 +606,43 @@ describe("audit trail", () => {
     const ok = rollbackMemory(db, memId, auditId, "user");
     expect(ok).toBe(true);
     expect(getMemory(db, memId)!.text).toBe("original text");
+  });
+
+  it("rolls back to the project and the key of the words, and only when no other line says them by now", () => {
+    const db = freshDb();
+    const rule = { type: "rule" as const, scope: "repo" as const, source: "user_correction" as const };
+    const memId = createMemory(db, { ...rule, text: "Use uv.", repo: "acme/shop" });
+    const keyOf = (id: string) => db.select({ key: memories.dedupe_key }).from(memories).where(eq(memories.id, id)).get()!.key;
+    const key = keyOf(memId);
+    rejectMemory(db, memId, "user");
+    const rejection = getAuditTrail(db, memId).find(({ action }) => action === "rejected")!;
+    db.update(memories).set({ repo: "acme/cafe" }).where(eq(memories.id, memId)).run();
+    expect(rollbackMemory(db, memId, rejection.id, "user")).toBe(true);
+    expect(getMemory(db, memId)).toMatchObject({ status: "candidate", repo: "acme/shop" });
+    expect(keyOf(memId)).toBe(key);
+    // The row that comes back may hold the key itself.
+    expect(rollbackMemory(db, memId, rejection.id, "user")).toBe(true);
+
+    rejectMemory(db, memId, "user");
+    const again = createMemory(db, { ...rule, text: "Use uv.", repo: "acme/shop" });
+    expect(again).not.toBe(memId);
+    expect(rollbackMemory(db, memId, rejection.id, "user")).toBe(false);
+    expect([getMemory(db, memId)!.status, getMemory(db, again)!.status]).toEqual(["rejected", "candidate"]);
+  });
+
+  it("rolls back to a rejection as a decision of today", () => {
+    const db = freshDb();
+    const memId = makeMemory(db, { text: "Use uv.", confidence: 0.5 });
+    rejectMemory(db, memId, "maintenance:cleanup");
+    expect(getMemory(db, memId)).toMatchObject({ status: "rejected", confidence: 0.5, last_validated_at: null });
+    rollbackMemory(db, memId, getAuditTrail(db, memId).find(({ action }) => action === "rejected")!.id, "user");
+    const back = getAuditTrail(db, memId).find(({ action }) => action === "rolled_back")!;
+    const before = new Date().toISOString();
+    expect(rollbackMemory(db, memId, back.id, "user")).toBe(true);
+    const thrownOut = getMemory(db, memId)!;
+    expect(thrownOut).toMatchObject({ status: "rejected", confidence: 0 });
+    expect(thrownOut.last_validated_at! >= before).toBe(true);
+    expect(db.select({ key: memories.dedupe_key }).from(memories).where(eq(memories.id, memId)).get()!.key).toBeNull();
   });
 
   it("formats audit trail", () => {

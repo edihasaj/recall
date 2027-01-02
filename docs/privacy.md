@@ -17,6 +17,11 @@ corrections, and selected assistant output. Recall applies redaction to
 recognized sensitive patterns, but you should only connect sources whose
 content you want retained in local memory.
 
+With a language model of your own, Recall also keeps short lines about what
+an agent finished, and deletes them after 30 days. Only your own model reads
+the text of the agent that they come from. That text leaves the database when
+the job is done or given up.
+
 ## Connected agents
 
 Agents you configure connect to Recall through local HTTP on your Mac.
